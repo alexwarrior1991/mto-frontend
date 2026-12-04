@@ -18,6 +18,7 @@ export const ACTIVITY_CATEGORY = defineEnum({
     STOCK: 'Almacén',
     FIELD: 'Campo',
     RESOURCES: 'Recursos',
+    PRODUCTION: 'Producción',
     SYSTEM: 'Sistema',
 })
 
