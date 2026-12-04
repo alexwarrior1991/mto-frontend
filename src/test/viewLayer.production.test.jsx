@@ -125,7 +125,10 @@ function useProduction({current = report(), respond = {}} = {}) {
             {id: 'e2', type: 'PROFILE', code: '68-2.10', trackId: 7, kp: 2100, enabled: true},
         ], call.url)))),
         http.get(`${BASE}/wire-runs/proposals`, answer('proposals', () => HttpResponse.json([
-            {code: 'C-02', trackId: 7, startKp: 2200.5, endKp: 3400, lengthM: 1199.5, startProfile: '68-2.20', endProfile: '68-3.40', exists: false},
+            {code: 'C-02', trackId: 7, startKp: 2200.5, endKp: 3400, lengthM: 1199.5, startProfile: '68-2.20', endProfile: '68-3.40', exists: false,
+                warning: null},
+            {code: 'C-03', trackId: 7, startKp: 3400, endKp: 5000, lengthM: 1600, startProfile: '68-3.40', endProfile: '68-5.00', exists: false,
+                warning: 'Supera los 1.400 m de longitud máxima de cantón del diseño'},
             {code: 'C-01', trackId: 7, startKp: 1000, endKp: 2200.5, lengthM: 1200.5, startProfile: '68-1.00', endProfile: '68-2.20', exists: true},
         ]))),
         http.get(`${BASE}/wire-runs`, answer('wireRuns', (call) => HttpResponse.json(pageOf([
@@ -492,6 +495,9 @@ describe('produccion/cantones, planificacion y actividades: lo de quien supervis
         await user.click(await screen.findByRole('option', {name: /VIA 1/}))
         const proposed = await within(proposals).findByRole('table', {name: 'Cantones propuestos'})
         await waitFor(() => expect(rowOf(proposed, 'C-01')).toHaveTextContent('Ya existe'))
+        // El que el diseño no admite tal cual se propone igual, marcado para revisar.
+        expect(rowOf(proposed, 'C-03')).toHaveTextContent('Revisar')
+        expect(rowOf(proposed, 'C-02')).not.toHaveTextContent('Revisar')
         expect(within(proposals).queryByRole('button', {name: 'Dar de alta C-01'})).not.toBeInTheDocument()
         await user.click(within(proposals).getByRole('button', {name: 'Dar de alta C-02'}))
         await waitFor(() => expect(writes(calls)).toHaveLength(2))

@@ -1,4 +1,4 @@
-import {Badge, Button, CloseButton, Group, Modal, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title} from '@mantine/core'
+import {Badge, Button, CloseButton, Group, Modal, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title, Tooltip} from '@mantine/core'
 import {useForm} from '@mantine/form'
 import {useDebouncedValue} from '@mantine/hooks'
 import {IconHistory, IconPencil, IconPlus, IconTrash, IconWand} from '@tabler/icons-react'
@@ -202,10 +202,11 @@ function WireRunEditorModal({run, names, initialTrackId, onClose}) {
 }
 
 /**
- * Los cantones que saldrían de los anclajes de una vía: uno entre cada dos perfiles con anclaje
- * consecutivos. Los calcula el servicio y no guarda nada; cada uno se da de alta con su botón. Con un
- * código de anclaje (AnMC, por ejemplo) solo cuentan los perfiles que lo llevan, para dejar fuera los
- * anclajes de feeder.
+ * Los cantones que saldrían de los anclajes de una vía. Los calcula el servicio siguiendo el diseño del OCS y
+ * no guarda nada; cada uno se da de alta con su botón. Sin código de anclaje cuentan los de la catenaria
+ * (sustentador e hilo de contacto, que son los que delimitan un cantón); con uno (AnFW, por ejemplo), los
+ * perfiles que lo llevan. Uno que el diseño no admite tal cual (más de 1.400 m) se propone igual, marcado
+ * «Revisar» con el motivo del servicio.
  */
 function WireRunProposalsModal({names, initialTrackId, onClose}) {
     const [trackId, setTrackId] = useState(initialTrackId ?? null)
@@ -221,7 +222,16 @@ function WireRunProposalsModal({names, initialTrackId, onClose}) {
         {key: 'from', label: 'Desde', render: (proposal) => `${proposal.startProfile} (kp ${formatKp(proposal.startKp)})`},
         {key: 'to', label: 'Hasta', render: (proposal) => `${proposal.endProfile} (kp ${formatKp(proposal.endKp)})`},
         {key: 'length', label: 'Longitud', render: (proposal) => quantityText(proposal.lengthM, 'METRE')},
-        {key: 'exists', label: '', render: (proposal) => (proposal.exists ? <Badge variant="light" color="gray">Ya existe</Badge> : '')},
+        {key: 'exists', label: '', render: (proposal) => (
+            <Group gap="xs" wrap="nowrap">
+                {proposal.exists && <Badge variant="light" color="gray">Ya existe</Badge>}
+                {proposal.warning && (
+                    <Tooltip label={proposal.warning} multiline maw={360} withArrow>
+                        <Badge variant="light" color="yellow">Revisar</Badge>
+                    </Tooltip>
+                )}
+            </Group>
+        )},
     ]
 
     return (
@@ -229,7 +239,7 @@ function WireRunProposalsModal({names, initialTrackId, onClose}) {
             <Stack>
                 <Group align="flex-end" gap="sm">
                     <ReferenceSelect label="Vía" withAsterisk w={320} options={names.trackOptions} value={trackId} onChange={setTrackId}/>
-                    <TextInput label="Código de anclaje" placeholder="Todos" w={200} description="Por ejemplo AnMC" value={anchorageCode}
+                    <TextInput label="Código de anclaje" placeholder="Los de la catenaria" w={220} description="Otro, por ejemplo AnFW" value={anchorageCode}
                                onChange={(event) => setAnchorageCode(event.currentTarget.value)}/>
                 </Group>
                 {trackId === null
@@ -245,7 +255,9 @@ function WireRunProposalsModal({names, initialTrackId, onClose}) {
                                    ))} minWidth={760}/>
                     )}
                 <Text size="sm" c="dimmed">
-                    La longitud propuesta es la distancia entre los dos kp: corrígela después con la del hilo si no coincide.
+                    Dos cantones consecutivos se solapan: cada uno va del primer anclaje de un solape al segundo del siguiente. En las
+                    estaciones no se proponen: dalos de alta a mano. La longitud es la distancia entre los dos kp: corrígela con la del
+                    hilo si no coincide.
                 </Text>
                 <Group justify="flex-end">
                     <Button variant="default" onClick={onClose}>Cerrar</Button>

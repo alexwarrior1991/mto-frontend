@@ -25,8 +25,9 @@ export const WORK_UNIT = defineEnum({UNIT: 'ud', METRE: 'm'})
 export const WORK_APPLICABILITY = defineEnum({
     ALL: 'Todos',
     WITH_FOUNDATION: 'Con cimentación',
-    WITH_ANCHORAGE: 'Con anclaje',
+    WITH_ANCHORAGE: 'Con macizo de anclaje',
     WITH_PORTAL: 'Con pórtico',
+    WITH_TENSIONING: 'Donde se ancla la catenaria',
 })
 export const PERSON_ROLE = defineEnum({LEADER: 'Jefe de equipo', LINEMAN: 'Lineman', REINFORCEMENT: 'Refuerzo'})
 /** Cómo fue la salida de almacén de una línea de material: pendiente hasta que el parte se envía. */

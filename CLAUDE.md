@@ -792,8 +792,9 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     `stock-read`, `#id`. El envío del parte nunca falla por su material.
   - **Cantones, planificación y actividades** se escriben con `production-supervise` **y** `production-write`
     (borrar un cantón y quitar un objetivo, con `production-delete`). Un cantón no cambia de vía; sin longitud
-    el servicio pone la distancia entre sus kp, y la propuesta desde los anclajes no guarda nada: cada uno se
-    da de alta con su botón. Un objetivo es de un paquete y una actividad, con su fin no anterior a su inicio.
+    el servicio pone la distancia entre sus kp. La propuesta desde los anclajes la calcula el servicio con el
+    diseño del OCS (los anclajes de la catenaria, los solapes, el máximo de 1.400 m) y no guarda nada: cada uno
+    se da de alta con su botón, y el que trae `warning` se marca «Revisar» con su motivo. Un objetivo es de un paquete y una actividad, con su fin no anterior a su inicio.
     De una actividad solo cambian su nombre, su orden, su peso y si está activa.
 - **Puestos y perfiles se calcula en `mto-resources` al pedirlo** (`recursos/discrepancias`, con
   `resources-read`): dónde no casan el perfil de puesto de Keycloak y la categoría de la ficha, en cuatro
