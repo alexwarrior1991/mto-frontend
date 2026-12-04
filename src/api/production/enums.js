@@ -29,6 +29,8 @@ export const WORK_APPLICABILITY = defineEnum({
     WITH_PORTAL: 'Con pórtico',
 })
 export const PERSON_ROLE = defineEnum({LEADER: 'Jefe de equipo', LINEMAN: 'Lineman', REINFORCEMENT: 'Refuerzo'})
+/** Cómo fue la salida de almacén de una línea de material: pendiente hasta que el parte se envía. */
+export const MATERIAL_SYNC_STATUS = defineEnum({PENDING: 'Pendiente', SYNCED: 'En el almacén', FAILED: 'Sin respuesta', REJECTED: 'Rechazada'})
 export const CELL_STATE = defineEnum({DONE: 'Hecho', DRAFT: 'En borrador', PENDING: 'Pendiente'})
 export const PROGRESS_STATUS = defineEnum({AHEAD: 'Adelantada', ON_TRACK: 'En plazo', BEHIND: 'Atrasada'})
 
@@ -45,4 +47,19 @@ export function isSubmitted(report) {
 /** Si la actividad se mide en metros sobre un cantón; si no, en unidades sobre elementos. */
 export function isMeasuredOnWireRuns(activity) {
     return WORK_SCOPE.parse(activity?.scope) === 'WIRE_RUN'
+}
+
+/** Un parte cuyo material ya se pide al almacén: enviado o aprobado. Uno de un estado desconocido, no. */
+export function sendsMaterials(report) {
+    return report?.status === 'SUBMITTED' || report?.status === 'APPROVED'
+}
+
+/** Una línea de material se quita de un borrador mientras su material no haya salido del almacén. */
+export function isRemovableMaterial(report, line) {
+    return isDraft(report) && MATERIAL_SYNC_STATUS.isKnown(line?.stockStatus) && line.stockStatus !== 'SYNCED'
+}
+
+/** La salida se vuelve a pedir en un parte enviado o aprobado, para una línea que aún no la tiene. */
+export function isSyncableMaterial(report, line) {
+    return sendsMaterials(report) && MATERIAL_SYNC_STATUS.isKnown(line?.stockStatus) && line.stockStatus !== 'SYNCED'
 }

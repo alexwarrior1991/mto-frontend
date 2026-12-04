@@ -13,6 +13,7 @@ import {productionPath} from './values.js'
  *   metros de un cantón no pasan de su longitud (409 PRG-001).
  * - Quien figura en un equipo de construcción solo escribe los partes de sus equipos (403 SCP-403).
  * - Aprobar y rechazar piden production-supervise además de production-write.
+ * - El material gastado sale de mto-stock al enviar el parte; lo que falle queda en su línea y se reintenta.
  */
 
 export const NEWEST_FIRST = Object.freeze(['reportDate,desc'])
@@ -69,6 +70,21 @@ export function removeEntry(id, entryId) {
     return apiFetch(productionPath('daily-reports', id, 'entries', entryId), {method: 'DELETE', responseType: 'none'})
 }
 
+/** Apunta en un borrador el material gastado: 201 con la línea. Nada sale del almacén hasta enviar el parte. */
+export function addMaterial(id, body) {
+    return apiFetch(productionPath('daily-reports', id, 'materials'), {method: 'POST', json: body})
+}
+
+/** Quita una línea de material de un borrador; 409 RPT-001 si su material ya salió del almacén. */
+export function removeMaterial(id, lineId) {
+    return apiFetch(productionPath('daily-reports', id, 'materials', lineId), {method: 'DELETE', responseType: 'none'})
+}
+
+/** Vuelve a pedir al almacén la salida de una línea. Siempre 200: la línea dice cómo fue. */
+export function syncMaterial(id, lineId) {
+    return apiFetch(productionPath('daily-reports', id, 'materials', lineId, 'sync'), {method: 'POST'})
+}
+
 export function submitReport(id) {
     return apiFetch(productionPath('daily-reports', id, 'submit'), {method: 'POST'})
 }
@@ -118,6 +134,16 @@ export function elementEntriesRequest(activityCode, elementIds, notes) {
 /** Unos metros de una actividad sobre un cantón. Lo que no es un decimal es un error, no un null. */
 export function wireRunEntryRequest(activityCode, wireRunId, quantity, notes) {
     return withoutNulls({activityCode, wireRunId, quantity: decimalOrNull(quantity), notes: textOrNull(notes)})
+}
+
+/** El material gastado, con los ids de mto-stock. La cantidad no pasa por coma flotante: lo que no es un decimal es un error. */
+export function materialRequest(values) {
+    return withoutNulls({
+        materialId: values.materialId?.id ?? null,
+        warehouseId: values.warehouseId?.id ?? null,
+        quantity: decimalOrNull(values.quantity),
+        notes: textOrNull(values.notes),
+    })
 }
 
 /** La lista de quién trabajó, tal como viaja: cada persona con sus horas como número. */

@@ -332,7 +332,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `WORK_APPLICABILITY`, `PERSON_ROLE`, `CELL_STATE` y `PROGRESS_STATUS`, tolerantes, y `isDraft`, `isSubmitted` e
   `isMeasuredOnWireRuns`), `production/progress.js` (el resumen, las vías, la tira de una vía y los
   rendimientos), `production/reports.js` (los partes: la lista con su desempate, el alta, `reportPatch`, sus
-  personas enteras, sus líneas, `elementEntriesRequest` y `wireRunEntryRequest`, y enviar, aprobar y rechazar),
+  personas enteras, sus líneas, `elementEntriesRequest` y `wireRunEntryRequest`, su material, `materialRequest`, y
+  enviar, aprobar y rechazar),
   `production/wireRuns.js` (los cantones y su propuesta desde los anclajes) y `production/catalogue.js` (las
   actividades por su código, los objetivos por paquete y actividad, y los equipos y elementos, de lectura).
 
@@ -359,7 +360,7 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `TrackProgressPage` con `ProgressStrip` y `progressStrip.js` (la tira de una vía: SVG de React con sus
     cuentas puras) y `PerformancePage` (rendimientos por equipo);
   - `ReportsPage` y `ReportEditorModal`, y `ReportDetailPage` (la ficha, con `key` por id) con
-    `ReportModals.jsx`: `AddEntriesModal`, `PeopleModal` y `RejectModal`;
+    `ReportModals.jsx`: `AddEntriesModal`, `AddMaterialModal`, `PeopleModal` y `RejectModal`;
   - `WireRunsPage` (con su editor y la propuesta desde los anclajes), `TargetsPage` (la planificación) y
     `ActivitiesPage` (el catálogo);
   - `PackageFilter`, `ProgressBar`, `useProduction.js` (las claves `['production', …]`), `productionForms.js`,
@@ -371,7 +372,7 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `#id` en `ui/format.js`, y la ruta de un turno, que recursos enlaza desde una ubicación, en
   `features/links.js` (`maintenanceRoutes.js` la reexporta), como la del avance de una vía, que Infraestructura
   enlaza desde su lista de vías (`productionRoutes.js` la reexporta). Producción usa los nombres de
-  `infrastructure/` y nada de los demás módulos.
+  `infrastructure/`, el `StockPicker` de almacén y `useStockNames` de mantenimiento (el material de un parte).
 - `main.jsx` — el arranque: `/config.json`, el `UserManager`, `configureHttp` y el render.
 
 Fuera de `src/`: `docker/` (las plantillas de nginx y el script que comprueba las variables al
@@ -781,6 +782,14 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     enteros y 3 decimales). Que ya esté hecho, que no le aplique o que pase de la longitud lo dice el servicio
     (409 `PRG-001`), con el diálogo abierto. El orden de montaje avisa y no bloquea: la línea se guarda y su
     `warning` se dice en un aviso amarillo. Quitar una línea es `production-write`.
+  - **El material gastado** se apunta en el borrador (`AddMaterialModal`, con `stock-read` para buscar el
+    material y el almacén en `mto-stock`; la cantidad, mayor que cero, 13 enteros y 6 decimales, sin pasar por
+    coma flotante) y **sale del almacén al enviar el parte**. Cada línea dice cómo fue su salida
+    (`MATERIAL_SYNC_STATUS`: pendiente, en el almacén, sin respuesta o rechazada, con el motivo del almacén en
+    el tooltip). Una que aún no ha salido se quita de un borrador (`isRemovableMaterial`) y se vuelve a pedir
+    con «Sincronizar» en un parte enviado o aprobado (`isSyncableMaterial`), las dos con `production-write`; lo
+    que ya salió no ofrece nada. El almacén se nombra pidiéndolo a `mto-stock` (`useStockNames`); sin
+    `stock-read`, `#id`. El envío del parte nunca falla por su material.
   - **Cantones, planificación y actividades** se escriben con `production-supervise` **y** `production-write`
     (borrar un cantón y quitar un objetivo, con `production-delete`). Un cantón no cambia de vía; sin longitud
     el servicio pone la distancia entre sus kp, y la propuesta desde los anclajes no guarda nada: cada uno se

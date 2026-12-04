@@ -62,6 +62,9 @@ export function figure({integers, decimals, signed = false, positive = false, re
 /** Un kp de una vía, en metros: con signo, 9 enteros y 3 decimales. */
 export const kpFigure = (requiredMessage = null) => figure({integers: 9, decimals: 3, signed: true, requiredMessage})
 
+/** Una cantidad de almacén: mayor que cero, 13 enteros y 6 decimales, la columna de mto-stock. */
+export const stockQuantity = (requiredMessage = null) => figure({integers: 13, decimals: 6, positive: true, requiredMessage})
+
 /** Unos metros: mayores que cero, 9 enteros y 3 decimales. */
 export const metresFigure = (requiredMessage = null) => figure({integers: 9, decimals: 3, positive: true, requiredMessage})
 

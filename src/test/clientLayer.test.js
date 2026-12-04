@@ -26,23 +26,37 @@ import {
 } from '../api/configuration/jobs.js'
 import {findLovResource, LOV_RESOURCES} from '../api/configuration/lovResources.js'
 import {activityPatch, listActivities, listTargets, listTeams as listProductionTeams, patchActivity, putTarget, removeTarget, searchElements} from '../api/production/catalogue.js'
-import {CELL_STATE, isDraft, isMeasuredOnWireRuns, isSubmitted, PROGRESS_STATUS, REPORT_STATUS} from '../api/production/enums.js'
+import {
+    CELL_STATE,
+    isDraft,
+    isMeasuredOnWireRuns,
+    isRemovableMaterial,
+    isSubmitted,
+    isSyncableMaterial,
+    MATERIAL_SYNC_STATUS,
+    PROGRESS_STATUS,
+    REPORT_STATUS,
+} from '../api/production/enums.js'
 import {progressByTrack, progressSummary, teamPerformance, trackProgress} from '../api/production/progress.js'
 import {
     addEntries,
+    addMaterial,
     approveReport,
     createReport,
     deleteReport,
     elementEntriesRequest,
+    materialRequest as productionMaterialRequest,
     newReportRequest,
     patchReport,
     peopleRequest,
     rejectReport,
     removeEntry,
+    removeMaterial as removeProductionMaterial,
     replacePeople,
     reportPatch,
     searchReports,
     submitReport,
+    syncMaterial as syncProductionMaterial,
     wireRunEntryRequest,
 } from '../api/production/reports.js'
 import {createWireRun, deleteWireRun, newWireRunRequest, patchWireRun, proposeWireRuns, searchWireRuns, wireRunFromProposal, wireRunPatch} from '../api/production/wireRuns.js'
@@ -4687,6 +4701,34 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
         expect(deletes[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/entries/l1`)
         expect(json(puts[0])).toEqual({people: [{personId: 'p1', hours: 8}, {personId: 'p2', hours: 6.5}]})
         expect([isMeasuredOnWireRuns({scope: 'WIRE_RUN'}), isMeasuredOnWireRuns({scope: 'PROFILE'}), isMeasuredOnWireRuns(null)]).toEqual([true, false, false])
+    })
+
+    it('el material de un parte: se apunta con los ids del almacén y su cantidad exacta, se quita, se sincroniza, y lo que admite cada línea', async () => {
+        useToken()
+        const posts = record('post', `${BASE}/daily-reports/:id/materials`, () => HttpResponse.json({id: 'm1', stockStatus: 'PENDING'}, {status: 201}))
+        const deletes = record('delete', `${BASE}/daily-reports/:id/materials/:lineId`, () => new HttpResponse(null, {status: 204}))
+        const syncs = record('post', `${BASE}/daily-reports/:id/materials/:lineId/sync`, () => HttpResponse.json(
+            {id: 'm1', stockStatus: 'REJECTED', stockErrorCode: 'STK-001', stockError: 'Not enough stock'}))
+
+        await addMaterial(REPORT, productionMaterialRequest({materialId: {id: 'mat-1', code: 'HA-25'}, warehouseId: {id: 'wh-1'},
+            quantity: '1234567890123.123456', notes: ' '}))
+        await removeProductionMaterial(REPORT, 'm1')
+        const synced = await syncProductionMaterial(REPORT, 'm1')
+
+        // Una cantidad de 19 cifras no cabe en un número de JavaScript: viaja como texto, cifra a cifra.
+        expect(json(posts[0])).toEqual({materialId: 'mat-1', warehouseId: 'wh-1', quantity: '1234567890123.123456'})
+        expect(deletes[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/materials/m1`)
+        expect([syncs[0].url.pathname, syncs[0].body]).toEqual([`${BASE}/daily-reports/${REPORT}/materials/m1/sync`, ''])
+        expect(MATERIAL_SYNC_STATUS.label(synced.stockStatus)).toBe('Rechazada')
+        // Una línea se quita de un borrador mientras no haya salido, y se sincroniza en un parte enviado o aprobado.
+        const line = (stockStatus) => ({stockStatus})
+        expect(['PENDING', 'FAILED', 'REJECTED', 'SYNCED', 'NEW'].map((status) => isRemovableMaterial({status: 'DRAFT'}, line(status))))
+            .toEqual([true, true, true, false, false])
+        expect(['PENDING', 'FAILED', 'REJECTED', 'SYNCED', 'NEW'].map((status) => isSyncableMaterial({status: 'SUBMITTED'}, line(status))))
+            .toEqual([true, true, true, false, false])
+        expect([isSyncableMaterial({status: 'DRAFT'}, line('PENDING')), isSyncableMaterial({status: 'APPROVED'}, line('FAILED')),
+            isRemovableMaterial({status: 'SUBMITTED'}, line('PENDING')), isSyncableMaterial({status: 'ARCHIVED'}, line('FAILED'))])
+            .toEqual([false, true, false, false])
     })
 
     it('un parte repetido, un elemento ya hecho y un parte fuera del ámbito llegan tipados con su código', async () => {

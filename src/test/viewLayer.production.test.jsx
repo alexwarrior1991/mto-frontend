@@ -114,6 +114,9 @@ function useProduction({current = report(), respond = {}} = {}) {
         http.patch(`${BASE}/daily-reports/:id`, answer('patchReport', () => HttpResponse.json(current))),
         http.delete(`${BASE}/daily-reports/:id/entries/:entryId`, answer('removeEntry', () => new HttpResponse(null, {status: 204}))),
         http.delete(`${BASE}/daily-reports/:id`, answer('deleteReport', () => new HttpResponse(null, {status: 204}))),
+        http.post(`${BASE}/daily-reports/:id/materials/:lineId/sync`, answer('syncMaterial', () => HttpResponse.json({id: 'm1', stockStatus: 'SYNCED'}))),
+        http.post(`${BASE}/daily-reports/:id/materials`, answer('addMaterial', () => HttpResponse.json({id: 'm2'}, {status: 201}))),
+        http.delete(`${BASE}/daily-reports/:id/materials/:lineId`, answer('removeMaterial', () => new HttpResponse(null, {status: 204}))),
         http.put(`${BASE}/daily-reports/:id/people`, answer('people', () => HttpResponse.json(current))),
         http.post(`${BASE}/daily-reports/:id/entries`, answer('entries', () => HttpResponse.json([{id: 'l2'}], {status: 201}))),
         http.post(`${BASE}/daily-reports/:id/:transition`, answer('transition', () => HttpResponse.json(current))),
@@ -372,6 +375,87 @@ describe('produccion/partes: los partes diarios', () => {
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
         await waitFor(() => expect(writes(calls)).toHaveLength(1))
         expect(writes(calls)[0].body).toEqual({people: [{personId: 'p1', hours: 6.5}]})
+    })
+})
+
+describe('el material gastado en un parte', () => {
+    const STOCK = '/api/stock'
+    const MATERIAL = {id: 'aaaaaaaa-0000-4000-8000-000000000001', code: 'HA-25', name: 'Hormigón HA-25', unitOfMeasure: 'm3', active: true}
+    const WAREHOUSE = {id: 'bbbbbbbb-0000-4000-8000-000000000002', code: 'ALM-1', name: 'Almacén central', active: true}
+    const line = (extra = {}) => ({
+        id: 'm1', materialId: MATERIAL.id, materialCode: 'HA-25', materialName: 'Hormigón HA-25', unitOfMeasure: 'm3', warehouseId: WAREHOUSE.id,
+        quantity: 12.5, notes: null, stockStatus: 'PENDING', stockErrorCode: null, stockError: null, version: 0, ...extra,
+    })
+    const useStock = () => server.use(
+        http.get(`${STOCK}/warehouses/:id`, () => HttpResponse.json(WAREHOUSE)),
+        http.get(`${STOCK}/materials`, ({request}) => HttpResponse.json(pageOf([MATERIAL], new URL(request.url)))),
+        http.get(`${STOCK}/warehouses`, ({request}) => HttpResponse.json(pageOf([WAREHOUSE], new URL(request.url)))),
+    )
+    const stockForeman = () => sessionWith([P.PRODUCTION_READ, P.PRODUCTION_WRITE, P.CONFIG_READ, P.STOCK_READ])
+
+    it('se apunta en el borrador con el material y el almacén de mto-stock, y una cantidad que no vale no llama', async () => {
+        const calls = useProduction({current: report({materials: [line()]})})
+        useStock()
+        const {user} = renderRoute(`/produccion/partes/${REPORT}`, {session: stockForeman()})
+
+        const table = await screen.findByRole('table', {name: 'Material gastado'})
+        const row = await findRow(table, 'HA-25')
+        expect(row).toHaveTextContent('12.5 m3')
+        expect(row).toHaveTextContent('Pendiente')
+        await waitFor(() => expect(row).toHaveTextContent('ALM-1'))
+        // En un borrador nada ha salido todavía: se quita, no se sincroniza.
+        expect(within(row).getByRole('button', {name: 'Quitar HA-25'})).toBeInTheDocument()
+        expect(within(row).queryByRole('button', {name: 'Sincronizar HA-25'})).not.toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', {name: 'Apuntar material'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Material gastado en PR-000042'})
+        await user.click(within(dialog).getByRole('combobox', {name: 'Material'}))
+        await user.click(await screen.findByRole('option', {name: /HA-25/}))
+        await user.click(within(dialog).getByRole('combobox', {name: 'Almacén'}))
+        await user.click(await screen.findByRole('option', {name: /ALM-1/}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'Cantidad'}), '0')
+        await user.click(within(dialog).getByRole('button', {name: 'Apuntar'}))
+        expect(writes(calls)).toHaveLength(0)
+
+        await user.clear(within(dialog).getByRole('textbox', {name: 'Cantidad'}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'Cantidad'}), '3.75')
+        await user.click(within(dialog).getByRole('button', {name: 'Apuntar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect([writes(calls)[0].url.pathname, writes(calls)[0].body]).toEqual(
+            [`${BASE}/daily-reports/${REPORT}/materials`, {materialId: MATERIAL.id, warehouseId: WAREHOUSE.id, quantity: 3.75}])
+
+        await user.click(within(await findRow(screen.getByRole('table', {name: 'Material gastado'}), 'HA-25')).getByRole('button', {name: 'Quitar HA-25'}))
+        await waitFor(() => expect(writes(calls).at(-1).url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/materials/m1`))
+        expect(writes(calls).at(-1).method).toBe('DELETE')
+    })
+
+    it('en un parte enviado, la línea que el almacén rechazó dice por qué y se vuelve a pedir; la que ya salió no ofrece nada', async () => {
+        const calls = useProduction({current: report({status: 'SUBMITTED', materials: [
+            line({stockStatus: 'REJECTED', stockErrorCode: 'STK-001', stockError: 'Not enough stock: available 2, requested 12.5'}),
+            line({id: 'm2', materialCode: 'CU-107', materialName: 'Hilo de contacto', unitOfMeasure: 'm', stockStatus: 'SYNCED'}),
+        ]})})
+        useStock()
+        const {user, unmount} = renderRoute(`/produccion/partes/${REPORT}`, {session: stockForeman()})
+
+        const table = await screen.findByRole('table', {name: 'Material gastado'})
+        const rejected = await findRow(table, 'HA-25')
+        expect(rejected).toHaveTextContent('Rechazada')
+        const synced = rowOf(table, 'CU-107')
+        expect(synced).toHaveTextContent('En el almacén')
+        expect(within(synced).queryByRole('button')).not.toBeInTheDocument()
+        expect(within(rejected).queryByRole('button', {name: 'Quitar HA-25'})).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', {name: 'Apuntar material'})).not.toBeInTheDocument()
+
+        await user.click(within(rejected).getByRole('button', {name: 'Sincronizar HA-25'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/materials/m1/sync`)
+        unmount()
+
+        // Quien solo lee no sincroniza; y sin stock-read el almacén se ve como su id, sin llamar a mto-stock.
+        renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.lector')})
+        const readOnly = await findRow(await screen.findByRole('table', {name: 'Material gastado'}), 'HA-25')
+        expect(within(readOnly).queryByRole('button')).not.toBeInTheDocument()
+        expect(readOnly).toHaveTextContent('#bbbbbbbb')
     })
 })
 

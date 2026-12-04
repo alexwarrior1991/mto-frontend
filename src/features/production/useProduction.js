@@ -11,6 +11,7 @@ import {
 import {progressByTrack, progressSummary, teamPerformance, trackProgress} from '../../api/production/progress.js'
 import {
     addEntries,
+    addMaterial,
     approveReport,
     createReport,
     deleteReport,
@@ -18,9 +19,11 @@ import {
     patchReport,
     rejectReport,
     removeEntry,
+    removeMaterial,
     replacePeople,
     searchReports,
     submitReport,
+    syncMaterial,
 } from '../../api/production/reports.js'
 import {createWireRun, deleteWireRun, patchWireRun, proposeWireRuns, searchWireRuns} from '../../api/production/wireRuns.js'
 
@@ -187,12 +190,16 @@ export function useAddEntries() {
     return useFormMutation(({id, body}) => addEntries(id, body))
 }
 
+export function useAddMaterial() {
+    return useFormMutation(({id, body}) => addMaterial(id, body))
+}
+
 export function useRejectReport() {
     return useFormMutation(({id, reason}) => rejectReport(id, reason))
 }
 
 export function useReportAction() {
-    return useActionMutation(({action, id, entryId}) => {
+    return useActionMutation(({action, id, entryId, lineId}) => {
         switch (action) {
             case 'submit':
                 return submitReport(id)
@@ -202,6 +209,10 @@ export function useReportAction() {
                 return deleteReport(id)
             case 'removeEntry':
                 return removeEntry(id, entryId)
+            case 'removeMaterial':
+                return removeMaterial(id, lineId)
+            case 'syncMaterial':
+                return syncMaterial(id, lineId)
             default:
                 throw new Error(`Acción desconocida: ${action}`)
         }

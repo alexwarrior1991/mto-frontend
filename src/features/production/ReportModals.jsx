@@ -3,14 +3,15 @@ import {useForm} from '@mantine/form'
 import {IconTrash} from '@tabler/icons-react'
 import {useState} from 'react'
 import {isMeasuredOnWireRuns, PERSON_ROLE, WORK_SCOPE} from '../../api/production/enums.js'
-import {elementEntriesRequest, peopleRequest, wireRunEntryRequest} from '../../api/production/reports.js'
+import {elementEntriesRequest, materialRequest, peopleRequest, wireRunEntryRequest} from '../../api/production/reports.js'
 import {notifyApiError} from '../../ui/errors/notifyError.js'
 import {saveErrors} from '../../ui/errors/saveErrors.js'
 import {notifySuccess, notifyWarning} from '../../ui/notifySuccess.js'
 import {ReferenceSelect} from '../infrastructure/ReferencePickers.jsx'
-import {ENTRY_LENGTHS, hoursFigure, maxLength, metresFigure, REJECT_LENGTH, required, requiredText} from './productionForms.js'
+import StockPicker from '../stock/StockPicker.jsx'
+import {ENTRY_LENGTHS, hoursFigure, maxLength, metresFigure, REJECT_LENGTH, required, requiredText, stockQuantity} from './productionForms.js'
 import {countText, elementLabel, join, quantityText} from './productionTexts.js'
-import {useActivities, useAddEntries, useElementsOfTrack, useRejectReport, useReplacePeople, useTeams, useWireRunsOfTrack} from './useProduction.js'
+import {useActivities, useAddEntries, useAddMaterial, useElementsOfTrack, useRejectReport, useReplacePeople, useTeams, useWireRunsOfTrack} from './useProduction.js'
 
 /**
  * Registrar avance en un borrador: una actividad, una vía del paquete del parte y, según sobre qué se mide,
@@ -221,6 +222,50 @@ export function RejectModal({report, onClose}) {
                     <Group justify="flex-end">
                         <Button variant="default" onClick={onClose}>Volver</Button>
                         <Button type="submit" color="red" loading={saving.isPending}>Rechazar</Button>
+                    </Group>
+                </Stack>
+            </form>
+        </Modal>
+    )
+}
+
+/**
+ * Apuntar en un borrador el material gastado: un material y un almacén de mto-stock, buscados allí, y
+ * cuánto (mayor que cero, 13 enteros y 6 decimales). Nada sale del almacén hasta que el parte se envía.
+ */
+export function AddMaterialModal({report, onClose}) {
+    const form = useForm({
+        mode: 'controlled',
+        initialValues: {materialId: null, warehouseId: null, quantity: '', notes: ''},
+        validate: {
+            materialId: required('El material es obligatorio'),
+            warehouseId: required('El almacén es obligatorio'),
+            quantity: stockQuantity('La cantidad es obligatoria'),
+            notes: maxLength(ENTRY_LENGTHS.notes),
+        },
+    })
+    const saving = useAddMaterial()
+    const save = form.onSubmit((values) => saving.mutate({id: report.id, body: materialRequest(values)}, {
+        onSuccess: () => {
+            notifySuccess('Material apuntado')
+            onClose()
+        },
+        onError: saveErrors(form),
+    }))
+    return (
+        <Modal opened onClose={onClose} closeOnClickOutside={false} title={`Material gastado en ${report.code}`}>
+            <form onSubmit={save} noValidate>
+                <Stack>
+                    <StockPicker catalogue="materials" label="Material" withAsterisk {...form.getInputProps('materialId')}/>
+                    <StockPicker catalogue="warehouses" label="Almacén" withAsterisk {...form.getInputProps('warehouseId')}/>
+                    <TextInput label="Cantidad" withAsterisk
+                               description={form.values.materialId?.unitOfMeasure ? `En ${form.values.materialId.unitOfMeasure}` : null}
+                               {...form.getInputProps('quantity')}/>
+                    <Textarea label="Notas" rows={2} maxLength={ENTRY_LENGTHS.notes} {...form.getInputProps('notes')}/>
+                    <Text size="sm" c="dimmed">Sale del almacén cuando el parte se envía, contra el proyecto de su paquete.</Text>
+                    <Group justify="flex-end">
+                        <Button variant="default" onClick={onClose}>Cancelar</Button>
+                        <Button type="submit" loading={saving.isPending}>Apuntar</Button>
                     </Group>
                 </Stack>
             </form>

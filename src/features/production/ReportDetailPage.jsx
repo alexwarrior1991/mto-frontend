@@ -1,11 +1,13 @@
-import {Alert, Badge, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
+import {Alert, Badge, Button, Center, Group, Loader, Stack, Text, Title, Tooltip} from '@mantine/core'
 import {
     IconArrowLeft,
     IconCheck,
     IconHistory,
     IconPencil,
+    IconPackage,
     IconPlus,
     IconRefresh,
+    IconReload,
     IconSend,
     IconTrash,
     IconUsers,
@@ -14,7 +16,17 @@ import {
 import {useState} from 'react'
 import {Navigate, useNavigate, useParams} from 'react-router'
 import {NotFoundError} from '../../api/errors.js'
-import {ELEMENT_TYPE, isDraft, isSubmitted, PERSON_ROLE, REPORT_STATUS, WORK_SHIFT} from '../../api/production/enums.js'
+import {
+    ELEMENT_TYPE,
+    isDraft,
+    isRemovableMaterial,
+    isSubmitted,
+    isSyncableMaterial,
+    MATERIAL_SYNC_STATUS,
+    PERSON_ROLE,
+    REPORT_STATUS,
+    WORK_SHIFT,
+} from '../../api/production/enums.js'
 import {reportRevisionsPath} from '../../api/production/reports.js'
 import {teamLabel} from '../../api/production/values.js'
 import {P} from '../../auth/permissions.js'
@@ -22,16 +34,22 @@ import {useSession} from '../../auth/sessionContext.js'
 import ConfirmModal from '../../ui/ConfirmModal.jsx'
 import DataTable from '../../ui/DataTable.jsx'
 import {errorMessage} from '../../ui/errors/messages.js'
-import {formatDate, formatDateTime, formatQuantity} from '../../ui/format.js'
+import {formatDate, formatDateTime, formatQuantity, shortId} from '../../ui/format.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
 import RevisionsModal from '../../ui/RevisionsModal.jsx'
 import RowActionButton from '../../ui/RowActionButton.jsx'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
+import {useStockNames} from '../maintenance/useMaintenanceNames.js'
 import {REPORTS_PATH} from './productionRoutes.js'
 import {countText, describeReport, elementLabel, join, quantityText, reportLabel, reportStatusColor} from './productionTexts.js'
 import ReportEditorModal from './ReportEditorModal.jsx'
-import {AddEntriesModal, PeopleModal, RejectModal} from './ReportModals.jsx'
+import {AddEntriesModal, AddMaterialModal, PeopleModal, RejectModal} from './ReportModals.jsx'
 import {useReport, useReportAction} from './useProduction.js'
+
+/** El color de la salida de una línea de material: verde hecha, amarillo sin respuesta, rojo rechazada. */
+function materialColor(status) {
+    return {SYNCED: 'green', FAILED: 'yellow', REJECTED: 'red'}[status] ?? 'gray'
+}
 
 /** produccion/partes/:reportId: la ficha de un parte diario (el port de DailyReportDetailView), con key por id. */
 export default function ReportDetailPage() {
@@ -45,6 +63,10 @@ export default function ReportDetailPage() {
  * borrador (production-supervise y production-write). Uno aprobado ya no cambia. Borrar un borrador pide
  * production-delete. Solo se ofrece lo que el estado admite; decide el servicio (409 RPT-001), y que el
  * parte sea del ámbito de quien escribe, también (403 SCP-403).
+ *
+ * El material gastado se apunta en el borrador (con stock-read, para buscarlo en el almacén) y sale de
+ * mto-stock al enviar el parte: cada línea dice cómo fue su salida, y la que quedó sin respuesta o rechazada
+ * se vuelve a pedir con «Sincronizar». Lo que ya salió no se quita.
  */
 function ReportDetail({reportId}) {
     const session = useSession()
@@ -54,6 +76,8 @@ function ReportDetail({reportId}) {
     const navigate = useNavigate()
     const names = useConfigurationNames({tracks: true})
     const report = useReport(reportId)
+    // Los almacenes solo se guardan como id: su nombre se pide a mto-stock (sin stock-read, #id).
+    const warehouses = useStockNames('warehouses', (report.data?.materials ?? []).map((line) => line.warehouseId))
     const acting = useReportAction()
     // El diálogo abierto: 'edit', 'people', 'entries', 'submit', 'approve', 'reject', 'delete', 'history' o {removeEntry}.
     const [dialog, setDialog] = useState(null)
@@ -82,6 +106,7 @@ function ReportDetail({reportId}) {
     const editable = draft && canWrite
     const people = current.people ?? []
     const entries = current.entries ?? []
+    const materials = current.materials ?? []
     const act = (action, done, extra = {}) => acting.mutate({action, id: current.id, ...extra}, {
         onSuccess: () => {
             notifySuccess(done)
@@ -106,6 +131,30 @@ function ReportDetail({reportId}) {
         {key: 'quantity', label: 'Cantidad', render: (entry) => quantityText(entry.quantity, entry.unit)},
         {key: 'notes', label: 'Notas', render: (entry) => entry.notes ?? ''},
     ]
+
+    const materialColumns = [
+        {key: 'material', label: 'Material', render: (line) => join(line.materialCode, line.materialName) || shortId(line.materialId)},
+        {key: 'warehouse', label: 'Almacén', render: (line) => warehouses.label(line.warehouseId)},
+        {key: 'quantity', label: 'Cantidad', render: (line) => `${formatQuantity(line.quantity)} ${line.unitOfMeasure ?? ''}`.trim()},
+        {key: 'notes', label: 'Notas', render: (line) => line.notes ?? ''},
+        {key: 'status', label: 'Almacén: salida', render: (line) => (
+            <Tooltip label={line.stockError ?? ''} disabled={!line.stockError} multiline maw={360} withArrow>
+                <Badge variant="light" color={materialColor(line.stockStatus)}>{MATERIAL_SYNC_STATUS.label(line.stockStatus)}</Badge>
+            </Tooltip>
+        )},
+    ]
+    const materialActions = (line) => (
+        <>
+            {canWrite && isSyncableMaterial(current, line) && (
+                <RowActionButton label={`Sincronizar ${line.materialCode ?? 'el material'}`} tooltip="Volver a pedir la salida al almacén"
+                                 icon={IconReload} onClick={() => act('syncMaterial', 'Pedida la salida al almacén', {lineId: line.id})}/>
+            )}
+            {canWrite && isRemovableMaterial(current, line) && (
+                <RowActionButton label={`Quitar ${line.materialCode ?? 'el material'}`} tooltip="Quitar" icon={IconTrash} color="red"
+                                 onClick={() => act('removeMaterial', 'Material quitado', {lineId: line.id})}/>
+            )}
+        </>
+    )
 
     return (
         <Stack>
@@ -163,6 +212,24 @@ function ReportDetail({reportId}) {
                        ) : null}/>
 
             <Group justify="space-between" align="flex-end" mt="md">
+                <Title order={3}>Material gastado</Title>
+                <Group gap="sm">
+                    <Text size="sm" c="dimmed">{countText(materials.length, 'línea', 'líneas')}</Text>
+                    {editable && session.has(P.STOCK_READ) && (
+                        <Button size="xs" variant="default" leftSection={<IconPackage size={14}/>} onClick={() => setDialog('material')}>
+                            Apuntar material
+                        </Button>
+                    )}
+                </Group>
+            </Group>
+            <DataTable ariaLabel="Material gastado" columns={materialColumns} rows={materials}
+                       emptyText="Este parte no tiene material apuntado." minWidth={800}
+                       rowActions={canWrite ? materialActions : null}/>
+            {draft && materials.length > 0 && (
+                <Text size="sm" c="dimmed">El material sale del almacén cuando el parte se envía.</Text>
+            )}
+
+            <Group justify="space-between" align="flex-end" mt="md">
                 <Title order={3}>Quién trabajó</Title>
                 <Group gap="sm">
                     <Text size="sm" c="dimmed">{countText(people.length, 'persona', 'personas')}</Text>
@@ -178,6 +245,7 @@ function ReportDetail({reportId}) {
             {dialog === 'people' && <PeopleModal report={current} onClose={close}/>}
             {dialog === 'entries' && <AddEntriesModal report={current} names={names} onClose={close}/>}
             {dialog === 'reject' && <RejectModal report={current} onClose={close}/>}
+            {dialog === 'material' && <AddMaterialModal report={current} onClose={close}/>}
             {dialog === 'history' && (
                 <RevisionsModal label={current.code} path={reportRevisionsPath(current.id)} describe={describeReport} onClose={close}/>
             )}
