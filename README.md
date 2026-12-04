@@ -528,7 +528,7 @@ La contraseña de todos es `local` (los crea `apply-partials.sh` en `mto-platfor
 | `usuarios.lector` / `.gestor` / `.responsable` | `mto-users-viewer` / `mto-users-manager` / `mto-users-admin` |
 | `notificacion.lector` / `.auditor` / `.responsable` | `mto-notification-viewer` / `mto-notification-auditor` / `mto-notification-admin` |
 | `recursos.lector` / `.gestor` / `.responsable` | `mto-resources-viewer` / `mto-resources-manager` / `mto-resources-admin` |
-| `equipo.operario` / `.jefe` / `.supervisor` / `.jefe-supervisores`, `mantenimiento.jefe`, `proyecto.jefe` | los perfiles de puesto `mto-position-*` |
+| `equipo.operario` / `.jefe` / `.supervisor` / `.jefe-supervisores`, `mantenimiento.jefe`, `construccion.jefe`, `proyecto.jefe` | los perfiles de puesto `mto-position-*` |
 
 ### `npm run doctor`
 

@@ -1071,6 +1071,12 @@ da de alta otra en pantalla. Además da de alta en pantalla una ausencia de una 
 mientras no llega, el turno de prueba se cancela en el acto); abre una reparación «ahora» que deja el
 vehículo «En reparación» y lo devuelve a «Operativo» al cerrarla; y abre puestos y perfiles con sus cuatro
 secciones. Ninguna de sus personas lleva usuario: con el de un usuario de desarrollo, el ámbito por EP de
-mantenimiento limitaría a ese usuario a los EP de sus equipos. El CI construye además la imagen y la prueba de humo
+mantenimiento limitaría a ese usuario a los EP de sus equipos. `production.spec.js` pone por la API una vía con
+tres perfiles anclada en sus extremos, un equipo de construcción (y su departamento, que la plataforma no trae) y
+un material con existencias, espera a que lleguen a `mto-production` por evento (`expect.poll`) y recorre en
+pantalla el parte entero: propone y da de alta el cantón de la vía, crea el parte del equipo, registra avance sobre
+dos perfiles y metros sobre el cantón, apunta el material, lo envía y lo aprueba; comprueba que el material salió de
+`mto-stock`, el panel y la tira de la vía, y la misma vía y la ficha del parte en el backoffice. Su parte, aprobado,
+no se borra: queda con el código de su pasada. El CI construye además la imagen y la prueba de humo
 (`/config.json`, la CSP, el fallback de la SPA, el 503 sin gateway y que sin su configuración no
 arranca).

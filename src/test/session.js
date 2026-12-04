@@ -43,7 +43,7 @@ export function sessionWith(permissions = [], {username = 'persona.prueba', real
 /**
  * Los usuarios de desarrollo del realm con sus permisos (los perfiles de mto-platform). Todos los
  * perfiles llevan notification-inbox; los de mantenimiento, ademas, config-read, stock-read y
- * resources-read. Los de puesto (equipo.*, mantenimiento.jefe, proyecto.jefe) son los de
+ * resources-read. Los de puesto (equipo.*, mantenimiento.jefe, construccion.jefe, proyecto.jefe) son los de
  * mto-resources-dev.json con su perfil mto-position-*; lo que llevan de mto-field-api no sale aqui,
  * porque esta aplicacion no tiene pantallas de mto-field.
  */
@@ -86,6 +86,9 @@ export const DEV_USERS = Object.freeze({
         P.RESOURCES_READ, P.RESOURCES_LOCATION_WRITE, P.NOTIFICATION_INBOX, P.NOTIFICATION_ACTIVITY_READ],
     'mantenimiento.jefe': [P.MAINTENANCE_READ, P.MAINTENANCE_WRITE, P.MAINTENANCE_DELETE, P.MAINTENANCE_SUPERVISE, P.CONFIG_READ,
         P.STOCK_READ, P.RESOURCES_READ, P.RESOURCES_WRITE, P.RESOURCES_FLEET_WRITE, P.RESOURCES_LOCATION_WRITE, P.NOTIFICATION_INBOX,
+        P.NOTIFICATION_ACTIVITY_READ],
+    'construccion.jefe': [P.PRODUCTION_READ, P.PRODUCTION_WRITE, P.PRODUCTION_SUPERVISE, P.PRODUCTION_DELETE, P.CONFIG_READ, P.STOCK_READ,
+        P.RESOURCES_READ, P.RESOURCES_WRITE, P.RESOURCES_FLEET_WRITE, P.RESOURCES_LOCATION_WRITE, P.NOTIFICATION_INBOX,
         P.NOTIFICATION_ACTIVITY_READ],
     'proyecto.jefe': [P.MAINTENANCE_READ, P.CONFIG_READ, P.STOCK_READ, P.RESOURCES_READ, P.NOTIFICATION_INBOX, P.NOTIFICATION_ACTIVITY_READ],
 })
