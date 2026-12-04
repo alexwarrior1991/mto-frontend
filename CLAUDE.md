@@ -778,18 +778,21 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     estado no admite es el 409 `RPT-001`, y un parte de un equipo ajeno, el 403 `SCP-403`, que no es «sin
     permiso».
   - **Registrar avance** elige una actividad activa y una vía del paquete del parte, y según sobre qué se
-    mide, varios elementos de una vez (una unidad cada uno) o unos metros de un cantón (mayores que cero, 9
-    enteros y 3 decimales). Que ya esté hecho, que no le aplique o que pase de la longitud lo dice el servicio
+    mide, varios elementos de una vez (una unidad cada uno; se ofrecen todos los de la vía, pedidos página a página) o
+    unos metros de un cantón (mayores que cero, 9 enteros y 3 decimales). Que ya esté hecho, que no le aplique o que pase de la longitud lo dice el servicio
     (409 `PRG-001`), con el diálogo abierto. El orden de montaje avisa y no bloquea: la línea se guarda y su
     `warning` se dice en un aviso amarillo. Quitar una línea es `production-write`.
   - **El material gastado** se apunta en el borrador (`AddMaterialModal`, con `stock-read` para buscar el
     material y el almacén en `mto-stock`; la cantidad, mayor que cero, 13 enteros y 6 decimales, sin pasar por
     coma flotante) y **sale del almacén al enviar el parte**. Cada línea dice cómo fue su salida
     (`MATERIAL_SYNC_STATUS`: pendiente, en el almacén, sin respuesta o rechazada, con el motivo del almacén en
-    el tooltip). Una que aún no ha salido se quita de un borrador (`isRemovableMaterial`) y se vuelve a pedir
+    el tooltip). Una que seguro no salió (pendiente o rechazada; la que se quedó sin respuesta no, porque pudo salir) se quita
+    de un borrador (`isRemovableMaterial`), y una que aún no ha salido se vuelve a pedir
     con «Sincronizar» en un parte enviado o aprobado (`isSyncableMaterial`), las dos con `production-write`; lo
     que ya salió no ofrece nada. El almacén se nombra pidiéndolo a `mto-stock` (`useStockNames`); sin
-    `stock-read`, `#id`. El envío del parte nunca falla por su material.
+    `stock-read`, `#id`. Si al sincronizar el almacén sigue sin
+    hacer la salida (el servicio responde 200 igual), se avisa en amarillo con su motivo, no como hecho. El envío del
+    parte nunca falla por su material.
   - **Cantones, planificación y actividades** se escriben con `production-supervise` **y** `production-write`
     (borrar un cantón y quitar un objetivo, con `production-delete`). Un cantón no cambia de vía; sin longitud
     el servicio pone la distancia entre sus kp. La propuesta desde los anclajes la calcula el servicio con el

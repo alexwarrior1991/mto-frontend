@@ -35,7 +35,7 @@ import ConfirmModal from '../../ui/ConfirmModal.jsx'
 import DataTable from '../../ui/DataTable.jsx'
 import {errorMessage} from '../../ui/errors/messages.js'
 import {formatDate, formatDateTime, formatQuantity, shortId} from '../../ui/format.js'
-import {notifySuccess} from '../../ui/notifySuccess.js'
+import {notifySuccess, notifyWarning} from '../../ui/notifySuccess.js'
 import RevisionsModal from '../../ui/RevisionsModal.jsx'
 import RowActionButton from '../../ui/RowActionButton.jsx'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
@@ -108,7 +108,13 @@ function ReportDetail({reportId}) {
     const entries = current.entries ?? []
     const materials = current.materials ?? []
     const act = (action, done, extra = {}) => acting.mutate({action, id: current.id, ...extra}, {
-        onSuccess: () => {
+        onSuccess: (result) => {
+            if (action === 'syncMaterial' && result?.stockStatus !== 'SYNCED') {
+                // El servicio responde 200 también cuando el almacén no hizo la salida: lo dice la línea que devuelve.
+                notifyWarning(['El almacén no ha hecho la salida', MATERIAL_SYNC_STATUS.label(result?.stockStatus), result?.stockError]
+                    .filter(Boolean).join(': '))
+                return
+            }
             notifySuccess(done)
             if (action === 'delete') {
                 navigate(REPORTS_PATH)
@@ -147,7 +153,7 @@ function ReportDetail({reportId}) {
         <>
             {canWrite && isSyncableMaterial(current, line) && (
                 <RowActionButton label={`Sincronizar ${line.materialCode ?? 'el material'}`} tooltip="Volver a pedir la salida al almacén"
-                                 icon={IconReload} onClick={() => act('syncMaterial', 'Pedida la salida al almacén', {lineId: line.id})}/>
+                                 icon={IconReload} onClick={() => act('syncMaterial', 'Material sacado del almacén', {lineId: line.id})}/>
             )}
             {canWrite && isRemovableMaterial(current, line) && (
                 <RowActionButton label={`Quitar ${line.materialCode ?? 'el material'}`} tooltip="Quitar" icon={IconTrash} color="red"

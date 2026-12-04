@@ -4720,10 +4720,11 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
         expect(deletes[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/materials/m1`)
         expect([syncs[0].url.pathname, syncs[0].body]).toEqual([`${BASE}/daily-reports/${REPORT}/materials/m1/sync`, ''])
         expect(MATERIAL_SYNC_STATUS.label(synced.stockStatus)).toBe('Rechazada')
-        // Una línea se quita de un borrador mientras no haya salido, y se sincroniza en un parte enviado o aprobado.
+        // Una línea se quita de un borrador si seguro que no salió (sin respuesta, pudo salir), y se sincroniza en un
+        // parte enviado o aprobado.
         const line = (stockStatus) => ({stockStatus})
         expect(['PENDING', 'FAILED', 'REJECTED', 'SYNCED', 'NEW'].map((status) => isRemovableMaterial({status: 'DRAFT'}, line(status))))
-            .toEqual([true, true, true, false, false])
+            .toEqual([true, false, true, false, false])
         expect(['PENDING', 'FAILED', 'REJECTED', 'SYNCED', 'NEW'].map((status) => isSyncableMaterial({status: 'SUBMITTED'}, line(status))))
             .toEqual([true, true, true, false, false])
         expect([isSyncableMaterial({status: 'DRAFT'}, line('PENDING')), isSyncableMaterial({status: 'APPROVED'}, line('FAILED')),

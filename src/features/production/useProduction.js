@@ -86,7 +86,7 @@ export function useTrackProgress(trackId) {
     })
 }
 
-/** Solo se pide con las dos fechas: la consulta es la que se fijó al pulsar «Consultar». */
+/** La consulta es la que se fijó al pulsar «Consultar»; sin fechas, toda la obra. */
 export function useTeamPerformance(query) {
     return useQuery({
         queryKey: productionKey('progress', 'teams', query),
@@ -158,7 +158,18 @@ export function useWireRunProposals(trackId, anchorageCode) {
 export function useElementsOfTrack({trackId, type, executionPackageId}) {
     return useQuery({
         queryKey: productionKey('elements', String(trackId), type, executionPackageId ?? null),
-        queryFn: ({signal}) => searchElements({trackId, type, executionPackageId, enabled: true, size: 500}, {signal}),
+        // Página a página hasta la última: una vía larga tiene más elementos de los que caben en una, y el que no
+        // se ofreciera no se podría registrar desde ningún otro sitio.
+        queryFn: async ({signal}) => {
+            const content = []
+            for (let page = 1; ; page += 1) {
+                const found = await searchElements({trackId, type, executionPackageId, enabled: true, page, size: 500}, {signal})
+                content.push(...found.content)
+                if (page >= found.totalPages || found.content.length === 0) {
+                    return {content}
+                }
+            }
+        },
         enabled: trackId !== null && trackId !== undefined && trackId !== '' && Boolean(type),
         staleTime: NOT_FRESH,
     })

@@ -55,9 +55,12 @@ export function sendsMaterials(report) {
     return report?.status === 'SUBMITTED' || report?.status === 'APPROVED'
 }
 
-/** Una línea de material se quita de un borrador mientras su material no haya salido del almacén. */
+/**
+ * Una línea de material se quita de un borrador si seguro que no salió del almacén: la que aún no se pidió y la
+ * que el almacén rechazó. La que se quedó sin respuesta no: su salida pudo llegar (el servicio responde 409).
+ */
 export function isRemovableMaterial(report, line) {
-    return isDraft(report) && MATERIAL_SYNC_STATUS.isKnown(line?.stockStatus) && line.stockStatus !== 'SYNCED'
+    return isDraft(report) && (line?.stockStatus === 'PENDING' || line?.stockStatus === 'REJECTED')
 }
 
 /** La salida se vuelve a pedir en un parte enviado o aprobado, para una línea que aún no la tiene. */

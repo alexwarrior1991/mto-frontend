@@ -452,6 +452,13 @@ describe('el material gastado en un parte', () => {
         await user.click(within(rejected).getByRole('button', {name: 'Sincronizar HA-25'}))
         await waitFor(() => expect(writes(calls)).toHaveLength(1))
         expect(writes(calls)[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/materials/m1/sync`)
+        expect(await screen.findByText('Material sacado del almacén')).toBeInTheDocument()
+
+        // El servicio responde 200 también cuando el almacén vuelve a decir que no: se avisa con su motivo, no como hecho.
+        server.use(http.post(`${BASE}/daily-reports/:id/materials/:lineId/sync`,
+            () => HttpResponse.json({id: 'm1', stockStatus: 'REJECTED', stockError: 'Not enough stock'})))
+        await user.click(within(await findRow(table, 'HA-25')).getByRole('button', {name: 'Sincronizar HA-25'}))
+        expect(await screen.findByText('El almacén no ha hecho la salida: Rechazada: Not enough stock')).toBeInTheDocument()
         unmount()
 
         // Quien solo lee no sincroniza; y sin stock-read el almacén se ve como su id, sin llamar a mto-stock.
