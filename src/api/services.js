@@ -64,6 +64,13 @@ export const SERVICES = Object.freeze([
             'resources-telematics-write'],
         probe: {permission: 'resources-read', path: '/api/resources/vehicle-types', query: {page: 0, size: 1}},
     },
+    {
+        name: 'mto-production',
+        clientId: 'mto-production-api',
+        prefix: '/api/production',
+        roles: ['production-read', 'production-write', 'production-supervise', 'production-delete'],
+        probe: {permission: 'production-read', path: '/api/production/activities'},
+    },
 ])
 
 /** Las audiencias que un mismo access token tiene que llevar para valer en todo el dominio. */

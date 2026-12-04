@@ -200,6 +200,12 @@ Noveno repositorio del dominio, hermano e independiente de [`mto-configuration`]
     fuentes de `mto-notification`, sus colas de mensajes muertos (mirarlas y reprocesarlas), las
     entregas de correo (y reintentar las fallidas u omitidas), las reglas cargadas y los avisos
     manuales (un correo de prueba y un aviso general, que se confirma antes de enviarse).
+- **Fase 12 · Producción**: el avance de la obra de `mto-production` (`produccion/*`), a la par con el
+  backoffice: el panel por actividad, vía y paquete frente a lo previsto, la tira de una vía con el estado
+  de cada poste, los partes diarios de los equipos de construcción (quién trabajó y qué se hizo, enviar,
+  aprobar y rechazar), los cantones con su propuesta desde los anclajes, la planificación por paquete y
+  actividad, los rendimientos por equipo y el catálogo de actividades. Usuarios de desarrollo:
+  `produccion.lector`, `produccion.encargado` y `produccion.responsable`.
 
 | Fase | Contenido | Equivale en el backoffice |
 |---|---|---|

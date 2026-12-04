@@ -1,5 +1,5 @@
 {
-  "source": "mto-backoffice: los @Route de ui/**/*View.java (con MaintenanceRoutes, StockRoutes, ResourcesRoutes y NotificationRoutes)",
+  "source": "mto-backoffice: los @Route de ui/**/*View.java (con MaintenanceRoutes, StockRoutes, ResourcesRoutes, ProductionRoutes y NotificationRoutes)",
   "routes": [
     "",
     "catalogos/:resource",
@@ -48,6 +48,14 @@
     "recursos/cualificaciones",
     "recursos/instrumentos",
     "recursos/discrepancias",
+    "produccion",
+    "produccion/vias/:trackId",
+    "produccion/partes",
+    "produccion/partes/:reportId",
+    "produccion/cantones",
+    "produccion/planificacion",
+    "produccion/rendimientos",
+    "produccion/actividades",
     "notificaciones",
     "notificaciones/administracion",
     "actividad",
