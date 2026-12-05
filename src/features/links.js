@@ -14,3 +14,18 @@ export function shiftPath(id) {
 export function trackProgressPath(trackId) {
     return `/produccion/vias/${encodeURIComponent(trackId)}`
 }
+
+export const PRODUCTION_MAP_PATH = '/produccion/mapa'
+
+/** El mapa de producción de una vía: la vía viaja en la query, como el paquete por el que se mira. */
+export function trackMapPath(trackId, executionPackageId = null) {
+    const query = new URLSearchParams()
+    if (executionPackageId !== null && executionPackageId !== undefined && executionPackageId !== '') {
+        query.set('executionPackageId', String(executionPackageId))
+    }
+    if (trackId !== null && trackId !== undefined && trackId !== '') {
+        query.set('trackId', String(trackId))
+    }
+    const search = query.toString()
+    return search ? `${PRODUCTION_MAP_PATH}?${search}` : PRODUCTION_MAP_PATH
+}

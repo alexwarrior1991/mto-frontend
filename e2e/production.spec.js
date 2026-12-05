@@ -12,7 +12,7 @@ import {signIn} from './keycloak.js'
  * - un parte diario del equipo se crea en pantalla, con avance sobre dos perfiles, metros sobre el cantón y
  *   una línea de material; se envía y se aprueba;
  * - el material sale del almacén al enviarlo (mto-stock lo dice), y el panel y la tira de la vía enseñan el
- *   avance, también en el backoffice.
+ *   avance, también en el backoffice; y el mapa de producción de la vía se dibuja en las dos.
  *
  * Ninguna persona de aquí lleva usuario: una ficha con el de un usuario de desarrollo limitaría lo que ese
  * usuario escribe a los partes de sus equipos (el ámbito de mto-production).
@@ -325,4 +325,23 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await backoffice.goto(`${BACKOFFICE_URL}/produccion/partes/${reportId}`)
     await expect(backoffice.getByRole('heading', {name: reportCode, level: 2})).toBeVisible(FIRST_VISIT)
     await expect(backoffice.getByText('Aprobado').first()).toBeVisible()
+
+    // El mapa de producción de su vía, desde la tira: sus tres postes, sus dos vanos y su cantón, dibujados.
+    await page.getByRole('link', {name: 'Ver en el mapa'}).click()
+    await expect(page).toHaveURL(new RegExp(`/produccion/mapa\\?(executionPackageId=\\d+&)?trackId=${created.track.id}$`))
+    const map = page.getByRole('img', {name: /^Mapa de producción de /})
+    await expect(map).toBeVisible()
+    await expect(map.locator('[data-kind="pole"]')).toHaveCount(3)
+    await expect(map.locator('[data-kind="span"]')).toHaveCount(2)
+    await expect(map.locator('[data-kind="wire-run"]')).toHaveCount(1)
+    // El izado de dos de sus postes cuenta: su mástil ya no está pendiente.
+    await expect(map.locator('[data-part="POLE"]:not([data-state="PENDING"])')).toHaveCount(2)
+    await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('C-01')).toBeVisible()
+
+    // Y el mismo mapa en el backoffice, con la vía en la URL.
+    await backoffice.goto(`${BACKOFFICE_URL}/produccion/mapa?trackId=${created.track.id}`)
+    const drawing = backoffice.locator(`#map-drawing-${created.track.id} svg`)
+    await expect(drawing).toBeVisible(FIRST_VISIT)
+    await expect(drawing.locator('[data-kind="pole"]')).toHaveCount(3)
+    await expect(drawing.locator('[data-kind="wire-run"]')).toHaveCount(1)
 })

@@ -49,6 +49,7 @@
     "recursos/instrumentos",
     "recursos/discrepancias",
     "produccion",
+    "produccion/mapa",
     "produccion/vias/:trackId",
     "produccion/partes",
     "produccion/partes/:reportId",

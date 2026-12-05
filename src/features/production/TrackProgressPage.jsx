@@ -1,5 +1,5 @@
 import {Anchor, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
-import {IconArrowLeft, IconRefresh} from '@tabler/icons-react'
+import {IconArrowLeft, IconMap2, IconRefresh} from '@tabler/icons-react'
 import {Link, useNavigate, useParams} from 'react-router'
 import {ELEMENT_TYPE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
@@ -10,7 +10,7 @@ import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import ProgressBar from './ProgressBar.jsx'
 import ProgressStrip from './ProgressStrip.jsx'
 import {reportsOf, STATE_COLORS, stripOf, stripTypes} from './progressStrip.js'
-import {PROGRESS_PATH, reportPath} from './productionRoutes.js'
+import {PROGRESS_PATH, reportPath, trackMapPath} from './productionRoutes.js'
 import {countText, doneOfTotal, join, quantityText} from './productionTexts.js'
 import {useTrackProgress} from './useProduction.js'
 
@@ -102,6 +102,9 @@ function TrackProgress({trackId}) {
                 {back}
                 <Button variant="default" leftSection={<IconRefresh size={16}/>} loading={progress.isFetching} onClick={() => void progress.refetch()}>
                     Actualizar
+                </Button>
+                <Button component={Link} to={trackMapPath(trackId, data.executionPackageId)} variant="default" leftSection={<IconMap2 size={16}/>}>
+                    Ver en el mapa
                 </Button>
             </Group>
             <Group gap="lg" align="center">

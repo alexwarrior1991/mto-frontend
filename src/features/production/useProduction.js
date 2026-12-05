@@ -1,4 +1,4 @@
-import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
+import {keepPreviousData, useMutation, useQueries, useQuery, useQueryClient} from '@tanstack/react-query'
 import {
     listActivities,
     listTargets,
@@ -8,7 +8,7 @@ import {
     removeTarget,
     searchElements,
 } from '../../api/production/catalogue.js'
-import {progressByTrack, progressSummary, teamPerformance, trackProgress} from '../../api/production/progress.js'
+import {progressByTrack, progressSummary, teamPerformance, trackMap, trackProgress} from '../../api/production/progress.js'
 import {
     addEntries,
     addMaterial,
@@ -68,10 +68,10 @@ export function useProgressSummary(executionPackageId) {
     })
 }
 
-export function useProgressByTrack(executionPackageId) {
+export function useProgressByTrack(executionPackageId, stationId = null) {
     return useQuery({
-        queryKey: productionKey('progress', 'tracks', executionPackageId ?? null),
-        queryFn: ({signal}) => progressByTrack(executionPackageId, {signal}),
+        queryKey: productionKey('progress', 'tracks', executionPackageId ?? null, stationId ?? null),
+        queryFn: ({signal}) => progressByTrack(executionPackageId, {signal, stationId}),
         placeholderData: keepPreviousData,
         staleTime: NOT_FRESH,
     })
@@ -83,6 +83,17 @@ export function useTrackProgress(trackId) {
         queryFn: ({signal}) => trackProgress(trackId, {signal}),
         enabled: trackId !== null && trackId !== undefined && trackId !== '',
         staleTime: NOT_FRESH,
+    })
+}
+
+/** Los mapas de varias vías, cada uno su consulta y todos a la vez: una que falla no deja sin dibujo a las demás. */
+export function useTrackMaps(trackIds) {
+    return useQueries({
+        queries: trackIds.map((trackId) => ({
+            queryKey: productionKey('progress', 'map', String(trackId)),
+            queryFn: ({signal}) => trackMap(trackId, {signal}),
+            staleTime: NOT_FRESH,
+        })),
     })
 }
 

@@ -8,7 +8,7 @@ import {formatDate} from '../../ui/format.js'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import PackageFilter from './PackageFilter.jsx'
 import ProgressBar from './ProgressBar.jsx'
-import {trackProgressPath} from './productionRoutes.js'
+import {trackMapPath, trackProgressPath} from './productionRoutes.js'
 import {doneOfTotal, quantityText, ratioText} from './productionTexts.js'
 import {useProgressByTrack, useProgressSummary} from './useProduction.js'
 
@@ -59,6 +59,10 @@ export default function ProgressPage({title}) {
         )},
         {key: 'package', label: 'Paquete', render: (row) => (row.executionPackageId === null ? '' : names.packageName(row.executionPackageId))},
         {key: 'progress', label: 'Avance', render: (row) => <ProgressBar ratio={row.ratio} label={`Avance de la vía ${names.trackName(row.trackId)}`}/>},
+        {key: 'map', label: 'Mapa', render: (row) => (
+            <Anchor component={Link} to={trackMapPath(row.trackId, row.executionPackageId)} size="sm"
+                    aria-label={`Mapa de ${names.trackName(row.trackId)}`}>Ver mapa</Anchor>
+        )},
     ]
 
     return (
