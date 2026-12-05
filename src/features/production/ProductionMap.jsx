@@ -2,7 +2,7 @@ import {useId} from 'react'
 import {MAP_STATE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
 import {
-    bandOf, colorsOf, deviceSlots, deviceTitle, dropperXs, geometryOf, LANE_HEIGHT, MAST_OFFSET, messengerPath, poleTitle, spanTitle,
+    bandOf, CANTILEVER_STEP, cantileversOf, colorsOf, deviceSlots, deviceTitle, dropperXs, geometryOf, LANE_HEIGHT, MAST_OFFSET, messengerPath, poleTitle, spanTitle,
     STATE_COLORS, wireRunTitle, xOf,
 } from './productionMap.js'
 import {quantityText, ratioText, ratioValue} from './productionTexts.js'
@@ -112,7 +112,7 @@ function Pole({pole, x, geometry}) {
     const {poleTop, messengerY, contactY, groundY} = geometry
     const mast = x - MAST_OFFSET
     const foundation = pole.parts?.FOUNDATION
-    const cantilever = pole.parts?.CANTILEVER
+    const cantilevers = cantileversOf(pole)
     const mastColors = colorsOf(pole.parts?.POLE?.state)
     return (
         <g data-kind="pole" data-id={pole.id} data-state={pole.state ?? ''} opacity={pole.enabled === false ? 0.45 : 1}>
@@ -134,13 +134,26 @@ function Pole({pole, x, geometry}) {
                 <rect data-kind="portal" x={mast - 6} y={poleTop - 7} width={MAST_OFFSET + 22} height={5} rx={1}
                       fill={mastColors.fill === 'none' ? STATE_COLORS.PENDING.fill : mastColors.fill} stroke={mastColors.stroke} strokeWidth={1.5}/>
             )}
-            {cantilever && (
-                <g data-part="CANTILEVER" data-state={cantilever.state} fill="none" stroke={colorsOf(cantilever.state).stroke} strokeWidth={2.5}
-                   strokeLinecap="round">
-                    <path d={`M${mast} ${messengerY + 4} L${x + 3} ${messengerY}`}/>
-                    <path d={`M${mast} ${contactY + 8} L${x - 1} ${messengerY + 1}`}/>
-                    <path d={`M${mast} ${contactY} L${x + 3} ${contactY}`}/>
-                </g>
+            {cantilevers.map((cantilever, index) => {
+                // Las de un mismo poste, una detrás de otra a lo largo de la vía: la primera en su eje.
+                const tip = x + index * CANTILEVER_STEP
+                const state = cantilever.part?.state ?? null
+                return (
+                    <g key={cantilever.id} data-part="CANTILEVER" data-state={state ?? ''} fill="none" stroke={colorsOf(state).stroke}
+                       strokeWidth={2.5} strokeLinecap="round" opacity={cantilever.enabled ? 1 : 0.45}>
+                        <path d={`M${mast} ${messengerY + 4} L${tip + 3} ${messengerY}`}/>
+                        <path d={`M${mast} ${contactY + 8} L${tip - 1} ${messengerY + 1}`}/>
+                        <path d={`M${mast} ${contactY} L${tip + 3} ${contactY}`}/>
+                        {index > 0 && <circle cx={tip} cy={messengerY} r={2} fill="#495057" stroke="none"/>}
+                        {index > 0 && <circle cx={tip} cy={contactY} r={2} fill="#495057" stroke="none"/>}
+                    </g>
+                )
+            })}
+            {cantilevers.length > 1 && (
+                <text data-kind="cantilever-count" {...TEXT.device} textAnchor="start" x={x + (cantilevers.length - 1) * CANTILEVER_STEP + 7}
+                      y={messengerY - 7}>
+                    {`×${cantilevers.length}`}
+                </text>
             )}
             <circle cx={x} cy={messengerY} r={2.5} fill="#495057"/>
             <circle cx={x} cy={contactY} r={2.5} fill="#495057"/>

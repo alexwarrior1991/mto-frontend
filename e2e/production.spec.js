@@ -336,11 +336,11 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await expect(map.locator('[data-kind="wire-run"]')).toHaveCount(1)
     // El izado de dos de sus postes cuenta: su mástil ya no está pendiente.
     await expect(map.locator('[data-part="POLE"]:not([data-state="PENDING"])')).toHaveCount(2)
-    await expect(page.getByRole('table', {name: 'Cantones del mapa'}).getByText('C-01')).toBeVisible()
+    await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('C-01')).toBeVisible()
 
     // Y el mismo mapa en el backoffice, con la vía en la URL.
     await backoffice.goto(`${BACKOFFICE_URL}/produccion/mapa?trackId=${created.track.id}`)
-    const drawing = backoffice.locator('#map-drawing svg')
+    const drawing = backoffice.locator(`#map-drawing-${created.track.id} svg`)
     await expect(drawing).toBeVisible(FIRST_VISIT)
     await expect(drawing.locator('[data-kind="pole"]')).toHaveCount(3)
     await expect(drawing.locator('[data-kind="wire-run"]')).toHaveCount(1)

@@ -1,5 +1,6 @@
-import {Anchor, Button, Center, Group, Loader, Select, Stack, Text, Title} from '@mantine/core'
-import {IconListDetails, IconRefresh} from '@tabler/icons-react'
+import {Anchor, Button, Center, Group, Loader, MultiSelect, Stack, Text, Title} from '@mantine/core'
+import {IconRefresh, IconStack2} from '@tabler/icons-react'
+import {useQueryClient} from '@tanstack/react-query'
 import {Link, useSearchParams} from 'react-router'
 import {MAP_STATE, WORK_STAGE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
@@ -12,14 +13,28 @@ import {pendingOfRun, STATE_COLORS} from './productionMap.js'
 import ProgressBar from './ProgressBar.jsx'
 import {trackProgressPath} from './productionRoutes.js'
 import {countText, join, quantityText, ratioText} from './productionTexts.js'
-import {useProgressByTrack, useTrackMap} from './useProduction.js'
+import {productionKey, useProgressByTrack, useTrackMap} from './useProduction.js'
 
 const PACKAGE_PARAM = 'executionPackageId'
 const TRACK_PARAM = 'trackId'
+/** Cuántas vías se dibujan juntas como mucho: cada una es su petición y su dibujo. */
+export const MAX_TRACKS = 6
 
-/** Un id que llega en la URL: un entero, o nada. */
+/** Un id que llega en la URL: un entero que un número guarda exacto, o nada. */
 function idOf(value) {
-    return value !== null && /^\d+$/.test(value) ? Number(value) : null
+    return value !== null && value !== undefined && /^\d{1,15}$/.test(value) ? Number(value) : null
+}
+
+/** Las vías de la URL, «7,8»: sin repetir, en su orden y sin pasar del tope. */
+function idsOf(value) {
+    const ids = []
+    for (const part of (value ?? '').split(',')) {
+        const id = idOf(part.trim())
+        if (id !== null && !ids.includes(id)) {
+            ids.push(id)
+        }
+    }
+    return ids.slice(0, MAX_TRACKS)
 }
 
 function Legend() {
@@ -37,53 +52,19 @@ function Legend() {
                 <span aria-hidden="true" style={{display: 'inline-block', width: 22, borderTop: `2px dashed ${STATE_COLORS.NONE.stroke}`}}/>
                 <Text size="sm">Vano sin cantón</Text>
             </Group>
-            <Text size="sm" c="dimmed">De cada poste: su macizo, su mástil y su ménsula. Pasa por encima para ver qué falta.</Text>
+            <Text size="sm" c="dimmed">De cada poste: su macizo, su mástil y sus ménsulas, una a una. Pasa por encima para ver qué falta.</Text>
         </Group>
     )
 }
 
 /**
- * produccion/mapa: el mapa de producción (el port de ProductionMapView). Se elige un paquete y una de sus vías
- * (la primera, si no se dice otra) y se dibuja la vía con lo que lleva hecho: cada poste por partes, cada vano
- * con su tendido y cada cantón con su avance. El paquete y la vía viajan en la URL, para que el enlace lleve al
- * mismo mapa, también en el backoffice.
- *
- * Aquí no se calcula nada: qué vías hay y cuánto llevan lo da /progress/tracks, y el mapa, /tracks/{id}/map.
- * «Actualizar» lo vuelve a pedir; no se sondea.
+ * El mapa de una vía con lo suyo encima y debajo: su resumen, su avance y el de cada fase, el dibujo y sus
+ * cantones. Cada vía pide su mapa por separado, así que una que falla no deja sin dibujo a las demás.
  */
-export default function ProductionMapPage({title}) {
-    const [params, setParams] = useSearchParams()
-    const names = useConfigurationNames({tracks: true})
-    const packageId = idOf(params.get(PACKAGE_PARAM))
-    const requested = idOf(params.get(TRACK_PARAM))
-    const tracks = useProgressByTrack(packageId)
-    const rows = tracks.data ?? []
-    // Sin vía en la URL, la primera del paquete: el mapa nunca abre vacío si hay algo que enseñar.
-    const trackId = requested ?? rows[0]?.trackId ?? null
+function TrackMapSection({trackId, names}) {
     const map = useTrackMap(trackId)
     const data = map.data
-
-    const choose = (nextPackage, nextTrack) => {
-        const next = new URLSearchParams()
-        if (nextPackage !== null) {
-            next.set(PACKAGE_PARAM, String(nextPackage))
-        }
-        if (nextTrack !== null) {
-            next.set(TRACK_PARAM, String(nextTrack))
-        }
-        setParams(next)
-    }
-    const options = rows.map((row) => ({value: String(row.trackId), label: `${names.trackName(row.trackId)} · ${ratioText(row.ratio)}`}))
-    if (trackId !== null && !options.some((option) => option.value === String(trackId))) {
-        options.unshift({value: String(trackId), label: names.trackName(trackId)})
-    }
-    const refresh = () => {
-        void tracks.refetch()
-        if (trackId !== null) {
-            void map.refetch()
-        }
-    }
-
+    const trackName = names.trackName(trackId)
     const wireColumns = [
         {key: 'code', label: 'Cantón', render: (run) => run.code},
         {key: 'kp', label: 'KP', render: (run) => `${formatKp(run.startKp)} a ${formatKp(run.endKp)}`},
@@ -92,73 +73,126 @@ export default function ProductionMapPage({title}) {
         {key: 'state', label: 'Estado', render: (run) => MAP_STATE.label(run.state)},
         {key: 'pending', label: 'Falta', render: (run) => pendingOfRun(run).join(', ')},
     ]
-
     return (
-        <Stack>
-            <Title order={2}>{title}</Title>
-            <Group align="flex-end" gap="sm">
-                <PackageFilter names={names} value={packageId} onChange={(next) => choose(next, null)}/>
-                <Select label="Vía" placeholder={tracks.isPending ? 'Cargando…' : 'Elige una vía'} w={320} searchable data={options}
-                        value={trackId === null ? null : String(trackId)} nothingFoundMessage="Ninguna vía con algo que construir"
-                        onChange={(next) => choose(packageId, next === null ? null : Number(next))}/>
-                <Button variant="default" leftSection={<IconRefresh size={16}/>} loading={tracks.isFetching || map.isFetching} onClick={refresh}>
-                    Actualizar
-                </Button>
-                {trackId !== null && (
-                    <Button component={Link} to={trackProgressPath(trackId)} variant="default" leftSection={<IconListDetails size={16}/>}>
-                        Detalle por actividad
-                    </Button>
-                )}
+        <Stack gap="sm" component="section" aria-label={`Mapa de ${trackName}`}>
+            <Group gap="md" align="center">
+                <Title order={3}>{trackName}</Title>
+                <Anchor component={Link} to={trackProgressPath(trackId)} size="sm" aria-label={`Detalle por actividad de ${trackName}`}>
+                    Detalle por actividad
+                </Anchor>
             </Group>
-            {tracks.isError && rows.length === 0 && <Text role="alert">No se ha podido leer el avance por vía: {errorMessage(tracks.error)}</Text>}
-            {trackId === null && !tracks.isPending && !tracks.isError && (
-                <Text>Todavía no hay nada que construir{packageId === null ? '' : ' en este paquete'}: republica los perfiles en Trabajos.</Text>
-            )}
-            {trackId !== null && map.isPending && <Center py="xl"><Loader aria-label="Dibujando el mapa"/></Center>}
-            {trackId !== null && map.isError && !data && (
+            {map.isPending && <Center py="xl"><Loader aria-label={`Dibujando el mapa de ${trackName}`}/></Center>}
+            {map.isError && !data && (
                 <Stack align="flex-start" gap="xs">
-                    <Text role="alert">No se ha podido leer el mapa de la vía: {errorMessage(map.error)}</Text>
-                    <Button leftSection={<IconRefresh size={16}/>} loading={map.isFetching} onClick={() => void map.refetch()}>Reintentar</Button>
+                    <Text>No se ha podido leer el mapa de la vía: {errorMessage(map.error)}</Text>
+                    <Button leftSection={<IconRefresh size={16}/>} loading={map.isFetching} onClick={() => void map.refetch()}
+                            aria-label={`Reintentar el mapa de ${trackName}`}>
+                        Reintentar
+                    </Button>
                 </Stack>
             )}
-            {trackId !== null && data && (
+            {data && (
                 <>
-                    <Text size="sm" aria-label="Resumen del mapa">
-                        {join(names.trackName(trackId),
-                            data.executionPackageId === null || data.executionPackageId === undefined ? null : `Paquete ${names.packageName(data.executionPackageId)}`,
+                    <Text size="sm" aria-label={`Resumen del mapa de ${trackName}`}>
+                        {join(data.executionPackageId === null || data.executionPackageId === undefined ? null : `Paquete ${names.packageName(data.executionPackageId)}`,
                             countText((data.poles ?? []).length, 'poste', 'postes'), countText((data.spans ?? []).length, 'vano', 'vanos'),
                             countText((data.wireRuns ?? []).length, 'cantón', 'cantones'),
                             (data.devices ?? []).length > 0 ? countText(data.devices.length, 'equipo', 'equipos') : null)}
                     </Text>
-                    <Group gap="lg" align="center">
-                        <Text fw={600}>Avance de la vía</Text>
-                        <ProgressBar ratio={data.ratio} label="Avance de la vía" w={320}/>
-                    </Group>
-                    <Group gap="xl" aria-label="Avance por fase">
+                    <Group gap="xl" align="flex-end" aria-label={`Avance por fase de ${trackName}`}>
+                        <Stack gap={2}>
+                            <Text size="sm" fw={600}>Avance de la vía</Text>
+                            <ProgressBar ratio={data.ratio} label={`Avance de ${trackName}`} w={240}/>
+                        </Stack>
                         {(data.stages ?? []).map((stage) => (
                             <Stack key={stage.stage} gap={2}>
                                 <Text size="sm" fw={500}>{WORK_STAGE.label(stage.stage)}</Text>
-                                <ProgressBar ratio={stage.ratio} label={`Avance de ${WORK_STAGE.label(stage.stage)}`} w={200}
-                                             color={MAP_STATE.parse(stage.state) === 'DONE' ? 'green' : 'blue'}/>
+                                <ProgressBar ratio={stage.ratio} label={`Avance de ${WORK_STAGE.label(stage.stage)} en ${trackName}`} w={180}/>
                             </Stack>
                         ))}
                     </Group>
                     {(data.poles ?? []).length === 0
                         ? <Text>Esta vía no tiene postes que dibujar.</Text>
-                        : (
-                            <>
-                                <Legend/>
-                                <ProductionMap map={data} label={`Mapa de producción de ${names.trackName(trackId)}`}/>
-                            </>
-                        )}
-                    <Title order={4}>Cantones</Title>
-                    <DataTable ariaLabel="Cantones del mapa" columns={wireColumns} rows={data.wireRuns ?? []} rowKey={(run) => run.id}
+                        : <ProductionMap map={data} label={`Mapa de producción de ${trackName}`}/>}
+                    <DataTable ariaLabel={`Cantones de ${trackName}`} columns={wireColumns} rows={data.wireRuns ?? []} rowKey={(run) => run.id}
                                emptyText="Esta vía no tiene cantones: se dan de alta en Producción > Cantones." minWidth={900}/>
-                    <Text size="sm" c="dimmed">
-                        Solo cuenta lo de un parte enviado o aprobado. El detalle, actividad por actividad, está en{' '}
-                        <Anchor component={Link} to={trackProgressPath(trackId)} size="sm">la tira de la vía</Anchor>.
-                    </Text>
                 </>
+            )}
+        </Stack>
+    )
+}
+
+/**
+ * produccion/mapa: el mapa de producción (el port de ProductionMapView). Se elige un paquete y una o varias de
+ * sus vías (la primera, si no se dice otra) y se dibuja cada una con lo que lleva hecho, una debajo de otra y a
+ * la misma escala: las vías contiguas de una estación o de una doble vía se ven juntas. El paquete y las vías
+ * viajan en la URL (`?executionPackageId=4&trackId=7,8`), para que el enlace lleve al mismo mapa, también en el
+ * backoffice.
+ *
+ * Aquí no se calcula nada: qué vías hay y cuánto llevan lo da /progress/tracks, y cada mapa, /tracks/{id}/map.
+ * «Actualizar» los vuelve a pedir; no se sondea.
+ */
+export default function ProductionMapPage({title}) {
+    const [params, setParams] = useSearchParams()
+    const queryClient = useQueryClient()
+    const names = useConfigurationNames({tracks: true})
+    const packageId = idOf(params.get(PACKAGE_PARAM))
+    const requested = idsOf(params.get(TRACK_PARAM))
+    const tracks = useProgressByTrack(packageId)
+    const rows = tracks.data ?? []
+    // Sin vías en la URL, la primera del paquete: el mapa nunca abre vacío si hay algo que enseñar.
+    const trackIds = requested.length > 0 ? requested : rows.slice(0, 1).map((row) => row.trackId)
+
+    const choose = (nextPackage, nextTracks) => {
+        const next = new URLSearchParams()
+        if (nextPackage !== null) {
+            next.set(PACKAGE_PARAM, String(nextPackage))
+        }
+        if (nextTracks.length > 0) {
+            next.set(TRACK_PARAM, nextTracks.join(','))
+        }
+        setParams(next)
+    }
+    const options = rows.map((row) => ({value: String(row.trackId), label: `${names.trackName(row.trackId)} · ${ratioText(row.ratio)}`}))
+    for (const id of trackIds) {
+        if (!options.some((option) => option.value === String(id))) {
+            options.push({value: String(id), label: names.trackName(id)})
+        }
+    }
+    const refresh = () => {
+        void tracks.refetch()
+        void queryClient.invalidateQueries({queryKey: productionKey('progress', 'map')})
+    }
+
+    return (
+        <Stack>
+            <Title order={2}>{title}</Title>
+            <Group align="flex-end" gap="sm">
+                <PackageFilter names={names} value={packageId} onChange={(next) => choose(next, [])}/>
+                <MultiSelect label="Vías" placeholder={tracks.isPending ? 'Cargando…' : trackIds.length === 0 ? 'Elige una o varias vías' : undefined}
+                             description={`Hasta ${MAX_TRACKS}, una debajo de otra`} w={420} searchable data={options} maxValues={MAX_TRACKS}
+                             value={trackIds.map(String)} nothingFoundMessage="Ninguna vía con algo que construir"
+                             onChange={(next) => choose(packageId, next.map(Number))}/>
+                {rows.length > 1 && (
+                    <Button variant="default" leftSection={<IconStack2 size={16}/>}
+                            onClick={() => choose(packageId, rows.slice(0, MAX_TRACKS).map((row) => row.trackId))}>
+                        {packageId === null ? 'Ver todas juntas' : 'Todas las del paquete'}
+                    </Button>
+                )}
+                <Button variant="default" leftSection={<IconRefresh size={16}/>} loading={tracks.isFetching} onClick={refresh}>
+                    Actualizar
+                </Button>
+            </Group>
+            {tracks.isError && rows.length === 0 && <Text role="alert">No se ha podido leer el avance por vía: {errorMessage(tracks.error)}</Text>}
+            {trackIds.length === 0 && !tracks.isPending && !tracks.isError && (
+                <Text>Todavía no hay nada que construir{packageId === null ? '' : ' en este paquete'}: republica los perfiles en Trabajos.</Text>
+            )}
+            {trackIds.length > 0 && <Legend/>}
+            {trackIds.map((trackId) => <TrackMapSection key={trackId} trackId={trackId} names={names}/>)}
+            {trackIds.length > 0 && (
+                <Text size="sm" c="dimmed">
+                    Solo cuenta lo de un parte enviado o aprobado. El detalle, actividad por actividad, está en la tira de cada vía.
+                </Text>
             )}
         </Stack>
     )

@@ -776,8 +776,14 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     los seccionadores y aisladores en su `position`. El poste `i` está en la posición `i` del eje, y toda posición
     es del servicio: `productionMap.js` solo la pasa a píxeles (`xOf`) y dice cada cosa en su `<title>`. Un estado
     o una fase que esta aplicación no conoce se pinta como «sin nada», no rompe el dibujo. El paquete y la vía
-    viajan en la URL (`?executionPackageId=&trackId=`, `trackMapPath`), como en el backoffice; sin vía se dibuja
-    la primera de `/progress/tracks`, y cambiar de paquete la olvida. «Actualizar» lo vuelve a pedir, sin sondeo;
+    viajan en la URL (`?executionPackageId=4&trackId=7,8`, `trackMapPath`), como en el backoffice; sin vía se dibuja
+    la primera de `/progress/tracks`, y cambiar de paquete las olvida. **Se dibujan varias vías juntas** (hasta
+    `MAX_TRACKS`, 6; «Vías» es un `MultiSelect`, y «Todas las del paquete» las pone todas), una debajo de otra y a la
+    misma escala, para ver las contiguas de una estación o de una doble vía: cada una es su sección, con su
+    petición (`useTrackMap`), su resumen, su avance por fase, su dibujo y sus cantones, y una que falla no deja sin
+    dibujo a las demás. **Las ménsulas de un poste se pintan una a una** (`cantileverParts`, `cantileversOf`): una
+    doble o una triple, una detrás de otra con el color de cada una y su «×2» o «×3»; de un servicio anterior, que
+    solo da la suma, una sola. «Actualizar» lo vuelve a pedir, sin sondeo;
     un mapa que no llega se dice en su sitio con «Reintentar». La tira de una vía («Ver en el mapa») y el avance
     por vía («Ver mapa») lo enlazan.
   - **La tira de una vía** (`produccion/vias/:trackId`) dibuja los elementos en el orden físico del servicio,

@@ -86,7 +86,7 @@ export function useTrackProgress(trackId) {
     })
 }
 
-/** El mapa de una vía; sin vía elegida no se pide. Al cambiar de vía se ve la anterior hasta que llega la nueva. */
+/** El mapa de una vía; sin vía elegida no se pide. Cada vía tiene su consulta: varias se piden a la vez. */
 export function useTrackMap(trackId) {
     return useQuery({
         queryKey: productionKey('progress', 'map', String(trackId)),

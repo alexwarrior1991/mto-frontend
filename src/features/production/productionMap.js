@@ -18,6 +18,21 @@ export const BANDS_TOP = 26
 /** Del eje de un poste a su mástil: los hilos pasan por el eje y el mástil queda a un lado, con su ménsula. */
 export const MAST_OFFSET = 14
 
+/** Lo que se separan, a lo largo de la vía, las ménsulas de un mismo poste. */
+export const CANTILEVER_STEP = 11
+
+/**
+ * Las ménsulas que se pintan en un poste, una a una y en el orden del servicio: una doble son dos y una triple,
+ * tres, cada una con su estado. De un servicio anterior, que solo da la suma, una sola con el estado de todas.
+ */
+export function cantileversOf(pole) {
+    const own = pole.cantileverParts ?? []
+    if (own.length > 0) {
+        return own.map((cantilever) => ({id: cantilever.id, code: cantilever.code, enabled: cantilever.enabled !== false, part: cantilever.part ?? null}))
+    }
+    return pole.parts?.CANTILEVER ? [{id: 'all', code: null, enabled: true, part: pole.parts.CANTILEVER}] : []
+}
+
 /** El relleno y el trazo de cada estado; NONE es un vano que no cubre ningún cantón. */
 export const STATE_COLORS = Object.freeze({
     DONE: {fill: '#51cf66', stroke: '#2b8a3e'},
@@ -122,7 +137,11 @@ export function poleTitle(pole) {
         Number(pole.cantilevers) > 0 ? countText(pole.cantilevers, 'ménsula', 'ménsulas') : null,
         pole.enabled === false ? 'retirado en el origen' : null)
     const parts = POLE_STAGES.map((stage) => partText(WORK_STAGE.label(stage), pole.parts?.[stage])).filter(Boolean)
-    return [head, ...parts].join('\n')
+    // Con más de una ménsula, cada una dice lo suyo debajo de la suma.
+    const own = (pole.cantileverParts ?? []).length > 1
+        ? pole.cantileverParts.map((cantilever) => partText(`Ménsula ${cantilever.code ?? ''}`.trim(), cantilever.part)).filter(Boolean)
+        : []
+    return [head, ...parts, ...own].join('\n')
 }
 
 export function spanTitle(span, fromPole, toPole) {
