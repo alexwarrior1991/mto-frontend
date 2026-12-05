@@ -57,6 +57,21 @@ export function xOf(index) {
     return MARGIN + index * STEP
 }
 
+/** Lo que cuelga el hilo de contacto bajo el sustentador, y la flecha del sustentador en mitad del vano. */
+export const WIRE_DROP = 14
+export const WIRE_SAG = 5
+
+/**
+ * Por dónde pasa la catenaria en un poste: por el extremo de su primera ménsula, del lado al que sale; un poste
+ * sin ménsulas, por su cabeza. Es solo dibujo: la catenaria une los postes en el orden en que llegan.
+ */
+export function wirePoint(profile, index) {
+    const x = xOf(index)
+    return (profile.cantilevers ?? []).length > 0
+        ? {x: x + armDirection(profile) * ARM_LENGTH, y: POLE_TOP + 18}
+        : {x, y: POLE_TOP + 18}
+}
+
 /** -1 si el poste está a la izquierda de la vía (railPoleDistance negativo); 1 si no. */
 export function armDirection(profile) {
     const distance = number(profile.railPoleDistance)

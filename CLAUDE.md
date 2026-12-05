@@ -783,7 +783,12 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     petición (`useTrackMap`), su resumen, su avance por fase, su dibujo y sus cantones, y una que falla no deja sin
     dibujo a las demás. **Las ménsulas de un poste se pintan una a una** (`cantileverParts`, `cantileversOf`): una
     doble o una triple, una detrás de otra con el color de cada una y su «×2» o «×3»; de un servicio anterior, que
-    solo da la suma, una sola. «Actualizar» lo vuelve a pedir, sin sondeo;
+    solo da la suma, una sola. **Con una estación elegida se dibujan todas sus vías** (`stationId`, que viaja a
+    `/progress/tracks`; el desplegable solo ofrece las del paquete), y **«Alinear por KP»** (`align=kp`) las pone a
+    escala y con el mismo origen: el marco común (`frameOf` / `ProductionMapDrawing.Frame.of`) sale de los KP de
+    todas las vías leídas, con el vano más habitual a la distancia de siempre, y entonces cada cosa va en su KP y
+    un poste demasiado pegado al anterior no lleva su código debajo. Una vía sin postes pero con cantones se dibuja
+    siempre así, por los KP de sus cantones. Es lo único que se calcula aquí: de un KP a un píxel. «Actualizar» lo vuelve a pedir, sin sondeo;
     un mapa que no llega se dice en su sitio con «Reintentar». La tira de una vía («Ver en el mapa») y el avance
     por vía («Ver mapa») lo enlazan.
   - **La tira de una vía** (`produccion/vias/:trackId`) dibuja los elementos en el orden físico del servicio,

@@ -1,7 +1,7 @@
 import {useId} from 'react'
 import {
     ARM_LENGTH, armDirection, armTitle, disconnectorDetail, disconnectorTitle, disconnectorY, HEIGHT, insulatorDetail, insulatorTitle,
-    insulatorX, join, LINE_Y, MARGIN, POLE_TOP, poleTitle, switchLabel, width, xOf,
+    insulatorX, join, LINE_Y, MARGIN, POLE_TOP, poleTitle, switchLabel, width, WIRE_DROP, WIRE_SAG, wirePoint, xOf,
 } from './schematicLayout.js'
 
 const SANS = 'sans-serif'
@@ -11,7 +11,10 @@ const STYLE = Object.freeze({
     track: {stroke: '#495057', strokeWidth: 3},
     pole: {fill: '#ced4da', stroke: '#495057', strokeWidth: 1.5},
     base: {fill: '#adb5bd', stroke: '#495057', strokeWidth: 1.5},
-    arm: {stroke: '#1565c0', strokeWidth: 2.5, fill: 'none'},
+    messenger: {stroke: '#78909c', strokeWidth: 1.5},
+    contact: {stroke: '#546e7a', strokeWidth: 2},
+    dropper: {stroke: '#90a4ae', strokeWidth: 1},
+    arm: {stroke: '#1565c0', strokeWidth: 2.5, fill: 'none', strokeLinecap: 'round'},
     wire: {fill: '#1565c0'},
     code: {fontFamily: SANS, fontSize: 12, fontWeight: 600, fill: '#263238', textAnchor: 'middle'},
     small: {fontFamily: SANS, fontSize: 10, fill: '#546e7a', textAnchor: 'middle'},
@@ -54,6 +57,28 @@ export default function SchematicSvg({schematic}) {
             <rect x={lineStart} y={LINE_Y + 2} width={drawingWidth - 2 * lineStart} height={7} fill={`url(#${patternId})`}/>
             <line {...STYLE.track} x1={lineStart} y1={LINE_Y} x2={drawingWidth - lineStart} y2={LINE_Y}/>
             <text {...STYLE.name} x={lineStart} y={LINE_Y - 8}>{trackName}</text>
+            {/* La catenaria, de poste a poste: el sustentador con su flecha, el hilo de contacto y sus péndolas. */}
+            <g data-kind="catenary" fill="none">
+                {profiles.slice(1).map((profile, index) => {
+                    const from = wirePoint(profiles[index], index)
+                    const to = wirePoint(profile, index + 1)
+                    const middle = {x: (from.x + to.x) / 2, y: (from.y + to.y) / 2}
+                    return (
+                        <g key={`wire-${profile.id ?? index}`}>
+                            <path {...STYLE.messenger} d={`M${from.x} ${from.y} Q${middle.x} ${middle.y + WIRE_SAG * 2} ${to.x} ${to.y}`}/>
+                            <line {...STYLE.contact} x1={from.x} y1={from.y + WIRE_DROP} x2={to.x} y2={to.y + WIRE_DROP}/>
+                            {[0.25, 0.5, 0.75].map((fraction) => {
+                                const x = from.x + (to.x - from.x) * fraction
+                                const y = from.y + (to.y - from.y) * fraction
+                                return (
+                                    <line key={fraction} {...STYLE.dropper} x1={x} y1={y + WIRE_SAG * 4 * fraction * (1 - fraction)} x2={x}
+                                          y2={y + WIRE_DROP}/>
+                                )
+                            })}
+                        </g>
+                    )
+                })}
+            </g>
             {profiles.map((profile, index) => <Pole key={`pole-${profile.id ?? index}`} profile={profile} x={xOf(index)}/>)}
             {insulators.map((mark, index) => (
                 <Insulator key={`insulator-${mark.id ?? index}`} mark={mark} x={insulatorX(profiles, mark.kp)} trackName={trackName}/>

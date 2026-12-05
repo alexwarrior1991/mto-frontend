@@ -12,9 +12,9 @@ export function progressSummary(executionPackageId = null, {signal} = {}) {
     return apiFetch(productionPath('progress'), {query: {executionPackageId}, signal})
 }
 
-/** Por vía: la lista entera. */
-export async function progressByTrack(executionPackageId = null, {signal} = {}) {
-    const body = await apiFetch(productionPath('progress', 'tracks'), {query: {executionPackageId}, signal})
+/** Por vía: la lista entera; con una estación, solo las vías que pasan por ella. */
+export async function progressByTrack(executionPackageId = null, {signal, stationId = null} = {}) {
+    const body = await apiFetch(productionPath('progress', 'tracks'), {query: {executionPackageId, stationId}, signal})
     return Array.isArray(body) ? body : []
 }
 

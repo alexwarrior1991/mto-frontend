@@ -2,8 +2,8 @@ import {useId} from 'react'
 import {MAP_STATE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
 import {
-    bandOf, CANTILEVER_STEP, cantileversOf, colorsOf, deviceSlots, deviceTitle, dropperXs, geometryOf, LANE_HEIGHT, MAST_OFFSET, messengerPath, poleTitle, spanTitle,
-    STATE_COLORS, wireRunTitle, xOf,
+    bandOf, CANTILEVER_STEP, cantileversOf, colorsOf, deviceSlots, deviceTitle, deviceX, dropperXs, geometryOf, labelledPoles, LANE_HEIGHT, MAST_OFFSET,
+    messengerPath, poleTitle, spanTitle, STATE_COLORS, wireRunTitle,
 } from './productionMap.js'
 import {quantityText, ratioText, ratioValue} from './productionTexts.js'
 
@@ -28,16 +28,18 @@ const TEXT = Object.freeze({
  * Todo lo que se pinta viene calculado de mto-production: aquí no se decide qué está hecho. Cada cosa dice lo
  * suyo en su título, que el navegador enseña al pasar por encima.
  */
-export default function ProductionMap({map, label}) {
+export default function ProductionMap({map, label, frame = null}) {
     const patternId = useId()
-    const geometry = geometryOf(map)
+    const geometry = geometryOf(map, frame)
     const {width, height, groundY} = geometry
     const poles = map.poles ?? []
     const devices = map.devices ?? []
     const slots = deviceSlots(devices)
+    const poleXs = geometry.axis.poleXs
+    const labelled = labelledPoles(poleXs)
     return (
         <div style={{overflowX: 'auto', border: '1px solid var(--mantine-color-default-border)', borderRadius: 8, padding: 8}}>
-            <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label={label} width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+            <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label={label} data-axis={geometry.axis.byKp ? 'kp' : 'uniform'} width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
                 <defs>
                     <pattern id={patternId} width="14" height="7" patternUnits="userSpaceOnUse">
                         <rect width="14" height="7" fill="#dee2e6"/>
@@ -51,17 +53,20 @@ export default function ProductionMap({map, label}) {
                 <rect x={0} y={groundY + 2} width={width} height={7} fill={`url(#${patternId})`}/>
                 <line x1={0} y1={groundY} x2={width} y2={groundY} stroke="#495057" strokeWidth={3}/>
                 {(map.spans ?? []).map((span) => (
-                    <Span key={span.index} span={span} from={poles[span.index]} to={poles[span.index + 1]} geometry={geometry}/>
+                    <Span key={span.index} span={span} from={poles[span.index]} to={poles[span.index + 1]} fromX={poleXs[span.index]}
+                          toX={poleXs[span.index + 1]} geometry={geometry}/>
                 ))}
-                {poles.map((pole, index) => <Pole key={pole.id} pole={pole} x={xOf(index)} geometry={geometry}/>)}
-                {devices.map((device, index) => <Device key={device.id} device={device} slot={slots[index]} geometry={geometry}/>)}
+                {poles.map((pole, index) => <Pole key={pole.id} pole={pole} x={poleXs[index]} labelled={labelled[index]} geometry={geometry}/>)}
+                {devices.map((device, index) => (
+                    <Device key={device.id} device={device} slot={slots[index]} x={deviceX(device, poles, geometry.axis)} geometry={geometry}/>
+                ))}
             </svg>
         </div>
     )
 }
 
 function WireRunBand({run, geometry}) {
-    const band = bandOf(run)
+    const band = bandOf(run, geometry.axis)
     if (!band) {
         return null
     }
@@ -83,9 +88,10 @@ function WireRunBand({run, geometry}) {
     )
 }
 
-function Span({span, from, to, geometry}) {
-    const fromX = xOf(span.index)
-    const toX = xOf(span.index + 1)
+function Span({span, from, to, fromX, toX, geometry}) {
+    if (fromX === undefined || toX === undefined) {
+        return null
+    }
     const none = MAP_STATE.parse(span.state) === null
     const colors = colorsOf(span.state)
     const dash = none ? '5 5' : undefined
@@ -101,14 +107,14 @@ function Span({span, from, to, geometry}) {
             ))}
             {/* Un rectángulo que no se ve, para que todo el vano diga su título y no solo sus hilos. */}
             <rect x={fromX} y={geometry.messengerY} width={toX - fromX} height={geometry.contactY - geometry.messengerY} fill="transparent"/>
-            {span.lengthM !== null && span.lengthM !== undefined && (
+            {span.lengthM !== null && span.lengthM !== undefined && Math.abs(toX - fromX) >= 44 && (
                 <text {...TEXT.span} x={(fromX + toX) / 2} y={geometry.groundY + 62}>{quantityText(span.lengthM, 'METRE')}</text>
             )}
         </g>
     )
 }
 
-function Pole({pole, x, geometry}) {
+function Pole({pole, x, labelled, geometry}) {
     const {poleTop, messengerY, contactY, groundY} = geometry
     const mast = x - MAST_OFFSET
     const foundation = pole.parts?.FOUNDATION
@@ -157,14 +163,14 @@ function Pole({pole, x, geometry}) {
             )}
             <circle cx={x} cy={messengerY} r={2.5} fill="#495057"/>
             <circle cx={x} cy={contactY} r={2.5} fill="#495057"/>
-            <text {...TEXT.code} x={x - MAST_OFFSET / 2} y={groundY + 30}>{pole.code}</text>
-            {pole.kp !== null && pole.kp !== undefined && <text {...TEXT.kp} x={x - MAST_OFFSET / 2} y={groundY + 44}>{formatKp(pole.kp)}</text>}
+            {labelled && <text {...TEXT.code} x={x - MAST_OFFSET / 2} y={groundY + 30}>{pole.code}</text>}
+            {labelled && pole.kp !== null && pole.kp !== undefined && <text {...TEXT.kp} x={x - MAST_OFFSET / 2} y={groundY + 44}>{formatKp(pole.kp)}</text>}
         </g>
     )
 }
 
-function Device({device, slot, geometry}) {
-    if (device.position === null || device.position === undefined) {
+function Device({device, slot, x: at, geometry}) {
+    if (at === null || at === undefined) {
         return null
     }
     const colors = colorsOf(device.part?.state)
@@ -172,7 +178,7 @@ function Device({device, slot, geometry}) {
     const common = {'data-kind': 'device', 'data-type': device.type, 'data-id': device.id, 'data-state': device.part?.state ?? '',
         opacity: device.enabled === false ? 0.45 : 1}
     if (device.type === 'SECTION_INSULATOR') {
-        const x = xOf(device.position) + slot * 14
+        const x = at + slot * 14
         return (
             <g {...common}>
                 <title>{deviceTitle(device)}</title>
@@ -182,7 +188,7 @@ function Device({device, slot, geometry}) {
         )
     }
     // Un seccionador: un rombo encima de la catenaria, sobre su poste o donde cae su kp.
-    const x = xOf(device.position) + (device.poleId ? 12 : 0)
+    const x = at + (device.poleId ? 12 : 0)
     const y = geometry.poleTop - 14 - slot * 26
     return (
         <g {...common}>

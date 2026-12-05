@@ -51,13 +51,99 @@ export function laneCount(map) {
     return (map?.wireRuns ?? []).reduce((count, run) => Math.max(count, (Number(run.lane) || 0) + 1), 0)
 }
 
-/** Las medidas del dibujo: su ancho por el número de postes y sus alturas por el número de carriles. */
-export function geometryOf(map) {
-    const poles = (map?.poles ?? []).length
+/** Lo que separa como poco dos postes con su código debajo: más juntos, el segundo no lo lleva. */
+export const LABEL_GAP = 58
+/** El dibujo a escala de KP más ancho que se pinta: más allá, la escala se encoge. */
+export const MAX_SCALED_WIDTH = 40000
+
+function numberOf(value) {
+    if (value === null || value === undefined || value === '') {
+        return null
+    }
+    const number = Number(value)
+    return Number.isFinite(number) ? number : null
+}
+
+/**
+ * El marco común de varias vías que se dibujan alineadas por su KP: dónde empieza y acaba la kilometración
+ * de todas (sus postes y sus cantones) y cuántos píxeles es un metro. La escala sale del vano más habitual, que
+ * queda a la distancia de siempre entre dos postes, y se encoge si el dibujo saldría demasiado ancho. Nulo si
+ * ninguna tiene un KP con el que medir.
+ */
+export function frameOf(maps) {
+    const kps = []
+    const lengths = []
+    for (const map of maps) {
+        for (const pole of map?.poles ?? []) {
+            kps.push(numberOf(pole.kp))
+        }
+        for (const run of map?.wireRuns ?? []) {
+            kps.push(numberOf(run.startKp), numberOf(run.endKp))
+        }
+        for (const span of map?.spans ?? []) {
+            lengths.push(numberOf(span.lengthM))
+        }
+    }
+    const known = kps.filter((kp) => kp !== null)
+    if (known.length === 0) {
+        return null
+    }
+    const originKp = Math.min(...known)
+    const endKp = Math.max(...known)
+    const sorted = lengths.filter((length) => length !== null && length > 0).sort((one, other) => one - other)
+    const typical = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : 50
+    const scale = Math.min(STEP / typical, endKp > originKp ? MAX_SCALED_WIDTH / (endKp - originKp) : STEP / typical)
+    return {originKp, endKp, scale}
+}
+
+/**
+ * El eje de un dibujo: dónde va cada poste y cada cosa. Sin marco, los postes a distancia uniforme y todo en
+ * la posición que dio el servicio. Con marco (varias vías alineadas, o una vía sin postes, que solo tiene los KP
+ * de sus cantones), cada cosa en su KP, a la escala común: un poste sin KP, a medio paso del anterior.
+ */
+export function axisOf(map, frame = null) {
+    const poles = map?.poles ?? []
+    const own = frame ?? (poles.length === 0 ? frameOf([map]) : null)
+    if (!own) {
+        return {
+            byKp: false,
+            width: MARGIN * 2 + Math.max(poles.length - 1, 0) * STEP,
+            poleXs: poles.map((pole, index) => xOf(index)),
+            bandX: (run) => (run?.startPosition === null || run?.startPosition === undefined || run?.endPosition === null
+                || run?.endPosition === undefined ? null : [xOf(run.startPosition), xOf(run.endPosition)]),
+            freeX: (device) => (device.position === null || device.position === undefined ? null : xOf(device.position)),
+        }
+    }
+    const kpX = (kp) => MARGIN + (kp - own.originKp) * own.scale
+    const poleXs = []
+    poles.forEach((pole, index) => {
+        const kp = numberOf(pole.kp)
+        poleXs.push(kp !== null ? kpX(kp) : index === 0 ? MARGIN : poleXs[index - 1] + STEP / 2)
+    })
+    return {
+        byKp: true,
+        width: MARGIN * 2 + Math.max(own.endKp - own.originKp, 0) * own.scale,
+        poleXs,
+        bandX: (run) => {
+            const from = numberOf(run?.startKp)
+            const to = numberOf(run?.endKp)
+            return from === null || to === null ? null : [kpX(from), kpX(to)]
+        },
+        freeX: (device) => {
+            const kp = numberOf(device.kp)
+            return kp === null ? null : kpX(kp)
+        },
+    }
+}
+
+/** Las medidas del dibujo: su ancho por su eje y sus alturas por el número de carriles. */
+export function geometryOf(map, frame = null) {
+    const axis = axisOf(map, frame)
     const poleTop = BANDS_TOP + Math.max(laneCount(map), 1) * (LANE_HEIGHT + LANE_GAP) + 46
     const groundY = poleTop + 96
     return {
-        width: MARGIN * 2 + Math.max(poles - 1, 0) * STEP,
+        axis,
+        width: axis.width,
         height: groundY + 72,
         poleTop,
         messengerY: poleTop + 10,
@@ -66,7 +152,7 @@ export function geometryOf(map) {
     }
 }
 
-/** De una posición del eje de los postes (la del servicio) a su x. */
+/** De una posición del eje de los postes (la del servicio) a su x, a distancia uniforme. */
 export function xOf(position) {
     return MARGIN + Number(position) * STEP
 }
@@ -75,14 +161,40 @@ export function laneY(lane) {
     return BANDS_TOP + (Number(lane) || 0) * (LANE_HEIGHT + LANE_GAP)
 }
 
-/** De dónde a dónde va la banda de un cantón; nulo si el servicio no pudo situarlo (una vía sin postes con kp). */
-export function bandOf(run) {
-    if (run?.startPosition === null || run?.startPosition === undefined || run?.endPosition === null || run?.endPosition === undefined) {
+/** De dónde a dónde va la banda de un cantón sobre un eje; nulo si no se puede situar. */
+export function bandOf(run, axis = axisOf(null)) {
+    const ends = axis.bandX(run)
+    if (!ends) {
         return null
     }
-    const from = Math.min(xOf(run.startPosition), xOf(run.endPosition))
-    const to = Math.max(xOf(run.startPosition), xOf(run.endPosition))
-    return {x: from, width: Math.max(to - from, 6), y: laneY(run.lane)}
+    const from = Math.min(...ends)
+    return {x: from, width: Math.max(Math.max(...ends) - from, 6), y: laneY(run.lane)}
+}
+
+/** Dónde va un equipo: en su poste, o donde cae suelto sobre el eje; nulo si no se puede situar. */
+export function deviceX(device, poles, axis) {
+    if (device.poleId) {
+        const index = poles.findIndex((pole) => pole.id === device.poleId)
+        if (index >= 0) {
+            return axis.poleXs[index]
+        }
+    }
+    return axis.freeX(device)
+}
+
+/**
+ * Qué postes llevan su código y su KP debajo: todos si caben, y si dos quedan demasiado juntos (a escala de KP),
+ * el segundo no, para que no se pisen. Su título lo dice igual.
+ */
+export function labelledPoles(poleXs) {
+    let last = -Infinity
+    return poleXs.map((x) => {
+        if (x - last >= LABEL_GAP) {
+            last = x
+            return true
+        }
+        return false
+    })
 }
 
 /** El sustentador entre dos postes: una curva con su flecha en mitad del vano. */

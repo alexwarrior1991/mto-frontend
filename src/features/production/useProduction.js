@@ -1,4 +1,4 @@
-import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
+import {keepPreviousData, useMutation, useQueries, useQuery, useQueryClient} from '@tanstack/react-query'
 import {
     listActivities,
     listTargets,
@@ -68,10 +68,10 @@ export function useProgressSummary(executionPackageId) {
     })
 }
 
-export function useProgressByTrack(executionPackageId) {
+export function useProgressByTrack(executionPackageId, stationId = null) {
     return useQuery({
-        queryKey: productionKey('progress', 'tracks', executionPackageId ?? null),
-        queryFn: ({signal}) => progressByTrack(executionPackageId, {signal}),
+        queryKey: productionKey('progress', 'tracks', executionPackageId ?? null, stationId ?? null),
+        queryFn: ({signal}) => progressByTrack(executionPackageId, {signal, stationId}),
         placeholderData: keepPreviousData,
         staleTime: NOT_FRESH,
     })
@@ -86,13 +86,14 @@ export function useTrackProgress(trackId) {
     })
 }
 
-/** El mapa de una vía; sin vía elegida no se pide. Cada vía tiene su consulta: varias se piden a la vez. */
-export function useTrackMap(trackId) {
-    return useQuery({
-        queryKey: productionKey('progress', 'map', String(trackId)),
-        queryFn: ({signal}) => trackMap(trackId, {signal}),
-        enabled: trackId !== null && trackId !== undefined && trackId !== '',
-        staleTime: NOT_FRESH,
+/** Los mapas de varias vías, cada uno su consulta y todos a la vez: una que falla no deja sin dibujo a las demás. */
+export function useTrackMaps(trackIds) {
+    return useQueries({
+        queries: trackIds.map((trackId) => ({
+            queryKey: productionKey('progress', 'map', String(trackId)),
+            queryFn: ({signal}) => trackMap(trackId, {signal}),
+            staleTime: NOT_FRESH,
+        })),
     })
 }
 

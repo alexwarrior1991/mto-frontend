@@ -6,7 +6,8 @@ import {P} from '../auth/permissions.js'
 import {errorMessage} from '../ui/errors/messages.js'
 import {ConflictError} from '../api/errors.js'
 import {
-    bandOf, cantileversOf, colorsOf, deviceSlots, geometryOf, laneCount, laneY, MARGIN, pendingOfRun, STATE_COLORS, STEP, xOf,
+    axisOf, bandOf, cantileversOf, colorsOf, deviceSlots, deviceX, frameOf, geometryOf, labelledPoles, laneCount, laneY, MARGIN, MAX_SCALED_WIDTH,
+    pendingOfRun, STATE_COLORS, STEP, xOf,
 } from '../features/production/productionMap.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
@@ -105,6 +106,8 @@ function useProduction({current = report(), respond = {}} = {}) {
     server.use(
         http.post(`${CONFIGURATION}/execution-packages/filter`, ({request}) => HttpResponse.json(
             pageOf([{id: 4, name: 'EP 4'}, {id: 5, name: 'EP 5'}], new URL(request.url)))),
+        http.post(`${CONFIGURATION}/stations/filter`, ({request}) => HttpResponse.json(
+            pageOf([{id: 2, name: 'ESTACION SUR', executionPackageId: 4}], new URL(request.url)))),
         http.post(`${CONFIGURATION}/tracks/filter`, ({request}) => HttpResponse.json(
             pageOf([{id: 7, name: 'VIA 1', executionPackageId: 4}, {id: 8, name: 'VIA 2', executionPackageId: 5}], new URL(request.url)))),
         http.get(`${BASE}/activities`, answer('activities', () => HttpResponse.json(ACTIVITIES))),
@@ -361,6 +364,40 @@ describe('produccion/mapa: el mapa de producción', () => {
         expect(screen.getAllByLabelText('Leyenda')).toHaveLength(1)
     })
 
+    it('con una estación se dibujan todas sus vías, y «Alinear por KP» las pone a escala con el mismo origen; una vía solo con cantones también se dibuja', async () => {
+        const calls = useProduction({respond: {
+            progressTracks: (call) => HttpResponse.json(call.url.searchParams.get('stationId') === '2'
+                ? [{trackId: 7, executionPackageId: 4, ratio: 0.5, activities: []}, {trackId: 8, executionPackageId: 4, ratio: 0, activities: []}]
+                : [{trackId: 7, executionPackageId: 4, ratio: 0.5, activities: []}]),
+            // La vía 8 no tiene postes: solo un cantón, que empieza 50 m antes que los postes de la 7.
+            map: (call) => HttpResponse.json(call.params.trackId === '8'
+                ? {trackId: 8, executionPackageId: 4, ratio: 0, stages: [], poles: [], spans: [], devices: [],
+                    wireRuns: [{...MAP.wireRuns[0], id: 'r8', code: 'C-08', startKp: 2000, endKp: 2150, startPosition: null, endPosition: null}]}
+                : MAP),
+        }})
+        const {user, router} = renderRoute('/produccion/mapa?executionPackageId=4', {session: loginAs('produccion.lector')})
+        await screen.findByRole('img', {name: /^Mapa de producción de VIA 1/})
+
+        await user.click(screen.getByRole('combobox', {name: 'Estación'}))
+        await user.click(await screen.findByRole('option', {name: /ESTACION SUR/}))
+        await waitFor(() => expect(router.state.location.search).toBe('?executionPackageId=4&stationId=2'))
+        const second = await screen.findByRole('img', {name: /^Mapa de producción de VIA 2/})
+        expect(calls.some((call) => call.url.pathname === `${BASE}/progress/tracks` && call.url.search === '?executionPackageId=4&stationId=2')).toBe(true)
+        expect(screen.getByRole('button', {name: 'Todas las de la estación'})).toBeInTheDocument()
+        // Sin postes, sus cantones se dibujan por su KP.
+        expect(second).toHaveAttribute('data-axis', 'kp')
+        expect(second.querySelector('[data-kind="wire-run"]')).toHaveTextContent('C-08')
+        const first = screen.getByRole('img', {name: /^Mapa de producción de VIA 1/})
+        expect(first).toHaveAttribute('data-axis', 'uniform')
+
+        await user.click(screen.getByRole('switch', {name: /Alinear por KP/}))
+        await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('align')).toBe('kp'))
+        const aligned = screen.getAllByRole('img', {name: /^Mapa de producción de /})
+        expect(aligned.map((drawing) => drawing.getAttribute('data-axis'))).toEqual(['kp', 'kp'])
+        // El mismo ancho y el mismo origen: el cantón C-01 (KP 1000) manda, y un poste queda en el mismo sitio en las dos.
+        expect(aligned[0].getAttribute('width')).toBe(aligned[1].getAttribute('width'))
+    })
+
     it('las cuentas del dibujo: de la posición del servicio a su sitio, los carriles, los huecos de los equipos y un estado desconocido', () => {
         expect(xOf(0)).toBe(MARGIN)
         expect(xOf(2.5) - xOf(1.5)).toBe(STEP)
@@ -368,8 +405,21 @@ describe('produccion/mapa: el mapa de producción', () => {
         expect(geometryOf({poles: []}).width).toBe(MARGIN * 2)
         expect(laneCount({wireRuns: [{lane: 0}, {lane: 2}]})).toBe(3)
         expect(geometryOf({poles: [], wireRuns: [{lane: 2}]}).height).toBeGreaterThan(geometryOf(MAP).height)
-        expect(bandOf(MAP.wireRuns[0])).toEqual({x: xOf(-0.5), width: STEP * 1.5, y: laneY(0)})
-        expect(bandOf({startPosition: null, endPosition: 3})).toBeNull()
+        expect(bandOf(MAP.wireRuns[0], axisOf(MAP))).toEqual({x: xOf(-0.5), width: STEP * 1.5, y: laneY(0)})
+        expect(bandOf({startPosition: null, endPosition: 3}, axisOf(MAP))).toBeNull()
+        // A escala de KP: el vano habitual (50 m) queda a un paso, todo sale de su KP y comparte origen.
+        const frame = frameOf([MAP])
+        expect(frame).toEqual({originKp: 1000, endKp: 2150, scale: STEP / 50})
+        const scaled = axisOf(MAP, frame)
+        expect(scaled.byKp).toBe(true)
+        expect(scaled.poleXs[1] - scaled.poleXs[0]).toBeCloseTo(STEP)
+        expect(scaled.poleXs[0]).toBeCloseTo(MARGIN + 1050 * (STEP / 50))
+        expect(bandOf(MAP.wireRuns[0], scaled).x).toBe(MARGIN)
+        expect(deviceX(MAP.devices[0], MAP.poles, scaled)).toBe(scaled.poleXs[0])
+        expect(deviceX(MAP.devices[1], MAP.poles, scaled)).toBeCloseTo(MARGIN + 1075 * (STEP / 50))
+        expect(frameOf([{poles: [{kp: null}]}])).toBeNull()
+        expect(frameOf([{poles: [{kp: 0}, {kp: 1000000}]}]).scale).toBeCloseTo(MAX_SCALED_WIDTH / 1000000)
+        expect(labelledPoles([0, 30, 60, 200])).toEqual([true, false, true, true])
         expect(deviceSlots([{type: 'DISCONNECTOR', position: 3}, {type: 'DISCONNECTOR', position: 3}, {type: 'SECTION_INSULATOR', position: 3}]))
             .toEqual([0, 1, 0])
         expect(colorsOf('DONE')).toBe(STATE_COLORS.DONE)
