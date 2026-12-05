@@ -1,0 +1,68 @@
+import {formatKp} from '../../api/production/values.js'
+import {REPORT_STATUS, WORK_SHIFT, WORK_UNIT} from '../../api/production/enums.js'
+import {formatDate, formatPercent, formatQuantity} from '../../ui/format.js'
+
+/** Lo que dicen las pantallas de producción: recuentos, cantidades con su unidad y las líneas del historial. */
+
+export function countText(count, singular, plural) {
+    return `${count} ${count === 1 ? singular : plural}`
+}
+
+export function join(...parts) {
+    return parts.filter((part) => part !== null && part !== undefined && part !== '').join(' · ')
+}
+
+/** «184 ud», «1.225,5 m»: una cantidad con la unidad de su actividad. */
+export function quantityText(quantity, unit) {
+    if (quantity === null || quantity === undefined || quantity === '') {
+        return ''
+    }
+    return `${formatQuantity(quantity)} ${WORK_UNIT.label(unit)}`
+}
+
+/** «92 de 184 ud»: lo hecho sobre el total. */
+export function doneOfTotal(done, total, unit) {
+    return `${formatQuantity(done)} de ${quantityText(total, unit)}`
+}
+
+/** El porcentaje de una fracción del servicio; una raya si no hay nada que hacer. */
+export function ratioText(ratio) {
+    return ratio === null || ratio === undefined ? '—' : formatPercent(ratio)
+}
+
+/** De 0 a 100, para una barra; 0 si no hay fracción. */
+export function ratioValue(ratio) {
+    const number = Number(ratio)
+    return Number.isFinite(number) ? Math.max(0, Math.min(100, number * 100)) : 0
+}
+
+/** «PR-000042 · 03/12/2026 · Noche»: cómo se nombra un parte en un título y en una confirmación. */
+export function reportLabel(report) {
+    return join(report?.code, formatDate(report?.reportDate), WORK_SHIFT.label(report?.shift))
+}
+
+/** Dónde está un elemento: su código y su kp. */
+export function elementLabel(element) {
+    return element?.kp === null || element?.kp === undefined ? (element?.code ?? '') : `${element.code} (kp ${formatKp(element.kp)})`
+}
+
+/** Cómo quedó un parte en una revisión de su historial. */
+export function describeReport(report) {
+    return join(report.code, formatDate(report.reportDate), WORK_SHIFT.label(report.shift), REPORT_STATUS.label(report.status),
+        report.rejectionReason ? `Rechazado: ${report.rejectionReason}` : null)
+}
+
+export function describeWireRun(run) {
+    return join(run.code, `kp ${formatKp(run.startKp)} a ${formatKp(run.endKp)}`, quantityText(run.lengthM, 'METRE'),
+        run.enabled === false ? 'Desactivado' : null)
+}
+
+export function describeActivity(activity) {
+    return join(activity.name, `orden ${activity.sortOrder}`, `peso ${formatQuantity(activity.weight)}`,
+        activity.active === false ? 'Inactiva' : null)
+}
+
+/** El color del estado de un parte: gris en borrador, azul enviado, verde aprobado. */
+export function reportStatusColor(status) {
+    return {DRAFT: 'gray', SUBMITTED: 'blue', APPROVED: 'green'}[status] ?? 'gray'
+}

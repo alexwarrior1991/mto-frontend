@@ -107,6 +107,21 @@ function notFoundMessage(error) {
             return 'Ese instrumento no existe.'
         // mto-resources: una ausencia o una reparación que ya no está (otra persona la quitó, o nunca fue
         // de esa persona o de ese vehículo).
+        // mto-production: lo que ya no está.
+        case 'RPT-404':
+            return 'Ese parte diario no existe.'
+        case 'PRG-404':
+            return 'Esa línea ya no está en el parte: puede que otra persona la haya quitado.'
+        case 'WRN-404':
+            return 'Ese cantón no existe.'
+        case 'WAC-404':
+            return 'Esa actividad no existe.'
+        case 'TGT-404':
+            return 'Esa actividad no tiene objetivo en ese paquete.'
+        case 'ELM-404':
+            return 'Ese elemento no existe o aún no ha llegado desde Infraestructura.'
+        case 'PTM-404':
+            return 'Ese equipo de construcción no existe o aún no ha llegado desde Recursos.'
         case 'ABS-404':
             return 'Esa ausencia ya no existe: puede que otra persona la haya quitado.'
         case 'REP-404':
@@ -220,6 +235,14 @@ function conflictMessage(error) {
             return 'El vehículo ya tiene un documento de ese tipo: renovarlo es cambiar su caducidad.' + detail(error)
         // mto-resources: dos ausencias de la misma persona no se solapan, y una reparación solo admite lo que
         // su estado deja. Recargar no lo arregla.
+        // mto-production: el estado de un parte (solo un borrador se edita, uno por equipo, fecha y turno) y
+        // lo que ya está hecho (un elemento una vez por actividad, los metros de un cantón). El detalle dice cuál.
+        case 'RPT-001':
+            return 'El parte no admite ese cambio.' + detail(error)
+        case 'PRG-001':
+            return 'Ese avance no se puede registrar.' + detail(error)
+        case 'WRN-409':
+            return 'Ya hay un cantón con ese código en esa vía.'
         case 'ABS-001':
             return 'La persona ya está ausente en esas fechas: cambia esa ausencia en vez de añadir otra.' + detail(error)
         case 'REP-001':

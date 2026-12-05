@@ -25,6 +25,41 @@ import {
     XLSX_MIME,
 } from '../api/configuration/jobs.js'
 import {findLovResource, LOV_RESOURCES} from '../api/configuration/lovResources.js'
+import {activityPatch, listActivities, listTargets, listTeams as listProductionTeams, patchActivity, putTarget, removeTarget, searchElements} from '../api/production/catalogue.js'
+import {
+    CELL_STATE,
+    isDraft,
+    isMeasuredOnWireRuns,
+    isRemovableMaterial,
+    isSubmitted,
+    isSyncableMaterial,
+    MATERIAL_SYNC_STATUS,
+    PROGRESS_STATUS,
+    REPORT_STATUS,
+} from '../api/production/enums.js'
+import {progressByTrack, progressSummary, teamPerformance, trackProgress} from '../api/production/progress.js'
+import {
+    addEntries,
+    addMaterial,
+    approveReport,
+    createReport,
+    deleteReport,
+    elementEntriesRequest,
+    materialRequest as productionMaterialRequest,
+    newReportRequest,
+    patchReport,
+    peopleRequest,
+    rejectReport,
+    removeEntry,
+    removeMaterial as removeProductionMaterial,
+    replacePeople,
+    reportPatch,
+    searchReports,
+    submitReport,
+    syncMaterial as syncProductionMaterial,
+    wireRunEntryRequest,
+} from '../api/production/reports.js'
+import {createWireRun, deleteWireRun, newWireRunRequest, patchWireRun, proposeWireRuns, searchWireRuns, wireRunFromProposal, wireRunPatch} from '../api/production/wireRuns.js'
 import {
     bulkCreateLovs,
     bulkUpdateLovs,
@@ -1335,9 +1370,9 @@ describe('format.js: cifras y fechas', () => {
 })
 
 describe('services.js y probes.js: los servicios del dominio en un solo sitio', () => {
-    it('las ocho audiencias que un token tiene que llevar: las seis APIs con pantallas, mto-field y el gateway', () => {
+    it('las nueve audiencias que un token tiene que llevar: las siete APIs con pantallas, mto-field y el gateway', () => {
         expect(EXPECTED_AUDIENCES).toEqual(['mto-configuration-api', 'mto-users-api', 'mto-stock-api', 'mto-maintenance-api',
-            'mto-notification-api', 'mto-resources-api', 'mto-field-api', 'mto-gateway-api'])
+            'mto-notification-api', 'mto-resources-api', 'mto-production-api', 'mto-field-api', 'mto-gateway-api'])
         expect(SERVICE_PROBES.map((probe) => probe.service)).toEqual(SERVICES.map((service) => service.name))
         for (const probe of SERVICE_PROBES) {
             expect(SERVICES.find((service) => service.name === probe.service).roles).toContain(probe.permission)
@@ -4247,7 +4282,7 @@ describe('notification/*.js: la bandeja, el registro y los accesos de mto-notifi
         expect(detail.payload).toEqual({targetUsername: 'nueva.persona', temporaryCredential: true, actions: ['VERIFY_EMAIL']})
         expect(access.message).toMatch(/accesos/)
         expect(searches).toHaveLength(2)
-        expect(activityCategories().map((option) => option.value)).toEqual(['USERS', 'CONFIGURATION', 'MAINTENANCE', 'STOCK', 'FIELD', 'RESOURCES', 'SYSTEM'])
+        expect(activityCategories().map((option) => option.value)).toEqual(['USERS', 'CONFIGURATION', 'MAINTENANCE', 'STOCK', 'FIELD', 'RESOURCES', 'PRODUCTION', 'SYSTEM'])
     })
 
     it('quién y sobre qué se nombran como en el backoffice: sin nombre de usuario, su clase; sin etiqueta, el id', () => {
@@ -4575,5 +4610,204 @@ describe('notification/*.js: la bandeja, el registro y los accesos de mto-notifi
         expect(linkProblem('https://estado.example/x')).toBeNull()
         expect(linkProblem('notificaciones')).toBe('Una ruta de la aplicación (/notificaciones) o una dirección http(s)')
         expect(linkProblem(`/${'a'.repeat(500)}`)).toBe('Como mucho 500 caracteres')
+    })
+})
+
+describe('production/*.js: el avance de la obra y los partes diarios de mto-production', () => {
+    const BASE = '/api/production'
+    const REPORT = '5e6f7081-0000-4000-8000-000000000001'
+    const TEAM = '6f708192-0000-4000-8000-000000000002'
+    const RUN = '708192a3-0000-4000-8000-000000000003'
+    const json = (request) => JSON.parse(request.body)
+    const page = (content, {number = 0, size = 20} = {}) => ({
+        content, page: {number, size, totalElements: content.length, totalPages: 1, first: true, last: true},
+    })
+    const report = (extra = {}) => ({
+        id: REPORT, code: 'PR-000042', reportDate: '2026-12-03', shift: 'NIGHT', status: 'DRAFT', teamId: TEAM, teamCode: 'C-01',
+        teamName: 'Montaje 1', executionPackageId: 4, notes: 'Sin novedad', incidents: null, people: [], entries: [], version: 3, ...extra,
+    })
+
+    it('el avance: el resumen y las vías con su paquete solo si se elige, la tira de una vía y los rendimientos entre fechas', async () => {
+        useToken()
+        const summaries = record('get', `${BASE}/progress`, () => HttpResponse.json({ratio: 0.25, activities: [{activityCode: 'POLE_ERECTION', status: 'LATE'}]}))
+        const tracks = record('get', `${BASE}/progress/tracks`, () => HttpResponse.json([{trackId: 7, ratio: 0.5, activities: []}]))
+        const strips = record('get', `${BASE}/tracks/:trackId/progress`, () => HttpResponse.json({trackId: 7, elements: [], wireRuns: []}))
+        const teams = record('get', `${BASE}/progress/teams`, () => HttpResponse.json([{teamCode: 'C-01', perDay: 6}]))
+
+        const summary = await progressSummary()
+        await progressSummary(4)
+        expect(await progressByTrack(4)).toHaveLength(1)
+        await trackProgress(7)
+        expect(await teamPerformance({executionPackageId: 4, from: '2026-12-01', to: '2026-12-31'})).toEqual([{teamCode: 'C-01', perDay: 6}])
+
+        expect(summaries.map((request) => request.url.search)).toEqual(['', '?executionPackageId=4'])
+        expect(tracks[0].url.search).toBe('?executionPackageId=4')
+        expect(strips[0].url.pathname).toBe(`${BASE}/tracks/7/progress`)
+        expect(teams[0].url.search).toBe('?executionPackageId=4&from=2026-12-01&to=2026-12-31')
+        // Un estado de avance, de celda o de parte que esta aplicación no conoce se lee como desconocido.
+        expect(PROGRESS_STATUS.label(summary.activities[0].status)).toBe('Desconocido')
+        expect(CELL_STATE.parse('REVIEWED')).toBe('UNKNOWN')
+        expect(REPORT_STATUS.parse('ARCHIVED')).toBe('UNKNOWN')
+        expect([isDraft({status: 'ARCHIVED'}), isSubmitted({status: 'ARCHIVED'})]).toEqual([false, false])
+    })
+
+    it('los partes: la lista con sus filtros y su desempate, el alta sin lo vacío, el merge-patch con la versión y sus transiciones', async () => {
+        useToken()
+        const searches = record('get', `${BASE}/daily-reports`, () => HttpResponse.json(page([report()])))
+        const posts = record('post', `${BASE}/daily-reports`, () => HttpResponse.json(report(), {status: 201}))
+        const patches = record('patch', `${BASE}/daily-reports/:id`, () => HttpResponse.json(report()))
+        const deletes = record('delete', `${BASE}/daily-reports/:id`, () => new HttpResponse(null, {status: 204}))
+        const transitions = record('post', `${BASE}/daily-reports/:id/:transition`, () => HttpResponse.json(report({status: 'SUBMITTED'})))
+
+        const found = await searchReports({search: ' PR-0 ', teamId: TEAM, executionPackageId: 4, status: 'SUBMITTED', shift: 'NIGHT',
+            from: '2026-12-01', to: '2026-12-31', page: 2, sort: {field: 'code', direction: 'asc'}})
+        await searchReports()
+        await createReport(newReportRequest({reportDate: '2026-12-03', shift: 'DAY', teamId: TEAM, executionPackageId: '4', notes: ' ', incidents: ' Lluvia '}))
+        await patchReport(REPORT, reportPatch(report(), {reportDate: '2026-12-04', shift: 'NIGHT', notes: '', incidents: 'Corte de vía tarde'}))
+        expect(reportPatch(report(), {reportDate: '2026-12-03', shift: 'NIGHT', notes: 'Sin novedad', incidents: ''})).toBeNull()
+        await submitReport(REPORT)
+        await approveReport(REPORT)
+        await rejectReport(REPORT, ' Faltan los macizos ')
+        await deleteReport(REPORT)
+
+        expect(found.totalElements).toBe(1)
+        expect(searches[0].url.search).toBe(`?search=PR-0&teamId=${TEAM}&executionPackageId=4&status=SUBMITTED&shift=NIGHT`
+            + '&from=2026-12-01&to=2026-12-31&page=1&size=20&sort=code%2Casc&sort=id%2Cdesc')
+        expect(searches[1].url.search).toBe('?page=0&size=20&sort=reportDate%2Cdesc&sort=id%2Cdesc')
+        expect(json(posts[0])).toEqual({reportDate: '2026-12-03', shift: 'DAY', teamId: TEAM, executionPackageId: 4, incidents: 'Lluvia'})
+        expect([patches[0].headers.get('content-type'), json(patches[0])]).toEqual(
+            [MERGE_PATCH, {reportDate: '2026-12-04', notes: null, incidents: 'Corte de vía tarde', version: 3}])
+        expect(transitions.map((request) => [request.url.pathname.split('/').pop(), request.body])).toEqual(
+            [['submit', ''], ['approve', ''], ['reject', '{"reason":"Faltan los macizos"}']])
+        expect(deletes[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}`)
+    })
+
+    it('las líneas y las personas de un parte: varios elementos de una vez, unos metros exactos, quitar una línea y la lista entera de quién trabajó', async () => {
+        useToken()
+        const posts = record('post', `${BASE}/daily-reports/:id/entries`, () => HttpResponse.json([{id: 'l1', warning: 'Sin izado de poste'}], {status: 201}))
+        const deletes = record('delete', `${BASE}/daily-reports/:id/entries/:entryId`, () => new HttpResponse(null, {status: 204}))
+        const puts = record('put', `${BASE}/daily-reports/:id/people`, () => HttpResponse.json(report()))
+
+        const created = await addEntries(REPORT, elementEntriesRequest('FOUNDATION_CONCRETE', ['e1', 'e2'], ' '))
+        await addEntries(REPORT, wireRunEntryRequest('MESSENGER_STRINGING', RUN, '640.5', ' Hasta el 68-2.05 '))
+        await removeEntry(REPORT, 'l1')
+        await replacePeople(REPORT, peopleRequest([{personId: 'p1', hours: '8', fullName: 'no viaja'}, {personId: 'p2', hours: '6.5'}]))
+
+        expect(created[0].warning).toBe('Sin izado de poste')
+        expect(posts.map(json)).toEqual([
+            {activityCode: 'FOUNDATION_CONCRETE', elementIds: ['e1', 'e2']},
+            {activityCode: 'MESSENGER_STRINGING', wireRunId: RUN, quantity: 640.5, notes: 'Hasta el 68-2.05'},
+        ])
+        expect(deletes[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/entries/l1`)
+        expect(json(puts[0])).toEqual({people: [{personId: 'p1', hours: 8}, {personId: 'p2', hours: 6.5}]})
+        expect([isMeasuredOnWireRuns({scope: 'WIRE_RUN'}), isMeasuredOnWireRuns({scope: 'PROFILE'}), isMeasuredOnWireRuns(null)]).toEqual([true, false, false])
+    })
+
+    it('el material de un parte: se apunta con los ids del almacén y su cantidad exacta, se quita, se sincroniza, y lo que admite cada línea', async () => {
+        useToken()
+        const posts = record('post', `${BASE}/daily-reports/:id/materials`, () => HttpResponse.json({id: 'm1', stockStatus: 'PENDING'}, {status: 201}))
+        const deletes = record('delete', `${BASE}/daily-reports/:id/materials/:lineId`, () => new HttpResponse(null, {status: 204}))
+        const syncs = record('post', `${BASE}/daily-reports/:id/materials/:lineId/sync`, () => HttpResponse.json(
+            {id: 'm1', stockStatus: 'REJECTED', stockErrorCode: 'STK-001', stockError: 'Not enough stock'}))
+
+        await addMaterial(REPORT, productionMaterialRequest({materialId: {id: 'mat-1', code: 'HA-25'}, warehouseId: {id: 'wh-1'},
+            quantity: '1234567890123.123456', notes: ' '}))
+        await removeProductionMaterial(REPORT, 'm1')
+        const synced = await syncProductionMaterial(REPORT, 'm1')
+
+        // Una cantidad de 19 cifras no cabe en un número de JavaScript: viaja como texto, cifra a cifra.
+        expect(json(posts[0])).toEqual({materialId: 'mat-1', warehouseId: 'wh-1', quantity: '1234567890123.123456'})
+        expect(deletes[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/materials/m1`)
+        expect([syncs[0].url.pathname, syncs[0].body]).toEqual([`${BASE}/daily-reports/${REPORT}/materials/m1/sync`, ''])
+        expect(MATERIAL_SYNC_STATUS.label(synced.stockStatus)).toBe('Rechazada')
+        // Una línea se quita de un borrador si seguro que no salió (sin respuesta, pudo salir), y se sincroniza en un
+        // parte enviado o aprobado.
+        const line = (stockStatus) => ({stockStatus})
+        expect(['PENDING', 'FAILED', 'REJECTED', 'SYNCED', 'NEW'].map((status) => isRemovableMaterial({status: 'DRAFT'}, line(status))))
+            .toEqual([true, false, true, false, false])
+        expect(['PENDING', 'FAILED', 'REJECTED', 'SYNCED', 'NEW'].map((status) => isSyncableMaterial({status: 'SUBMITTED'}, line(status))))
+            .toEqual([true, true, true, false, false])
+        expect([isSyncableMaterial({status: 'DRAFT'}, line('PENDING')), isSyncableMaterial({status: 'APPROVED'}, line('FAILED')),
+            isRemovableMaterial({status: 'SUBMITTED'}, line('PENDING')), isSyncableMaterial({status: 'ARCHIVED'}, line('FAILED'))])
+            .toEqual([false, true, false, false])
+    })
+
+    it('un parte repetido, un elemento ya hecho y un parte fuera del ámbito llegan tipados con su código', async () => {
+        useToken()
+        const error = (status, errorCode, message) => HttpResponse.json({status, error: 'x', message, errorCode, path: '/x'}, {status})
+        server.use(
+            http.post(`${BASE}/daily-reports`, () => error(409, 'RPT-001', 'The team already has a report for that date and shift')),
+            http.post(`${BASE}/daily-reports/:id/entries`, () => error(409, 'PRG-001', 'Already recorded in PR-000040')),
+            http.post(`${BASE}/daily-reports/:id/submit`, () => error(403, 'SCP-403', 'Team C-02 is outside your scope')),
+        )
+
+        await expect(createReport({})).rejects.toMatchObject({name: 'ConflictError', code: 'RPT-001'})
+        await expect(addEntries(REPORT, {})).rejects.toMatchObject({name: 'ConflictError', code: 'PRG-001'})
+        const denied = await submitReport(REPORT).catch((failure) => failure)
+        expect(denied).toBeInstanceOf(ForbiddenError)
+        expect(errorMessage(denied)).toContain('Queda fuera de tu ámbito')
+    })
+
+    it('los cantones: la lista por vía y kp con su desempate, el alta, la propuesta y el merge-patch con sus cifras', async () => {
+        useToken()
+        const run = {id: RUN, code: 'C-01', trackId: 7, startKp: 1000, endKp: 2200.5, lengthM: 1200.5, notes: null, enabled: true, version: 2}
+        const searches = record('get', `${BASE}/wire-runs`, () => HttpResponse.json(page([run])))
+        const proposals = record('get', `${BASE}/wire-runs/proposals`, () => HttpResponse.json(
+            [{code: 'C-02', trackId: 7, startKp: 2200.5, endKp: 3400, lengthM: 1199.5, startProfile: '68-2.05', endProfile: '68-3.10', exists: false}]))
+        const posts = record('post', `${BASE}/wire-runs`, () => HttpResponse.json(run, {status: 201}))
+        const patches = record('patch', `${BASE}/wire-runs/:id`, () => HttpResponse.json(run))
+        const deletes = record('delete', `${BASE}/wire-runs/:id`, () => new HttpResponse(null, {status: 204}))
+
+        await searchWireRuns({search: ' c-0 ', trackId: 7, enabled: true})
+        const proposed = await proposeWireRuns(7, ' AnMC ')
+        await createWireRun(newWireRunRequest({code: ' C-01 ', trackId: '7', startKp: '1000', endKp: '2200.5', lengthM: '', notes: ''}))
+        await createWireRun(wireRunFromProposal(proposed[0]))
+        await patchWireRun(RUN, wireRunPatch(run, {code: 'C-01', startKp: '1000.000', endKp: '2200.5', lengthM: '1215', notes: 'Medido', enabled: false}))
+        expect(wireRunPatch(run, {code: 'C-01', startKp: '1000', endKp: '2200.500', lengthM: '1200.5', notes: '', enabled: true})).toBeNull()
+        await deleteWireRun(RUN)
+
+        expect(searches[0].url.search).toBe('?search=c-0&trackId=7&enabled=true&page=0&size=50&sort=trackId%2Casc&sort=startKp%2Casc&sort=id%2Casc')
+        expect(proposals[0].url.search).toBe('?trackId=7&anchorageCode=AnMC')
+        expect(posts.map(json)).toEqual([
+            {trackId: 7, code: 'C-01', startKp: 1000, endKp: 2200.5},
+            {code: 'C-02', trackId: 7, startKp: 2200.5, endKp: 3400, lengthM: 1199.5},
+        ])
+        expect([patches[0].headers.get('content-type'), json(patches[0])]).toEqual(
+            [MERGE_PATCH, {lengthM: 1215, notes: 'Medido', enabled: false, version: 2}])
+        expect(deletes[0].url.pathname).toBe(`${BASE}/wire-runs/${RUN}`)
+    })
+
+    it('el catálogo: una actividad se cambia por su código, un objetivo se pone por paquete y actividad, y los equipos y elementos se leen', async () => {
+        useToken()
+        const activity = {id: 'a1', code: 'POLE_ERECTION', name: 'Izado de poste', sortOrder: 50, scope: 'PROFILE', weight: 4, active: true, version: 1}
+        record('get', `${BASE}/activities`, () => HttpResponse.json([activity]))
+        const patches = record('patch', `${BASE}/activities/:code`, () => HttpResponse.json(activity))
+        const targets = record('get', `${BASE}/targets`, () => HttpResponse.json([]))
+        const puts = record('put', `${BASE}/targets/:ep/:code`, () => HttpResponse.json({}))
+        const deletes = record('delete', `${BASE}/targets/:ep/:code`, () => new HttpResponse(null, {status: 204}))
+        const teams = record('get', `${BASE}/teams`, () => HttpResponse.json([{id: TEAM, code: 'C-01'}]))
+        const elements = record('get', `${BASE}/elements`, () => HttpResponse.json(page([{id: 'e1', code: '68-2.05'}])))
+
+        expect(await listActivities()).toEqual([activity])
+        await patchActivity('POLE_ERECTION', activityPatch(activity, {name: 'Izado de postes', sortOrder: 50, weight: '4.00', active: false}))
+        expect(activityPatch(activity, {name: 'Izado de poste', sortOrder: '50', weight: '4', active: true})).toBeNull()
+        await listTargets(4)
+        await putTarget(4, 'POLE_ERECTION', {plannedStart: '2027-01-10', plannedEnd: '2027-03-31'})
+        await putTarget(4, 'POLE_ERECTION', {plannedStart: '2027-01-10', plannedEnd: '2027-04-15', version: 2})
+        await removeTarget(4, 'POLE_ERECTION')
+        await listProductionTeams({active: true, executionPackageId: 4})
+        expect((await searchElements({type: 'PROFILE', trackId: 7, executionPackageId: 4, enabled: true, size: 500})).content).toHaveLength(1)
+
+        expect(patches[0].url.pathname).toBe(`${BASE}/activities/POLE_ERECTION`)
+        expect(json(patches[0])).toEqual({name: 'Izado de postes', active: false, version: 1})
+        expect(targets[0].url.search).toBe('?executionPackageId=4')
+        expect(puts.map((request) => [request.url.pathname, json(request)])).toEqual([
+            [`${BASE}/targets/4/POLE_ERECTION`, {plannedStart: '2027-01-10', plannedEnd: '2027-03-31'}],
+            [`${BASE}/targets/4/POLE_ERECTION`, {plannedStart: '2027-01-10', plannedEnd: '2027-04-15', version: 2}],
+        ])
+        expect(deletes).toHaveLength(1)
+        expect(teams[0].url.search).toBe('?active=true&executionPackageId=4')
+        expect(elements[0].url.search).toBe('?type=PROFILE&trackId=7&executionPackageId=4&enabled=true&page=0&size=500'
+            + '&sort=trackId%2Casc&sort=orderInTrack%2Casc&sort=kp%2Casc&sort=id%2Casc')
     })
 })

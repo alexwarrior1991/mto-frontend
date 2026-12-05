@@ -1214,6 +1214,24 @@ describe('los puntos de acceso a la vía', () => {
     })
 })
 
+describe('el avance de la obra desde una vía', () => {
+    it('«Avance» se ofrece solo con production-read, detrás del esquema, y lleva al avance de esa vía', async () => {
+        serveGateway()
+        server.use(http.get('/api/production/tracks/:trackId/progress', () => HttpResponse.json(
+            {trackId: 1, executionPackageId: null, ratio: 0, activities: [], elements: [], wireRuns: []})))
+
+        // Un rol de realm que se llame igual no lo da.
+        const reader = await open('/infraestructura/vias', sessionWith([P.CONFIG_READ], {realmRoles: ['production-read']}), 'Vías', 3)
+        expect(actionsOf(rowOf('Vías', 'VIA 1'))).toEqual(['Esquema VIA 1'])
+        reader.unmount()
+
+        const {user, router} = await open('/infraestructura/vias', sessionWith([P.CONFIG_READ, P.PRODUCTION_READ]), 'Vías', 3)
+        expect(actionsOf(rowOf('Vías', 'VIA 1'))).toEqual(['Esquema VIA 1', 'Avance VIA 1'])
+        await user.click(screen.getByRole('button', {name: 'Avance VIA 1'}))
+        await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/produccion\/vias\/\d+$/))
+    })
+})
+
 describe('el historial de una fila', () => {
     const AUDITOR = [P.CONFIG_READ, P.CONFIG_AUDIT]
 

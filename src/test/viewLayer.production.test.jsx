@@ -1,0 +1,560 @@
+import {screen, waitFor, within} from '@testing-library/react'
+import {http, HttpResponse} from 'msw'
+import {describe, expect, it} from 'vitest'
+import {buildMenu} from '../app/navigation.js'
+import {P} from '../auth/permissions.js'
+import {errorMessage} from '../ui/errors/messages.js'
+import {ConflictError} from '../api/errors.js'
+import {renderRoute} from './render.jsx'
+import {server} from './server.js'
+import {loginAs, sessionWith} from './session.js'
+
+/**
+ * Las pantallas de producción (produccion/*) contra un mto-production simulado: el avance de la obra, la
+ * tira de una vía, los partes diarios con sus líneas y sus transiciones, los cantones, la planificación y
+ * el catálogo de actividades.
+ */
+
+const BASE = '/api/production'
+const CONFIGURATION = '/api/configuration'
+const MERGE_PATCH = 'application/merge-patch+json'
+const REPORT = '5e6f7081-0000-4000-8000-000000000001'
+const TEAM = '6f708192-0000-4000-8000-000000000002'
+const RUN = '708192a3-0000-4000-8000-000000000003'
+
+const ACTIVITIES = [
+    {id: 'a1', code: 'FOUNDATION_CONCRETE', name: 'Hormigonado de macizo', sortOrder: 30, scope: 'PROFILE', applicability: 'WITH_FOUNDATION',
+        unit: 'UNIT', weight: 4, active: true, version: 1},
+    {id: 'a2', code: 'MESSENGER_STRINGING', name: 'Tendido de sustentador', sortOrder: 100, scope: 'WIRE_RUN', applicability: 'ALL',
+        unit: 'METRE', weight: 5, active: true, version: 1},
+]
+const TEAM_ROW = {
+    id: TEAM, code: 'C-01', name: 'Montaje 1', active: true, executionPackageIds: [4],
+    leader: {personId: 'p1', code: 'PER-000001', fullName: 'Yossi Cohen'},
+    crew: [{personId: 'p1', code: 'PER-000001', fullName: 'Yossi Cohen'}, {personId: 'p2', code: 'PER-000002', fullName: 'Dana Levi'}],
+}
+
+function report(extra = {}) {
+    return {
+        id: REPORT, code: 'PR-000042', reportDate: '2026-12-03', shift: 'NIGHT', status: 'DRAFT', teamId: TEAM, teamCode: 'C-01',
+        teamName: 'Montaje 1', executionPackageId: 4, notes: 'Sin novedad', incidents: null, personHours: 16,
+        people: [{personId: 'p1', code: 'PER-000001', fullName: 'Yossi Cohen', role: 'LEADER', hours: 8},
+            {personId: 'p2', code: 'PER-000002', fullName: 'Dana Levi', role: 'LINEMAN', hours: 8}],
+        entries: [{id: 'l1', activityCode: 'FOUNDATION_CONCRETE', activityName: 'Hormigonado de macizo', unit: 'UNIT', quantity: 1,
+            element: {id: 'e1', type: 'PROFILE', code: '68-2.05', trackId: 7, kp: 2050, enabled: true}, wireRun: null, notes: null}],
+        version: 3, ...extra,
+    }
+}
+
+function pageOf(rows, url) {
+    const number = Number(url.searchParams.get('page') ?? 0)
+    const size = Number(url.searchParams.get('size') ?? 20)
+    return {content: rows, page: {number, size, totalElements: rows.length, totalPages: 1, first: true, last: true}}
+}
+
+function productionError(status, errorCode, message, validationErrors = []) {
+    return HttpResponse.json({status, error: 'x', message, errorCode, path: '/x', validationErrors}, {status})
+}
+
+/** El servicio simulado: apunta lo que se le pide y contesta con lo que se le da. */
+function useProduction({current = report(), respond = {}} = {}) {
+    const calls = []
+    const note = async (request, params) => {
+        const call = {method: request.method, url: new URL(request.url), params, contentType: request.headers.get('content-type')}
+        const text = await request.clone().text()
+        call.body = text ? JSON.parse(text) : null
+        calls.push(call)
+        return call
+    }
+    const answer = (key, fallback) => async ({request, params}) => {
+        const call = await note(request, params)
+        return respond[key] ? respond[key](call) : fallback(call)
+    }
+    server.use(
+        http.post(`${CONFIGURATION}/execution-packages/filter`, ({request}) => HttpResponse.json(
+            pageOf([{id: 4, name: 'EP 4'}, {id: 5, name: 'EP 5'}], new URL(request.url)))),
+        http.post(`${CONFIGURATION}/tracks/filter`, ({request}) => HttpResponse.json(
+            pageOf([{id: 7, name: 'VIA 1', executionPackageId: 4}, {id: 8, name: 'VIA 2', executionPackageId: 5}], new URL(request.url)))),
+        http.get(`${BASE}/activities`, answer('activities', () => HttpResponse.json(ACTIVITIES))),
+        http.patch(`${BASE}/activities/:code`, answer('patchActivity', (call) => HttpResponse.json({...ACTIVITIES[0], ...call.body}))),
+        http.get(`${BASE}/teams`, answer('teams', () => HttpResponse.json([TEAM_ROW]))),
+        http.get(`${BASE}/progress/tracks`, answer('progressTracks', () => HttpResponse.json(
+            [{trackId: 7, executionPackageId: 4, ratio: 0.5, activities: [{activityCode: 'FOUNDATION_CONCRETE', total: 2, done: 1, ratio: 0.5}]}]))),
+        http.get(`${BASE}/progress/teams`, answer('progressTeams', () => HttpResponse.json([]))),
+        http.get(`${BASE}/progress`, answer('progress', () => HttpResponse.json({
+            executionPackageId: null, asOf: '2026-12-04', ratio: 0.3, plannedRatio: 0.4, status: 'BEHIND',
+            activities: [
+                {activityCode: 'FOUNDATION_CONCRETE', activityName: 'Hormigonado de macizo', sortOrder: 30, scope: 'PROFILE', unit: 'UNIT',
+                    weight: 4, total: 2, done: 1, pending: 1, ratio: 0.5, plannedStart: '2026-11-01', plannedEnd: '2026-12-31',
+                    plannedRatio: 0.55, status: 'BEHIND'},
+                {activityCode: 'MESSENGER_STRINGING', activityName: 'Tendido de sustentador', sortOrder: 100, scope: 'WIRE_RUN', unit: 'METRE',
+                    weight: 5, total: 1200.5, done: 0, pending: 1200.5, ratio: 0, plannedStart: null, plannedEnd: null, plannedRatio: null,
+                    status: null},
+            ],
+        }))),
+        http.get(`${BASE}/tracks/:trackId/progress`, answer('track', () => HttpResponse.json({
+            trackId: 7, executionPackageId: 4, ratio: 0.5,
+            activities: [{code: 'FOUNDATION_CONCRETE', name: 'Hormigonado de macizo', scope: 'PROFILE', unit: 'UNIT', total: 2, done: 1, ratio: 0.5},
+                {code: 'MESSENGER_STRINGING', name: 'Tendido de sustentador', scope: 'WIRE_RUN', unit: 'METRE', total: 1200.5, done: 640.5, ratio: 0.5335}],
+            elements: [
+                {id: 'e1', type: 'PROFILE', code: '68-2.05', kp: 2050, orderInTrack: 1, enabled: true,
+                    cells: {FOUNDATION_CONCRETE: {state: 'DONE', reportId: REPORT, reportCode: 'PR-000042', reportDate: '2026-12-03'}}},
+                {id: 'e2', type: 'PROFILE', code: '68-2.10', kp: 2100, orderInTrack: 2, enabled: true,
+                    cells: {FOUNDATION_CONCRETE: {state: 'PENDING', reportId: null, reportCode: null, reportDate: null}}},
+            ],
+            wireRuns: [{id: RUN, code: 'C-01', startKp: 1000, endKp: 2200.5, lengthM: 1200.5, enabled: true,
+                metres: {MESSENGER_STRINGING: {done: 640.5, draft: 0}}}],
+        }))),
+        http.get(`${BASE}/daily-reports/:id`, answer('report', () => HttpResponse.json(current))),
+        http.get(`${BASE}/daily-reports`, answer('reports', (call) => HttpResponse.json(pageOf([{
+            id: REPORT, code: 'PR-000042', reportDate: '2026-12-03', shift: 'NIGHT', status: 'SUBMITTED', teamId: TEAM, teamCode: 'C-01',
+            teamName: 'Montaje 1', executionPackageId: 4, entries: 12, people: 5, personHours: 40, version: 3,
+        }], call.url)))),
+        http.post(`${BASE}/daily-reports`, answer('createReport', () => HttpResponse.json(current, {status: 201}))),
+        http.patch(`${BASE}/daily-reports/:id`, answer('patchReport', () => HttpResponse.json(current))),
+        http.delete(`${BASE}/daily-reports/:id/entries/:entryId`, answer('removeEntry', () => new HttpResponse(null, {status: 204}))),
+        http.delete(`${BASE}/daily-reports/:id`, answer('deleteReport', () => new HttpResponse(null, {status: 204}))),
+        http.post(`${BASE}/daily-reports/:id/materials/:lineId/sync`, answer('syncMaterial', () => HttpResponse.json({id: 'm1', stockStatus: 'SYNCED'}))),
+        http.post(`${BASE}/daily-reports/:id/materials`, answer('addMaterial', () => HttpResponse.json({id: 'm2'}, {status: 201}))),
+        http.delete(`${BASE}/daily-reports/:id/materials/:lineId`, answer('removeMaterial', () => new HttpResponse(null, {status: 204}))),
+        http.put(`${BASE}/daily-reports/:id/people`, answer('people', () => HttpResponse.json(current))),
+        http.post(`${BASE}/daily-reports/:id/entries`, answer('entries', () => HttpResponse.json([{id: 'l2'}], {status: 201}))),
+        http.post(`${BASE}/daily-reports/:id/:transition`, answer('transition', () => HttpResponse.json(current))),
+        http.get(`${BASE}/elements`, answer('elements', (call) => HttpResponse.json(pageOf([
+            {id: 'e1', type: 'PROFILE', code: '68-2.05', trackId: 7, kp: 2050, enabled: true},
+            {id: 'e2', type: 'PROFILE', code: '68-2.10', trackId: 7, kp: 2100, enabled: true},
+        ], call.url)))),
+        http.get(`${BASE}/wire-runs/proposals`, answer('proposals', () => HttpResponse.json([
+            {code: 'C-02', trackId: 7, startKp: 2200.5, endKp: 3400, lengthM: 1199.5, startProfile: '68-2.20', endProfile: '68-3.40', exists: false,
+                warning: null},
+            {code: 'C-03', trackId: 7, startKp: 3400, endKp: 5000, lengthM: 1600, startProfile: '68-3.40', endProfile: '68-5.00', exists: false,
+                warning: 'Supera los 1.400 m de longitud máxima de cantón del diseño'},
+            {code: 'C-01', trackId: 7, startKp: 1000, endKp: 2200.5, lengthM: 1200.5, startProfile: '68-1.00', endProfile: '68-2.20', exists: true},
+        ]))),
+        http.get(`${BASE}/wire-runs`, answer('wireRuns', (call) => HttpResponse.json(pageOf([
+            {id: RUN, code: 'C-01', trackId: 7, executionPackageId: 4, startKp: 1000, endKp: 2200.5, lengthM: 1200.5, notes: null, enabled: true, version: 2},
+        ], call.url)))),
+        http.post(`${BASE}/wire-runs`, answer('createWireRun', (call) => HttpResponse.json({id: 'nuevo', ...call.body}, {status: 201}))),
+        http.patch(`${BASE}/wire-runs/:id`, answer('patchWireRun', (call) => HttpResponse.json({id: RUN, code: 'C-01', ...call.body}))),
+        http.delete(`${BASE}/wire-runs/:id`, answer('deleteWireRun', () => new HttpResponse(null, {status: 204}))),
+        http.get(`${BASE}/targets`, answer('targets', () => HttpResponse.json([
+            {id: 't1', executionPackageId: 4, activityCode: 'FOUNDATION_CONCRETE', activityName: 'Hormigonado de macizo',
+                plannedStart: '2026-11-01', plannedEnd: '2026-12-31', version: 2},
+        ]))),
+        http.put(`${BASE}/targets/:ep/:code`, answer('putTarget', () => HttpResponse.json({}))),
+        http.delete(`${BASE}/targets/:ep/:code`, answer('removeTarget', () => new HttpResponse(null, {status: 204}))),
+    )
+    return calls
+}
+
+const writes = (calls) => calls.filter((call) => call.method !== 'GET')
+const rowOf = (table, text) => within(table).getAllByRole('row').find((row) => row.textContent.includes(text))
+/** Espera a que la fila exista, que la lista llega después que la tabla. */
+const findRow = (table, text) => waitFor(() => {
+    const row = rowOf(table, text)
+    expect(row).toBeTruthy()
+    return row
+})
+
+describe('el menú de producción', () => {
+    it('sale solo con production-read, con sus seis entradas, y un rol de realm no lo abre', () => {
+        const labels = (session) => buildMenu(session).find((item) => item.label === 'Producción')?.children.map((child) => child.label)
+
+        expect(labels(loginAs('produccion.lector'))).toEqual(['Avance', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
+        expect(buildMenu(loginAs('config.lector')).some((item) => item.label === 'Producción')).toBe(false)
+        expect(buildMenu(sessionWith([], {realmRoles: ['production-read']})).some((item) => item.label === 'Producción')).toBe(false)
+    })
+
+    it('los códigos de producción se dicen por lo que son, con el detalle del servicio y sin pedir recargar', () => {
+        const conflict = (code, detail) => errorMessage(new ConflictError(409, {problem: {code, detail, errors: []}}))
+        expect(conflict('RPT-001', 'Solo un borrador se edita')).toBe('El parte no admite ese cambio. Solo un borrador se edita')
+        expect(conflict('PRG-001', 'Ya está en PR-000040')).toBe('Ese avance no se puede registrar. Ya está en PR-000040')
+        expect(conflict('WRN-409', 'x')).toBe('Ya hay un cantón con ese código en esa vía.')
+    })
+})
+
+describe('produccion: el avance de la obra', () => {
+    it('pinta el total, una fila por actividad con lo hecho y lo previsto, y las vías con su nombre; el paquete elegido viaja', async () => {
+        const calls = useProduction()
+        const {user} = renderRoute('/produccion', {session: loginAs('produccion.lector')})
+
+        const activities = await screen.findByRole('table', {name: 'Avance por actividad'})
+        const concrete = await findRow(activities, 'Hormigonado de macizo')
+        expect(concrete).toHaveTextContent('1 de 2 ud')
+        expect(concrete).toHaveTextContent('Atrasada')
+        expect(within(concrete).getByRole('progressbar', {name: 'Avance de Hormigonado de macizo'})).toBeInTheDocument()
+        expect(rowOf(activities, 'Tendido de sustentador')).toHaveTextContent('0 de 1200.5 m')
+        const tracks = screen.getByRole('table', {name: 'Avance por vía'})
+        expect(await within(tracks).findByRole('link', {name: /VIA 1/})).toHaveAttribute('href', '/produccion/vias/7')
+
+        await user.click(screen.getByRole('combobox', {name: 'Paquete de ejecución'}))
+        await user.click(await screen.findByRole('option', {name: 'EP 4'}))
+        await waitFor(() => expect(calls.some((call) => call.url.pathname === `${BASE}/progress` && call.url.search === '?executionPackageId=4')).toBe(true))
+        expect(calls.some((call) => call.url.pathname === `${BASE}/progress/tracks` && call.url.search === '?executionPackageId=4')).toBe(true)
+    })
+
+    it('la tira de una vía dibuja sus postes en el orden del servicio con el estado de cada actividad, y sus cantones con sus metros', async () => {
+        useProduction()
+        renderRoute('/produccion/vias/7', {session: loginAs('produccion.lector')})
+
+        const strip = await screen.findByRole('img', {name: 'Tira de avance: Perfil'})
+        const titles = [...strip.querySelectorAll('title')].map((title) => title.textContent)
+        expect(titles).toHaveLength(2)
+        expect(titles[0]).toContain('68-2.05 · Hormigonado de macizo · Hecho · PR-000042')
+        expect(titles[1]).toContain('68-2.10 · Hormigonado de macizo · Pendiente')
+        const runs = screen.getByRole('table', {name: 'Cantones de la vía'})
+        expect(rowOf(runs, 'C-01')).toHaveTextContent('640.5')
+    })
+})
+
+describe('produccion/partes: los partes diarios', () => {
+    it('la lista se filtra en el servidor, y «Nuevo parte» solo sale con production-write', async () => {
+        const calls = useProduction()
+        const {user, unmount} = renderRoute('/produccion/partes', {session: loginAs('produccion.lector')})
+
+        const table = await screen.findByRole('table', {name: 'Partes diarios'})
+        const row = await findRow(table, 'PR-000042')
+        expect(row).toHaveTextContent('Montaje 1')
+        expect(row).toHaveTextContent('Enviado')
+        expect(row).toHaveTextContent('EP 4')
+        expect(screen.queryByRole('button', {name: 'Nuevo parte'})).not.toBeInTheDocument()
+
+        await user.click(screen.getByRole('combobox', {name: 'Estado'}))
+        await user.click(await screen.findByRole('option', {name: 'Borrador'}))
+        await waitFor(() => expect(calls.at(-1).url.searchParams.get('status')).toBe('DRAFT'))
+        expect(calls.at(-1).url.searchParams.getAll('sort')).toEqual(['reportDate,desc', 'id,desc'])
+        unmount()
+
+        renderRoute('/produccion/partes', {session: loginAs('produccion.encargado')})
+        expect(await screen.findByRole('button', {name: 'Nuevo parte'})).toBeInTheDocument()
+    })
+
+    it('el alta ofrece los paquetes del equipo, exige lo evidente antes de llamar y abre la ficha del parte creado', async () => {
+        const calls = useProduction()
+        const {user, router} = renderRoute('/produccion/partes', {session: loginAs('produccion.encargado')})
+
+        await user.click(await screen.findByRole('button', {name: 'Nuevo parte'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Nuevo parte diario'})
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('La fecha es obligatoria')).toBeInTheDocument()
+        expect(within(dialog).getByText('El equipo es obligatorio')).toBeInTheDocument()
+        expect(writes(calls)).toHaveLength(0)
+
+        await user.type(within(dialog).getByRole('textbox', {name: 'Fecha'}), '03/12/2026')
+        await user.click(within(dialog).getByRole('combobox', {name: 'Equipo'}))
+        await user.click(await screen.findByRole('option', {name: /C-01/}))
+        // Con un solo paquete en el equipo no hay nada que elegir.
+        await waitFor(() => expect(within(dialog).getByRole('combobox', {name: 'Paquete de ejecución'})).toHaveValue('EP 4'))
+        await user.type(within(dialog).getByRole('textbox', {name: 'Incidencias'}), 'Lluvia')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({reportDate: '2026-12-03', shift: 'DAY', teamId: TEAM, executionPackageId: 4, incidents: 'Lluvia'})
+        await waitFor(() => expect(router.state.location.pathname).toBe(`/produccion/partes/${REPORT}`))
+    })
+
+    it('un borrador se modifica, se le registra avance y se envía con production-write; quien solo lee no ve nada de eso', async () => {
+        const calls = useProduction()
+        const {user, unmount} = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.lector')})
+
+        expect(await screen.findByRole('heading', {name: 'PR-000042'})).toBeInTheDocument()
+        expect(screen.getByLabelText('Estado del parte')).toHaveTextContent('Borrador')
+        expect(rowOf(screen.getByRole('table', {name: 'Avance registrado'}), 'Hormigonado de macizo')).toHaveTextContent('68-2.05')
+        expect(rowOf(screen.getByRole('table', {name: 'Quién trabajó'}), 'Yossi Cohen')).toHaveTextContent('Jefe de equipo')
+        for (const name of ['Modificar', 'Enviar', 'Registrar avance', 'Cambiar', 'Borrar', 'Aprobar']) {
+            expect(screen.queryByRole('button', {name})).not.toBeInTheDocument()
+        }
+        expect(screen.getByRole('button', {name: 'Historial'})).toBeInTheDocument()
+        unmount()
+
+        renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+        await user.click(await screen.findByRole('button', {name: 'Enviar'}))
+        const confirm = await screen.findByRole('dialog', {name: /Enviar PR-000042/})
+        await user.click(within(confirm).getByRole('button', {name: 'Enviar'}))
+        await waitFor(() => expect(writes(calls).map((call) => call.url.pathname)).toEqual([`${BASE}/daily-reports/${REPORT}/submit`]))
+        // Aprobar y borrar no son de quien solo escribe.
+        expect(screen.queryByRole('button', {name: 'Borrar'})).not.toBeInTheDocument()
+    })
+
+    it('registrar avance: varios elementos de la vía de una vez, y el aviso de orden se dice sin dejar de guardar', async () => {
+        const calls = useProduction({respond: {entries: () => HttpResponse.json(
+            [{id: 'l2', warning: 'Hormigonado de macizo sin Excavación de cimentación en 68-2.10'}], {status: 201})}})
+        const {user} = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+
+        await user.click(await screen.findByRole('button', {name: 'Registrar avance'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Registrar avance en PR-000042'})
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+        expect(await within(dialog).findByText('La actividad es obligatoria')).toBeInTheDocument()
+
+        await user.click(within(dialog).getByRole('combobox', {name: 'Actividad'}))
+        await user.click(await screen.findByRole('option', {name: 'Hormigonado de macizo'}))
+        await user.click(within(dialog).getByRole('combobox', {name: 'Vía'}))
+        // Solo las vías del paquete del parte.
+        expect(screen.queryByRole('option', {name: /VIA 2/})).not.toBeInTheDocument()
+        await user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        await user.click(await within(dialog).findByRole('combobox', {name: 'Perfil'}))
+        await user.click(await screen.findByRole('option', {name: /68-2\.10/}))
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({activityCode: 'FOUNDATION_CONCRETE', elementIds: ['e2']})
+        expect(calls.find((call) => call.url.pathname === `${BASE}/elements`).url.search).toContain('type=PROFILE&trackId=7&executionPackageId=4&enabled=true')
+        expect(await screen.findByText('Hormigonado de macizo sin Excavación de cimentación en 68-2.10')).toBeInTheDocument()
+    })
+
+    it('unos metros sobre un cantón se comprueban antes de llamar, y lo que ya está hecho se dice con el diálogo abierto', async () => {
+        const calls = useProduction({respond: {entries: () => productionError(409, 'PRG-001', 'Pasa de la longitud del cantón')}})
+        server.use(http.get(`${BASE}/wire-runs`, ({request}) => HttpResponse.json(pageOf(
+            [{id: RUN, code: 'C-01', trackId: 7, lengthM: 1200.5, enabled: true}], new URL(request.url)))))
+        const {user} = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+
+        await user.click(await screen.findByRole('button', {name: 'Registrar avance'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Registrar avance en PR-000042'})
+        await user.click(within(dialog).getByRole('combobox', {name: 'Actividad'}))
+        await user.click(await screen.findByRole('option', {name: 'Tendido de sustentador'}))
+        await user.click(within(dialog).getByRole('combobox', {name: 'Vía'}))
+        await user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        await user.click(await within(dialog).findByRole('combobox', {name: 'Cantón'}))
+        await user.click(await screen.findByRole('option', {name: 'C-01'}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'Metros'}), '0')
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+        expect(writes(calls)).toHaveLength(0)
+
+        await user.clear(within(dialog).getByRole('textbox', {name: 'Metros'}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'Metros'}), '5000')
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({activityCode: 'MESSENGER_STRINGING', wireRunId: RUN, quantity: 5000})
+        expect(await screen.findByText(/Ese avance no se puede registrar\. Pasa de la longitud del cantón/)).toBeInTheDocument()
+        expect(screen.getByRole('dialog', {name: 'Registrar avance en PR-000042'})).toBeInTheDocument()
+    })
+
+    it('un parte enviado se aprueba o se rechaza con su motivo, solo con supervise y write', async () => {
+        const calls = useProduction({current: report({status: 'SUBMITTED', submittedBy: 'produccion.encargado', submittedAt: '2026-12-04T06:00:00Z'})})
+        const {user, unmount} = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+        expect(await screen.findByRole('heading', {name: 'PR-000042'})).toBeInTheDocument()
+        for (const name of ['Aprobar', 'Rechazar', 'Modificar', 'Enviar', 'Registrar avance']) {
+            expect(screen.queryByRole('button', {name})).not.toBeInTheDocument()
+        }
+        unmount()
+        // Supervisar sin escribir no basta.
+        const supervisor = renderRoute(`/produccion/partes/${REPORT}`, {session: sessionWith([P.PRODUCTION_READ, P.PRODUCTION_SUPERVISE])})
+        expect(await screen.findByRole('heading', {name: 'PR-000042'})).toBeInTheDocument()
+        expect(screen.queryByRole('button', {name: 'Aprobar'})).not.toBeInTheDocument()
+        supervisor.unmount()
+
+        renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.responsable')})
+        await user.click(await screen.findByRole('button', {name: 'Rechazar'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Rechazar PR-000042'})
+        await user.click(within(dialog).getByRole('button', {name: 'Rechazar'}))
+        expect(await within(dialog).findByText('El motivo es obligatorio')).toBeInTheDocument()
+        expect(writes(calls)).toHaveLength(0)
+        await user.type(within(dialog).getByRole('textbox', {name: 'Motivo'}), 'Faltan los macizos')
+        await user.click(within(dialog).getByRole('button', {name: 'Rechazar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect([writes(calls)[0].url.pathname, writes(calls)[0].body]).toEqual([`${BASE}/daily-reports/${REPORT}/reject`, {reason: 'Faltan los macizos'}])
+
+        await user.click(await screen.findByRole('button', {name: 'Aprobar'}))
+        await user.click(within(await screen.findByRole('dialog', {name: /Aprobar PR-000042/})).getByRole('button', {name: 'Aprobar'}))
+        await waitFor(() => expect(writes(calls).at(-1).url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/approve`))
+    })
+
+    it('quién trabajó viaja entero: se quita al ausente, se ajustan las horas y unas horas imposibles no llaman', async () => {
+        const calls = useProduction()
+        const {user} = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+
+        await user.click(await screen.findByRole('button', {name: 'Cambiar'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Quién trabajó en PR-000042'})
+        const hours = within(dialog).getByRole('textbox', {name: 'Horas de Yossi Cohen'})
+        await user.clear(hours)
+        await user.type(hours, '30')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(within(dialog).getByText('Como mucho 24 horas')).toBeInTheDocument()
+        expect(writes(calls)).toHaveLength(0)
+
+        await user.clear(hours)
+        await user.type(hours, '6.5')
+        await user.click(within(dialog).getByRole('button', {name: 'Quitar a Dana Levi'}))
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({people: [{personId: 'p1', hours: 6.5}]})
+    })
+})
+
+describe('el material gastado en un parte', () => {
+    const STOCK = '/api/stock'
+    const MATERIAL = {id: 'aaaaaaaa-0000-4000-8000-000000000001', code: 'HA-25', name: 'Hormigón HA-25', unitOfMeasure: 'm3', active: true}
+    const WAREHOUSE = {id: 'bbbbbbbb-0000-4000-8000-000000000002', code: 'ALM-1', name: 'Almacén central', active: true}
+    const line = (extra = {}) => ({
+        id: 'm1', materialId: MATERIAL.id, materialCode: 'HA-25', materialName: 'Hormigón HA-25', unitOfMeasure: 'm3', warehouseId: WAREHOUSE.id,
+        quantity: 12.5, notes: null, stockStatus: 'PENDING', stockErrorCode: null, stockError: null, version: 0, ...extra,
+    })
+    const useStock = () => server.use(
+        http.get(`${STOCK}/warehouses/:id`, () => HttpResponse.json(WAREHOUSE)),
+        http.get(`${STOCK}/materials`, ({request}) => HttpResponse.json(pageOf([MATERIAL], new URL(request.url)))),
+        http.get(`${STOCK}/warehouses`, ({request}) => HttpResponse.json(pageOf([WAREHOUSE], new URL(request.url)))),
+    )
+    const stockForeman = () => sessionWith([P.PRODUCTION_READ, P.PRODUCTION_WRITE, P.CONFIG_READ, P.STOCK_READ])
+
+    it('se apunta en el borrador con el material y el almacén de mto-stock, y una cantidad que no vale no llama', async () => {
+        const calls = useProduction({current: report({materials: [line()]})})
+        useStock()
+        const {user} = renderRoute(`/produccion/partes/${REPORT}`, {session: stockForeman()})
+
+        const table = await screen.findByRole('table', {name: 'Material gastado'})
+        const row = await findRow(table, 'HA-25')
+        expect(row).toHaveTextContent('12.5 m3')
+        expect(row).toHaveTextContent('Pendiente')
+        await waitFor(() => expect(row).toHaveTextContent('ALM-1'))
+        // En un borrador nada ha salido todavía: se quita, no se sincroniza.
+        expect(within(row).getByRole('button', {name: 'Quitar HA-25'})).toBeInTheDocument()
+        expect(within(row).queryByRole('button', {name: 'Sincronizar HA-25'})).not.toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', {name: 'Apuntar material'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Material gastado en PR-000042'})
+        await user.click(within(dialog).getByRole('combobox', {name: 'Material'}))
+        await user.click(await screen.findByRole('option', {name: /HA-25/}))
+        await user.click(within(dialog).getByRole('combobox', {name: 'Almacén'}))
+        await user.click(await screen.findByRole('option', {name: /ALM-1/}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'Cantidad'}), '0')
+        await user.click(within(dialog).getByRole('button', {name: 'Apuntar'}))
+        expect(writes(calls)).toHaveLength(0)
+
+        await user.clear(within(dialog).getByRole('textbox', {name: 'Cantidad'}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'Cantidad'}), '3.75')
+        await user.click(within(dialog).getByRole('button', {name: 'Apuntar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect([writes(calls)[0].url.pathname, writes(calls)[0].body]).toEqual(
+            [`${BASE}/daily-reports/${REPORT}/materials`, {materialId: MATERIAL.id, warehouseId: WAREHOUSE.id, quantity: 3.75}])
+
+        await user.click(within(await findRow(screen.getByRole('table', {name: 'Material gastado'}), 'HA-25')).getByRole('button', {name: 'Quitar HA-25'}))
+        await waitFor(() => expect(writes(calls).at(-1).url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/materials/m1`))
+        expect(writes(calls).at(-1).method).toBe('DELETE')
+    })
+
+    it('en un parte enviado, la línea que el almacén rechazó dice por qué y se vuelve a pedir; la que ya salió no ofrece nada', async () => {
+        const calls = useProduction({current: report({status: 'SUBMITTED', materials: [
+            line({stockStatus: 'REJECTED', stockErrorCode: 'STK-001', stockError: 'Not enough stock: available 2, requested 12.5'}),
+            line({id: 'm2', materialCode: 'CU-107', materialName: 'Hilo de contacto', unitOfMeasure: 'm', stockStatus: 'SYNCED'}),
+        ]})})
+        useStock()
+        const {user, unmount} = renderRoute(`/produccion/partes/${REPORT}`, {session: stockForeman()})
+
+        const table = await screen.findByRole('table', {name: 'Material gastado'})
+        const rejected = await findRow(table, 'HA-25')
+        expect(rejected).toHaveTextContent('Rechazada')
+        const synced = rowOf(table, 'CU-107')
+        expect(synced).toHaveTextContent('En el almacén')
+        expect(within(synced).queryByRole('button')).not.toBeInTheDocument()
+        expect(within(rejected).queryByRole('button', {name: 'Quitar HA-25'})).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', {name: 'Apuntar material'})).not.toBeInTheDocument()
+
+        await user.click(within(rejected).getByRole('button', {name: 'Sincronizar HA-25'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/materials/m1/sync`)
+        expect(await screen.findByText('Material sacado del almacén')).toBeInTheDocument()
+
+        // El servicio responde 200 también cuando el almacén vuelve a decir que no: se avisa con su motivo, no como hecho.
+        server.use(http.post(`${BASE}/daily-reports/:id/materials/:lineId/sync`,
+            () => HttpResponse.json({id: 'm1', stockStatus: 'REJECTED', stockError: 'Not enough stock'})))
+        await user.click(within(await findRow(table, 'HA-25')).getByRole('button', {name: 'Sincronizar HA-25'}))
+        expect(await screen.findByText('El almacén no ha hecho la salida: Rechazada: Not enough stock')).toBeInTheDocument()
+        unmount()
+
+        // Quien solo lee no sincroniza; y sin stock-read el almacén se ve como su id, sin llamar a mto-stock.
+        renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.lector')})
+        const readOnly = await findRow(await screen.findByRole('table', {name: 'Material gastado'}), 'HA-25')
+        expect(within(readOnly).queryByRole('button')).not.toBeInTheDocument()
+        expect(readOnly).toHaveTextContent('#bbbbbbbb')
+    })
+})
+
+describe('produccion/cantones, planificacion y actividades: lo de quien supervisa', () => {
+    it('los cantones se leen con production-read; el alta comprueba lo evidente y la propuesta da de alta lo que no existe', async () => {
+        const calls = useProduction()
+        const {user, unmount} = renderRoute('/produccion/cantones', {session: loginAs('produccion.encargado')})
+        const table = await screen.findByRole('table', {name: 'Cantones'})
+        expect(await findRow(table, 'C-01')).toHaveTextContent('VIA 1')
+        expect(screen.queryByRole('button', {name: 'Nuevo cantón'})).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', {name: 'Modificar C-01'})).not.toBeInTheDocument()
+        unmount()
+
+        renderRoute('/produccion/cantones', {session: loginAs('produccion.responsable')})
+        await user.click(await screen.findByRole('button', {name: 'Nuevo cantón'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Nuevo cantón'})
+        await user.type(within(dialog).getByRole('textbox', {name: 'Código'}), 'C-03')
+        await user.click(within(dialog).getByRole('combobox', {name: 'Vía'}))
+        await user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'KP inicial'}), '3400')
+        await user.type(within(dialog).getByRole('textbox', {name: 'KP final'}), '3000')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('No puede ser anterior al kp inicial')).toBeInTheDocument()
+        expect(writes(calls)).toHaveLength(0)
+        await user.clear(within(dialog).getByRole('textbox', {name: 'KP final'}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'KP final'}), '4600.5')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({trackId: 7, code: 'C-03', startKp: 3400, endKp: 4600.5})
+
+        await user.click(screen.getByRole('button', {name: 'Proponer desde los anclajes'}))
+        const proposals = await screen.findByRole('dialog', {name: 'Proponer cantones desde los anclajes'})
+        await user.click(within(proposals).getByRole('combobox', {name: 'Vía'}))
+        await user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        const proposed = await within(proposals).findByRole('table', {name: 'Cantones propuestos'})
+        await waitFor(() => expect(rowOf(proposed, 'C-01')).toHaveTextContent('Ya existe'))
+        // El que el diseño no admite tal cual se propone igual, marcado para revisar.
+        expect(rowOf(proposed, 'C-03')).toHaveTextContent('Revisar')
+        expect(rowOf(proposed, 'C-02')).not.toHaveTextContent('Revisar')
+        expect(within(proposals).queryByRole('button', {name: 'Dar de alta C-01'})).not.toBeInTheDocument()
+        await user.click(within(proposals).getByRole('button', {name: 'Dar de alta C-02'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(2))
+        expect(writes(calls)[1].body).toEqual({code: 'C-02', trackId: 7, startKp: 2200.5, endKp: 3400, lengthM: 1199.5})
+    })
+
+    it('un objetivo es de un paquete: se elige, se pone con su versión y el fin no es anterior al inicio', async () => {
+        const calls = useProduction()
+        const {user} = renderRoute('/produccion/planificacion', {session: loginAs('produccion.responsable')})
+
+        expect(await screen.findByText('Los objetivos son de un paquete de ejecución: elige uno.')).toBeInTheDocument()
+        await user.click(screen.getByRole('combobox', {name: 'Paquete de ejecución'}))
+        await user.click(await screen.findByRole('option', {name: 'EP 4'}))
+        const table = await screen.findByRole('table', {name: 'Planificación'})
+        await waitFor(() => expect(rowOf(table, 'Hormigonado de macizo')).toHaveTextContent('01/11/2026'))
+        expect(rowOf(table, 'Tendido de sustentador')).toHaveTextContent('Sin objetivo')
+
+        await user.click(screen.getByRole('button', {name: 'Cambiar el objetivo de Hormigonado de macizo'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Objetivo de Hormigonado de macizo'})
+        const end = within(dialog).getByRole('textbox', {name: 'Fin previsto'})
+        await user.clear(end)
+        await user.type(end, '15/10/2026')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('El fin no puede ser anterior al inicio')).toBeInTheDocument()
+        expect(writes(calls)).toHaveLength(0)
+        await user.clear(end)
+        await user.type(end, '15/01/2027')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect([writes(calls)[0].url.pathname, writes(calls)[0].body]).toEqual(
+            [`${BASE}/targets/4/FOUNDATION_CONCRETE`, {plannedStart: '2026-11-01', plannedEnd: '2027-01-15', version: 2}])
+    })
+
+    it('una actividad cambia su nombre, su orden, su peso y si está activa, con la versión leída y solo con supervise y write', async () => {
+        const calls = useProduction()
+        const {user, unmount} = renderRoute('/produccion/actividades', {session: loginAs('produccion.encargado')})
+        const table = await screen.findByRole('table', {name: 'Actividades de obra'})
+        expect(await findRow(table, 'Hormigonado de macizo')).toHaveTextContent('Con cimentación')
+        expect(screen.queryByRole('button', {name: 'Modificar Hormigonado de macizo'})).not.toBeInTheDocument()
+        unmount()
+
+        renderRoute('/produccion/actividades', {session: loginAs('produccion.responsable')})
+        await user.click(await screen.findByRole('button', {name: 'Modificar Hormigonado de macizo'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Modificar Hormigonado de macizo'})
+        const weight = within(dialog).getByRole('textbox', {name: 'Peso'})
+        await user.clear(weight)
+        await user.type(weight, '6.5')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect([writes(calls)[0].url.pathname, writes(calls)[0].contentType, writes(calls)[0].body]).toEqual(
+            [`${BASE}/activities/FOUNDATION_CONCRETE`, MERGE_PATCH, {weight: 6.5, version: 1}])
+    })
+})

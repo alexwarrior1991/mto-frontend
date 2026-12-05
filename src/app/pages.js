@@ -24,6 +24,14 @@ import AccessPage from '../features/notifications/AccessPage.jsx'
 import ActivityPage from '../features/notifications/ActivityPage.jsx'
 import NotificationAdminPage from '../features/notifications/NotificationAdminPage.jsx'
 import NotificationsPage from '../features/notifications/NotificationsPage.jsx'
+import ActivitiesPage from '../features/production/ActivitiesPage.jsx'
+import PerformancePage from '../features/production/PerformancePage.jsx'
+import ProgressPage from '../features/production/ProgressPage.jsx'
+import DailyReportDetailPage from '../features/production/ReportDetailPage.jsx'
+import DailyReportsPage from '../features/production/ReportsPage.jsx'
+import TargetsPage from '../features/production/TargetsPage.jsx'
+import TrackProgressPage from '../features/production/TrackProgressPage.jsx'
+import WireRunsPage from '../features/production/WireRunsPage.jsx'
 import FleetBoardPage from '../features/resources/FleetBoardPage.jsx'
 import InstrumentsPage from '../features/resources/InstrumentsPage.jsx'
 import OrganizationPage from '../features/resources/OrganizationPage.jsx'
@@ -102,6 +110,14 @@ export const PAGES = Object.freeze({
     resourcesQualificationTypes: QualificationTypesPage,
     resourcesInstruments: InstrumentsPage,
     resourcesDiscrepancies: PositionDiscrepanciesPage,
+    productionProgress: ProgressPage,
+    productionTrack: TrackProgressPage,
+    productionReports: DailyReportsPage,
+    productionReport: DailyReportDetailPage,
+    productionWireRuns: WireRunsPage,
+    productionTargets: TargetsPage,
+    productionPerformance: PerformancePage,
+    productionActivities: ActivitiesPage,
     notifications: NotificationsPage,
     notificationAdmin: NotificationAdminPage,
     activity: ActivityPage,

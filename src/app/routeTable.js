@@ -22,6 +22,7 @@ export const MENU_GROUPS = Object.freeze({
     almacen: {label: 'Almacén', icon: 'warehouse'},
     mantenimiento: {label: 'Mantenimiento', icon: 'maintenance'},
     recursos: {label: 'Recursos', icon: 'resources'},
+    produccion: {label: 'Producción', icon: 'production'},
     notificaciones: {label: 'Notificaciones', icon: 'notifications'},
     actividad: {label: 'Actividad', icon: 'activity'},
 })
@@ -31,6 +32,7 @@ const USERS = [P.USERS_READ]
 const STOCK = [P.STOCK_READ]
 const MAINTENANCE = [P.MAINTENANCE_READ]
 const RESOURCES = [P.RESOURCES_READ]
+const PRODUCTION = [P.PRODUCTION_READ]
 
 export const ROUTES = Object.freeze([
     {path: '', title: 'Inicio', page: 'home', menu: {order: 0, icon: 'home'}},
@@ -87,6 +89,15 @@ export const ROUTES = Object.freeze([
     {path: 'recursos/cualificaciones', title: 'Tipos de cualificación', page: 'resourcesQualificationTypes', requires: RESOURCES, menu: {group: 'recursos', order: 76, icon: 'qualifications'}},
     {path: 'recursos/instrumentos', title: 'Instrumentos', page: 'resourcesInstruments', requires: RESOURCES, menu: {group: 'recursos', order: 77, icon: 'instruments'}},
     {path: 'recursos/discrepancias', title: 'Puestos y perfiles', page: 'resourcesDiscrepancies', requires: RESOURCES, menu: {group: 'recursos', order: 78, icon: 'discrepancies'}},
+
+    {path: 'produccion', title: 'Avance de la obra', page: 'productionProgress', requires: PRODUCTION, menu: {group: 'produccion', order: 79, icon: 'production', label: 'Avance'}},
+    {path: 'produccion/vias/:trackId', title: 'Avance de una vía', page: 'productionTrack', requires: PRODUCTION},
+    {path: 'produccion/partes', title: 'Partes diarios', page: 'productionReports', requires: PRODUCTION, menu: {group: 'produccion', order: 79.1, icon: 'dailyReports'}},
+    {path: 'produccion/partes/:reportId', title: 'Parte diario', page: 'productionReport', requires: PRODUCTION},
+    {path: 'produccion/cantones', title: 'Cantones', page: 'productionWireRuns', requires: PRODUCTION, menu: {group: 'produccion', order: 79.2, icon: 'wireRuns'}},
+    {path: 'produccion/planificacion', title: 'Planificación', page: 'productionTargets', requires: PRODUCTION, menu: {group: 'produccion', order: 79.3, icon: 'targets'}},
+    {path: 'produccion/rendimientos', title: 'Rendimientos', page: 'productionPerformance', requires: PRODUCTION, menu: {group: 'produccion', order: 79.4, icon: 'performance'}},
+    {path: 'produccion/actividades', title: 'Actividades de obra', page: 'productionActivities', requires: PRODUCTION, menu: {group: 'produccion', order: 79.5, icon: 'activities', label: 'Actividades'}},
 
     {path: 'notificaciones', title: 'Notificaciones', page: 'notifications', requires: [P.NOTIFICATION_INBOX], menu: {group: 'notificaciones', order: 80, icon: 'notifications'}},
     {path: 'notificaciones/administracion', title: 'Administración de notificaciones', page: 'notificationAdmin', requires: [P.NOTIFICATION_ADMIN], menu: {group: 'notificaciones', order: 81, icon: 'notificationAdmin', label: 'Administración'}},

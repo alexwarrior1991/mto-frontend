@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 aplicaciones se usan indistintamente. Es un
 **cliente**: sin base de datos y sin lógica de negocio. Lo que una pantalla necesita y la API no da
 bien se arregla en el servicio (`mto-configuration`, `mto-users`, `mto-stock`, `mto-maintenance`,
-`mto-notification` o `mto-resources`), no aquí. `README.md` es la referencia funcional y operativa (probar en local,
+`mto-notification`, `mto-resources` o `mto-production`), no aquí. `README.md` es la referencia funcional y operativa (probar en local,
 WebStorm, desplegar).
 
 ⚠️ **Las dos aplicaciones hacen lo mismo.** `mto-backoffice` fue la especificación funcional al
@@ -327,6 +327,16 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `notificationTexts.js` (recuentos, el nombre de la campana, los campos de una línea y su
     `payload` clave a clave).
 
+  `production/` (api) es `mto-production`: `production/values.js` (`productionPath`, `teamLabel`, `formatKp`),
+  `production/enums.js` (`REPORT_STATUS`, `WORK_SHIFT`, `WORK_SCOPE`, `ELEMENT_TYPE`, `WORK_UNIT`,
+  `WORK_APPLICABILITY`, `PERSON_ROLE`, `CELL_STATE` y `PROGRESS_STATUS`, tolerantes, y `isDraft`, `isSubmitted` e
+  `isMeasuredOnWireRuns`), `production/progress.js` (el resumen, las vías, la tira de una vía y los
+  rendimientos), `production/reports.js` (los partes: la lista con su desempate, el alta, `reportPatch`, sus
+  personas enteras, sus líneas, `elementEntriesRequest` y `wireRunEntryRequest`, su material, `materialRequest`, y
+  enviar, aprobar y rechazar),
+  `production/wireRuns.js` (los cantones y su propuesta desde los anclajes) y `production/catalogue.js` (las
+  actividades por su código, los objetivos por paquete y actividad, y los equipos y elementos, de lectura).
+
   `resources/` es el port de `ui/resources`:
   - `PeoplePage` (con `?unitId=`) y `PersonEditorModal`; `PersonDetailPage` (la ficha, con `key` por id)
     con `PersonQualificationsPanel` y `QualificationModal`, y `PersonAbsencesPanel` y `AbsenceModal`;
@@ -345,11 +355,24 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `['resources', …]`), `resourcesForms.js`, `resourcesTexts.js` (también `expiryText`) y
     `resourcesRoutes.js`.
 
+  `production/` es el port de `ui/production`:
+  - `ProgressPage` (el panel: el total ponderado, una barra por actividad con lo previsto, y las vías),
+    `TrackProgressPage` con `ProgressStrip` y `progressStrip.js` (la tira de una vía: SVG de React con sus
+    cuentas puras) y `PerformancePage` (rendimientos por equipo);
+  - `ReportsPage` y `ReportEditorModal`, y `ReportDetailPage` (la ficha, con `key` por id) con
+    `ReportModals.jsx`: `AddEntriesModal`, `AddMaterialModal`, `PeopleModal` y `RejectModal`;
+  - `WireRunsPage` (con su editor y la propuesta desde los anclajes), `TargetsPage` (la planificación) y
+    `ActivitiesPage` (el catálogo);
+  - `PackageFilter`, `ProgressBar`, `useProduction.js` (las claves `['production', …]`), `productionForms.js`,
+    `productionTexts.js` y `productionRoutes.js`.
+
   Entre módulos: mantenimiento usa lo de recursos (sus desplegables, sus consultas, sus textos y sus
   rutas: un turno lleva su dotación) y recursos no usa nada de mantenimiento. Lo que comparten los dos
   vive fuera de ambos: los nombres y desplegables de `mto-configuration` en `infrastructure/`, el
   `#id` en `ui/format.js`, y la ruta de un turno, que recursos enlaza desde una ubicación, en
-  `features/links.js` (`maintenanceRoutes.js` la reexporta).
+  `features/links.js` (`maintenanceRoutes.js` la reexporta), como la del avance de una vía, que Infraestructura
+  enlaza desde su lista de vías (`productionRoutes.js` la reexporta). Producción usa los nombres de
+  `infrastructure/`, el `StockPicker` de almacén y `useStockNames` de mantenimiento (el material de un parte).
 - `main.jsx` — el arranque: `/config.json`, el `UserManager`, `configureHttp` y el render.
 
 Fuera de `src/`: `docker/` (las plantillas de nginx y el script que comprueba las variables al
@@ -373,7 +396,7 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   servicios no les reenvía `Origin`), y sin `Origin` tampoco él ve una petición CORS: la SPA no
   depende de su lista de orígenes y una misma imagen vale para cualquier dominio. Es seguro porque
   la API se autentica con Bearer y no con cookies (nginx quita también las cookies).
-- **Los permisos son roles de cliente de los seis clientes de API**, leídos del **access token**
+- **Los permisos son roles de cliente de los siete clientes de API**, leídos del **access token**
   (`resource_access`), y solo los del catálogo de cada cliente. Un rol de realm nunca concede nada,
   aunque se llame como un permiso; los nombres no se repiten entre clientes. `securityLayer.test.js`
   compara `ROLE_CATALOG` con los roles de cliente del realm (`fixtures/realm-client-roles.json`).
@@ -737,6 +760,45 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   `null`). Por él llegan sus posiciones de carretera, que se leen con el origen «GPS». Mandarlas es de la
   cuenta de servicio de la pasarela (`resources-telematics-write`, que ningún perfil lleva y que aquí no
   abre nada).
+- **El avance de la obra es de `mto-production`, y aquí no se calcula nada.** `produccion/*`, con
+  `production-read`; el grupo «Producción» del menú.
+  - **El panel** (`produccion`) pinta lo que da el servicio: el total ponderado, cada actividad con lo hecho
+    de lo aplicable, lo previsto a hoy y si va adelantada, en plazo o atrasada, y cada vía con su enlace. Solo
+    cuenta lo de partes enviados o aprobados. Con un paquete elegido viaja `executionPackageId`; «Actualizar»
+    lo vuelve a pedir, sin sondeo.
+  - **La tira de una vía** (`produccion/vias/:trackId`) dibuja los elementos en el orden físico del servicio,
+    una tira por tipo y una fila por actividad: hecho, en un borrador o pendiente; sin celda, la actividad no
+    le aplica. Una celda con parte lo abre. Debajo, los cantones con sus metros. Infraestructura > Vías ofrece
+    «Avance» en cada fila a quien tiene `production-read`.
+  - **Un parte** es de un equipo de construcción (de `mto-resources`), una fecha y un turno, y de un paquete
+    de los del equipo: el alta solo ofrece esos. Solo un borrador se edita (`production-write`): sus datos
+    (merge-patch con la versión), quién trabajó (la lista entera, horas de 0 a 24, nunca vacía) y sus líneas.
+    Se envía con confirmación; uno enviado se aprueba o se rechaza con su motivo, que lo devuelve a borrador
+    (`production-supervise` **y** `production-write`); borrar un borrador pide `production-delete`. Lo que el
+    estado no admite es el 409 `RPT-001`, y un parte de un equipo ajeno, el 403 `SCP-403`, que no es «sin
+    permiso».
+  - **Registrar avance** elige una actividad activa y una vía del paquete del parte, y según sobre qué se
+    mide, varios elementos de una vez (una unidad cada uno; se ofrecen todos los de la vía, pedidos página a página) o
+    unos metros de un cantón (mayores que cero, 9 enteros y 3 decimales). Que ya esté hecho, que no le aplique o que pase de la longitud lo dice el servicio
+    (409 `PRG-001`), con el diálogo abierto. El orden de montaje avisa y no bloquea: la línea se guarda y su
+    `warning` se dice en un aviso amarillo. Quitar una línea es `production-write`.
+  - **El material gastado** se apunta en el borrador (`AddMaterialModal`, con `stock-read` para buscar el
+    material y el almacén en `mto-stock`; la cantidad, mayor que cero, 13 enteros y 6 decimales, sin pasar por
+    coma flotante) y **sale del almacén al enviar el parte**. Cada línea dice cómo fue su salida
+    (`MATERIAL_SYNC_STATUS`: pendiente, en el almacén, sin respuesta o rechazada, con el motivo del almacén en
+    el tooltip). Una que seguro no salió (pendiente o rechazada; la que se quedó sin respuesta no, porque pudo salir) se quita
+    de un borrador (`isRemovableMaterial`), y una que aún no ha salido se vuelve a pedir
+    con «Sincronizar» en un parte enviado o aprobado (`isSyncableMaterial`), las dos con `production-write`; lo
+    que ya salió no ofrece nada. El almacén se nombra pidiéndolo a `mto-stock` (`useStockNames`); sin
+    `stock-read`, `#id`. Si al sincronizar el almacén sigue sin
+    hacer la salida (el servicio responde 200 igual), se avisa en amarillo con su motivo, no como hecho. El envío del
+    parte nunca falla por su material.
+  - **Cantones, planificación y actividades** se escriben con `production-supervise` **y** `production-write`
+    (borrar un cantón y quitar un objetivo, con `production-delete`). Un cantón no cambia de vía; sin longitud
+    el servicio pone la distancia entre sus kp. La propuesta desde los anclajes la calcula el servicio con el
+    diseño del OCS (los anclajes de la catenaria, los solapes, el máximo de 1.400 m) y no guarda nada: cada uno
+    se da de alta con su botón, y el que trae `warning` se marca «Revisar» con su motivo. Un objetivo es de un paquete y una actividad, con su fin no anterior a su inicio.
+    De una actividad solo cambian su nombre, su orden, su peso y si está activa.
 - **Puestos y perfiles se calcula en `mto-resources` al pedirlo** (`recursos/discrepancias`, con
   `resources-read`): dónde no casan el perfil de puesto de Keycloak y la categoría de la ficha, en cuatro
   secciones («Con otro perfil», «Con varios perfiles», «Sin perfil de puesto», «Con perfil y sin ficha»),
@@ -974,7 +1036,7 @@ Todo corre en Node con Vitest y jsdom, sin Docker:
   añade el bloque de contratos de su servicio.
 - `src/test/securityLayer.test.js` — `auth/`.
 - `src/test/viewLayer.<módulo>.test.jsx` (`shell`, `catalogues`, `infrastructure`, `jobs`, `users`,
-  `stock`, `maintenance`, `notifications`, `resources`) —
+  `stock`, `maintenance`, `notifications`, `resources`, `production`) —
   las pantallas con la tabla de rutas real (`renderRoute(path, {session})` en `render.jsx`, con
   `createMemoryRouter` y Mantine en `env="test"`). Las sesiones se hacen con `loginAs(usuarioDeDesarrollo)` o
   `sessionWith([permisos])` (`session.js`): un token sin firmar que pasa por el mapeo real. Los casos
@@ -1012,6 +1074,12 @@ da de alta otra en pantalla. Además da de alta en pantalla una ausencia de una 
 mientras no llega, el turno de prueba se cancela en el acto); abre una reparación «ahora» que deja el
 vehículo «En reparación» y lo devuelve a «Operativo» al cerrarla; y abre puestos y perfiles con sus cuatro
 secciones. Ninguna de sus personas lleva usuario: con el de un usuario de desarrollo, el ámbito por EP de
-mantenimiento limitaría a ese usuario a los EP de sus equipos. El CI construye además la imagen y la prueba de humo
+mantenimiento limitaría a ese usuario a los EP de sus equipos. `production.spec.js` pone por la API una vía con
+tres perfiles anclada en sus extremos, un equipo de construcción (y su departamento, que la plataforma no trae) y
+un material con existencias, espera a que lleguen a `mto-production` por evento (`expect.poll`) y recorre en
+pantalla el parte entero: propone y da de alta el cantón de la vía, crea el parte del equipo, registra avance sobre
+dos perfiles y metros sobre el cantón, apunta el material, lo envía y lo aprueba; comprueba que el material salió de
+`mto-stock`, el panel y la tira de la vía, y la misma vía y la ficha del parte en el backoffice. Su parte, aprobado,
+no se borra: queda con el código de su pasada. El CI construye además la imagen y la prueba de humo
 (`/config.json`, la CSP, el fallback de la SPA, el 503 sin gateway y que sin su configuración no
 arranca).

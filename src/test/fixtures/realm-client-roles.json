@@ -27,6 +27,14 @@
       "ops-metrics",
       "ops-write"
     ],
+    "mto-production-api": [
+      "ops-metrics",
+      "ops-write",
+      "production-delete",
+      "production-read",
+      "production-supervise",
+      "production-write"
+    ],
     "mto-resources-api": [
       "ops-metrics",
       "ops-write",

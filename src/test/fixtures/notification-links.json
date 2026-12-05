@@ -27,6 +27,9 @@
     "/recursos/personal/#{payload.personId}",
     "/recursos/flota/#{payload.vehicleId}",
     "/recursos/instrumentos",
+    "/produccion/partes/#{event.subjectId}",
+    "/produccion/vias/#{payload.trackId}",
+    "/produccion",
     "/actividad?category=SYSTEM"
   ]
 }

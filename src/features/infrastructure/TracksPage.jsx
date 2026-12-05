@@ -1,10 +1,14 @@
-import {IconTimeline, IconTrashX} from '@tabler/icons-react'
+import {IconChartBar, IconTimeline, IconTrashX} from '@tabler/icons-react'
 import {useQueryClient} from '@tanstack/react-query'
 import {useState} from 'react'
+import {useNavigate} from 'react-router'
 import {trackSchematic} from '../../api/configuration/masters.js'
+import {P} from '../../auth/permissions.js'
+import {useSession} from '../../auth/sessionContext.js'
 import {yesNo} from '../../ui/format.js'
 import RowActionButton from '../../ui/RowActionButton.jsx'
 import TriStateFilter from '../../ui/TriStateFilter.jsx'
+import {trackProgressPath} from '../links.js'
 import {MASTERS, nameOf} from './masterResources.js'
 import MasterPage from './MasterPage.jsx'
 import TrackEditor from './TrackEditor.jsx'
@@ -14,7 +18,8 @@ import {useReferenceCatalog} from './useMasters.js'
 
 /**
  * infraestructura/vias: cada vía con su paquete, las estaciones que atraviesa y si está activa. Cada
- * fila ofrece su esquema, también a quien solo lee: es una consulta.
+ * fila ofrece su esquema, también a quien solo lee: es una consulta. Con production-read ofrece además
+ * «Avance», que lleva al avance de la obra en esa vía (produccion/vias/:trackId).
  *
  * «Borrar» no borra una vía de la que cuelga algo (409 BUS-002, con qué y cuánto). Para eso está, con
  * el mismo permiso (config-delete), «Borrar la vía entera», que se la lleva con todo lo suyo y tiene
@@ -23,6 +28,8 @@ import {useReferenceCatalog} from './useMasters.js'
 export default function TracksPage() {
     const references = useReferenceCatalog({stations: true})
     const queryClient = useQueryClient()
+    const navigate = useNavigate()
+    const seesProgress = useSession().has(P.PRODUCTION_READ)
     const [schematic, setSchematic] = useState(null)
     const [deletingWhole, setDeletingWhole] = useState(null)
 
@@ -63,8 +70,14 @@ export default function TracksPage() {
         <>
             <MasterPage master={MASTERS.tracks} columns={columns} filters={filters} references={references}
                         rowActions={(row) => (
-                            <RowActionButton label={`Esquema ${nameOf(row)}`} tooltip="Esquema" icon={IconTimeline}
-                                             onClick={() => void openSchematic(row)}/>
+                            <>
+                                <RowActionButton label={`Esquema ${nameOf(row)}`} tooltip="Esquema" icon={IconTimeline}
+                                                 onClick={() => void openSchematic(row)}/>
+                                {seesProgress && (
+                                    <RowActionButton label={`Avance ${nameOf(row)}`} tooltip="Avance de la obra" icon={IconChartBar}
+                                                     onClick={() => navigate(trackProgressPath(row.id))}/>
+                                )}
+                            </>
                         )}
                         deleteActions={(row) => (
                             <RowActionButton label={`Borrar la vía entera ${nameOf(row)}`} tooltip="Borrar la vía entera"
