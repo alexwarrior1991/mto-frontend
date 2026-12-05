@@ -51,6 +51,8 @@ export async function apiAs(playwright, username) {
     return {
         get: (path) => call('GET', path),
         post: (path, data) => call('POST', path, data),
+        // Los catálogos de mto-stock se modifican enteros: así se retira lo que no se puede borrar.
+        put: (path, data) => call('PUT', path, data),
         // Las modificaciones de mto-maintenance y mto-resources son merge-patch, con la versión leída.
         patch: (path, data) => call('PATCH', path, data, 'application/merge-patch+json'),
         delete: (path) => call('DELETE', path),

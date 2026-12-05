@@ -768,7 +768,8 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     lo vuelve a pedir, sin sondeo.
   - **La tira de una vía** (`produccion/vias/:trackId`) dibuja los elementos en el orden físico del servicio,
     una tira por tipo y una fila por actividad: hecho, en un borrador o pendiente; sin celda, la actividad no
-    le aplica. Una celda con parte lo abre. Debajo, los cantones con sus metros. Infraestructura > Vías ofrece
+    le aplica. Una celda con parte lo abre, y debajo de las tiras salen los
+    partes de sus celdas como enlaces (lo que llega con el teclado). Debajo, los cantones con sus metros. Infraestructura > Vías ofrece
     «Avance» en cada fila a quien tiene `production-read`.
   - **Un parte** es de un equipo de construcción (de `mto-resources`), una fecha y un turno, y de un paquete
     de los del equipo: el alta solo ofrece esos. Solo un borrador se edita (`production-write`): sus datos
@@ -1080,6 +1081,6 @@ un material con existencias, espera a que lleguen a `mto-production` por evento 
 pantalla el parte entero: propone y da de alta el cantón de la vía, crea el parte del equipo, registra avance sobre
 dos perfiles y metros sobre el cantón, apunta el material, lo envía y lo aprueba; comprueba que el material salió de
 `mto-stock`, el panel y la tira de la vía, y la misma vía y la ficha del parte en el backoffice. Su parte, aprobado,
-no se borra: queda con el código de su pasada. El CI construye además la imagen y la prueba de humo
+no se borra: queda con el código de su pasada; su material y su almacén se retiran al acabar. El CI construye además la imagen y la prueba de humo
 (`/config.json`, la CSP, el fallback de la SPA, el 503 sin gateway y que sin su configuración no
 arranca).

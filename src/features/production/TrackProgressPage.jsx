@@ -1,14 +1,15 @@
-import {Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
+import {Anchor, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
 import {IconArrowLeft, IconRefresh} from '@tabler/icons-react'
-import {useNavigate, useParams} from 'react-router'
+import {Link, useNavigate, useParams} from 'react-router'
 import {ELEMENT_TYPE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
 import DataTable from '../../ui/DataTable.jsx'
 import {errorMessage} from '../../ui/errors/messages.js'
+import {formatDate} from '../../ui/format.js'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import ProgressBar from './ProgressBar.jsx'
 import ProgressStrip from './ProgressStrip.jsx'
-import {STATE_COLORS, stripOf, stripTypes} from './progressStrip.js'
+import {reportsOf, STATE_COLORS, stripOf, stripTypes} from './progressStrip.js'
 import {PROGRESS_PATH, reportPath} from './productionRoutes.js'
 import {countText, doneOfTotal, join, quantityText} from './productionTexts.js'
 import {useTrackProgress} from './useProduction.js'
@@ -88,6 +89,7 @@ function TrackProgress({trackId}) {
         })),
     ]
     const types = stripTypes(data)
+    const reports = reportsOf(data)
 
     return (
         <Stack>
@@ -120,6 +122,18 @@ function TrackProgress({trackId}) {
                     </Stack>
                 )
             })}
+            {reports.length > 0 && (
+                <Stack gap="xs">
+                    <Title order={4}>Partes con avance en sus elementos</Title>
+                    <Group component="nav" gap="md" aria-label="Partes con avance en esta vía">
+                        {reports.map((report) => (
+                            <Anchor key={report.id} component={Link} to={reportPath(report.id)} size="sm">
+                                {join(report.code, formatDate(report.date))}
+                            </Anchor>
+                        ))}
+                    </Group>
+                </Stack>
+            )}
             <Title order={4}>Cantones</Title>
             <DataTable ariaLabel="Cantones de la vía" columns={wireColumns} rows={data.wireRuns ?? []}
                        emptyText="Esta vía no tiene cantones: se dan de alta en Producción > Cantones." minWidth={900}/>
