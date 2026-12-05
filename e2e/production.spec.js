@@ -204,7 +204,8 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await chooseOption(page, proposing, 'Vía', TRACK_NAME)
     await proposing.getByRole('button', {name: 'Dar de alta C-01'}).click()
     await expect(page.getByText('Dado de alta el cantón C-01')).toBeVisible()
-    await proposing.getByRole('button', {name: 'Cerrar'}).click()
+    // El del pie: la X del diálogo se llama igual.
+    await proposing.getByRole('button', {name: 'Cerrar'}).last().click()
     await expect(proposing).toBeHidden()
 
     // El parte del equipo, hoy y de día: con un solo paquete no hay nada que elegir.
