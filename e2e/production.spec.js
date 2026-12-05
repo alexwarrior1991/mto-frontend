@@ -17,7 +17,8 @@ import {signIn} from './keycloak.js'
  * Ninguna persona de aquí lleva usuario: una ficha con el de un usuario de desarrollo limitaría lo que ese
  * usuario escribe a los partes de sus equipos (el ámbito de mto-production).
  *
- * Un parte aprobado no se borra: queda, con el código de su pasada. Lo demás se quita o se desactiva al acabar.
+ * Un parte aprobado no se borra: queda, con el código de su pasada. Lo demás se quita, se desactiva o se retira al
+ * acabar (el material y el almacén, que mto-stock no borra).
  */
 
 const SUFFIX = Date.now().toString(36).toUpperCase().slice(-6)
@@ -164,6 +165,19 @@ test.beforeAll(async ({playwright}) => {
 })
 
 test.afterAll(async ({playwright}) => {
+    // Un catálogo del almacén no se borra: el material y el almacén de la pasada se retiran.
+    const stock = await apiAs(playwright, 'almacen.responsable')
+    try {
+        if (created.material) {
+            await stock.put(`/api/stock/materials/${created.material.id}`, {...MATERIAL, unitOfMeasure: 'ud', minimumStockLevel: 0, active: false})
+                .catch(() => undefined)
+        }
+        if (created.warehouse) {
+            await stock.put(`/api/stock/warehouses/${created.warehouse.id}`, {...WAREHOUSE, active: false}).catch(() => undefined)
+        }
+    } finally {
+        await stock.dispose()
+    }
     const resources = await apiAs(playwright, 'recursos.responsable')
     try {
         for (const unit of created.units) {

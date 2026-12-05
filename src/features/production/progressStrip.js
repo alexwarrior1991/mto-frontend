@@ -14,6 +14,22 @@ export const STATE_COLORS = Object.freeze({
     PENDING: '#dee2e6',
 })
 
+/**
+ * Los partes que aparecen en las celdas de una vía, cada uno una vez, el más reciente primero: lo que se ofrece
+ * como enlace debajo de las tiras, que una celda solo abre con el ratón.
+ */
+export function reportsOf(progress) {
+    const found = new Map()
+    for (const element of progress?.elements ?? []) {
+        for (const cell of Object.values(element.cells ?? {})) {
+            if (cell?.reportId && !found.has(cell.reportId)) {
+                found.set(cell.reportId, {id: cell.reportId, code: cell.reportCode ?? '', date: cell.reportDate ?? ''})
+            }
+        }
+    }
+    return [...found.values()].sort((one, other) => other.date.localeCompare(one.date) || other.code.localeCompare(one.code))
+}
+
 export function columnX(index) {
     return LABEL_WIDTH + index * (CELL + GAP)
 }

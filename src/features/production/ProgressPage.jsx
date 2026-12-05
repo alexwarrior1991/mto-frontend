@@ -59,10 +59,6 @@ export default function ProgressPage({title}) {
         )},
         {key: 'package', label: 'Paquete', render: (row) => (row.executionPackageId === null ? '' : names.packageName(row.executionPackageId))},
         {key: 'progress', label: 'Avance', render: (row) => <ProgressBar ratio={row.ratio} label={`Avance de la vía ${names.trackName(row.trackId)}`}/>},
-        {key: 'activities', label: 'Actividades terminadas', render: (row) => {
-            const all = row.activities ?? []
-            return `${all.filter((activity) => Number(activity.ratio) >= 1).length} de ${all.length}`
-        }},
     ]
 
     return (

@@ -204,6 +204,13 @@ describe('produccion: el avance de la obra', () => {
         expect(titles[1]).toContain('68-2.10 · Hormigonado de macizo · Pendiente')
         const runs = screen.getByRole('table', {name: 'Cantones de la vía'})
         expect(rowOf(runs, 'C-01')).toHaveTextContent('640.5')
+
+        // Los partes de sus celdas, una vez cada uno y como enlace: una celda solo se abre con el ratón.
+        const reports = screen.getByRole('navigation', {name: 'Partes con avance en esta vía'})
+        const links = within(reports).getAllByRole('link')
+        expect(links).toHaveLength(1)
+        expect(links[0]).toHaveTextContent('PR-000042')
+        expect(links[0]).toHaveAttribute('href', `/produccion/partes/${REPORT}`)
     })
 })
 
