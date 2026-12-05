@@ -33,6 +33,10 @@ export const PERSON_ROLE = defineEnum({LEADER: 'Jefe de equipo', LINEMAN: 'Linem
 /** Cómo fue la salida de almacén de una línea de material: pendiente hasta que el parte se envía. */
 export const MATERIAL_SYNC_STATUS = defineEnum({PENDING: 'Pendiente', SYNCED: 'En el almacén', FAILED: 'Sin respuesta', REJECTED: 'Rechazada'})
 export const CELL_STATE = defineEnum({DONE: 'Hecho', DRAFT: 'En borrador', PENDING: 'Pendiente'})
+/** Las fases de la obra: lo que el mapa de producción pinta de un poste, de un cantón y de un equipo. */
+export const WORK_STAGE = defineEnum({FOUNDATION: 'Cimentación', POLE: 'Poste', CANTILEVER: 'Ménsulas', WIRING: 'Tendido', EQUIPMENT: 'Equipos'})
+/** Cómo está algo en el mapa: hecho del todo, empezado (algo cuenta, o está en un borrador) o sin empezar. */
+export const MAP_STATE = defineEnum({DONE: 'Hecho', IN_PROGRESS: 'En curso', PENDING: 'Pendiente'})
 export const PROGRESS_STATUS = defineEnum({AHEAD: 'Adelantada', ON_TRACK: 'En plazo', BEHIND: 'Atrasada'})
 
 /** Solo un borrador se edita: sus datos, sus personas y sus líneas. */

@@ -330,7 +330,7 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `production/` (api) es `mto-production`: `production/values.js` (`productionPath`, `teamLabel`, `formatKp`),
   `production/enums.js` (`REPORT_STATUS`, `WORK_SHIFT`, `WORK_SCOPE`, `ELEMENT_TYPE`, `WORK_UNIT`,
   `WORK_APPLICABILITY`, `PERSON_ROLE`, `CELL_STATE` y `PROGRESS_STATUS`, tolerantes, y `isDraft`, `isSubmitted` e
-  `isMeasuredOnWireRuns`), `production/progress.js` (el resumen, las vías, la tira de una vía y los
+  `isMeasuredOnWireRuns`), `production/progress.js` (el resumen, las vías, la tira de una vía, su mapa, `trackMap`, y los
   rendimientos), `production/reports.js` (los partes: la lista con su desempate, el alta, `reportPatch`, sus
   personas enteras, sus líneas, `elementEntriesRequest` y `wireRunEntryRequest`, su material, `materialRequest`, y
   enviar, aprobar y rechazar),
@@ -357,7 +357,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
 
   `production/` es el port de `ui/production`:
   - `ProgressPage` (el panel: el total ponderado, una barra por actividad con lo previsto, y las vías),
-    `TrackProgressPage` con `ProgressStrip` y `progressStrip.js` (la tira de una vía: SVG de React con sus
+    `ProductionMapPage` con `ProductionMap` y `productionMap.js` (el mapa de una vía: SVG de React con sus cuentas
+    puras), `TrackProgressPage` con `ProgressStrip` y `progressStrip.js` (la tira de una vía: SVG de React con sus
     cuentas puras) y `PerformancePage` (rendimientos por equipo);
   - `ReportsPage` y `ReportEditorModal`, y `ReportDetailPage` (la ficha, con `key` por id) con
     `ReportModals.jsx`: `AddEntriesModal`, `AddMaterialModal`, `PeopleModal` y `RejectModal`;
@@ -766,6 +767,19 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     de lo aplicable, lo previsto a hoy y si va adelantada, en plazo o atrasada, y cada vía con su enlace. Solo
     cuenta lo de partes enviados o aprobados. Con un paquete elegido viaja `executionPackageId`; «Actualizar»
     lo vuelve a pedir, sin sondeo.
+  - **El mapa de producción** (`produccion/mapa`, «Mapa» en el menú; el port de `ProductionMapView`) dibuja una
+    vía con lo que lleva hecho, tal como la da `GET /tracks/{id}/map`: la vía de lado, un poste por perfil a
+    distancia uniforme y en el orden del servicio, y de cada uno su macizo, su mástil y su ménsula con el color de
+    su parte (`parts.FOUNDATION`, `POLE`, `CANTILEVER`; lo que no le aplica no se pinta); entre postes, la
+    catenaria con el color del tendido de su vano (`spans`; a trazos y sin péndolas si no lo cubre ningún cantón);
+    encima, cada cantón como una banda de `startPosition` a `endPosition` en su `lane`, rellena hasta su `ratio`; y
+    los seccionadores y aisladores en su `position`. El poste `i` está en la posición `i` del eje, y toda posición
+    es del servicio: `productionMap.js` solo la pasa a píxeles (`xOf`) y dice cada cosa en su `<title>`. Un estado
+    o una fase que esta aplicación no conoce se pinta como «sin nada», no rompe el dibujo. El paquete y la vía
+    viajan en la URL (`?executionPackageId=&trackId=`, `trackMapPath`), como en el backoffice; sin vía se dibuja
+    la primera de `/progress/tracks`, y cambiar de paquete la olvida. «Actualizar» lo vuelve a pedir, sin sondeo;
+    un mapa que no llega se dice en su sitio con «Reintentar». La tira de una vía («Ver en el mapa») y el avance
+    por vía («Ver mapa») lo enlazan.
   - **La tira de una vía** (`produccion/vias/:trackId`) dibuja los elementos en el orden físico del servicio,
     una tira por tipo y una fila por actividad: hecho, en un borrador o pendiente; sin celda, la actividad no
     le aplica. Una celda con parte lo abre, y debajo de las tiras salen los

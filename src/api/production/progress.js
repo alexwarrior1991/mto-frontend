@@ -23,6 +23,14 @@ export function trackProgress(trackId, {signal} = {}) {
     return apiFetch(productionPath('tracks', trackId, 'progress'), {signal})
 }
 
+/**
+ * El mapa de producción de una vía, ya calculado: sus postes por fases, sus vanos, sus equipos y sus cantones,
+ * con las posiciones sobre el eje de los postes. Aquí solo se dibuja.
+ */
+export function trackMap(trackId, {signal} = {}) {
+    return apiFetch(productionPath('tracks', trackId, 'map'), {signal})
+}
+
 /** Lo que rindió cada equipo en cada actividad entre dos fechas, incluidas. */
 export async function teamPerformance({executionPackageId = null, from = null, to = null} = {}, {signal} = {}) {
     const body = await apiFetch(productionPath('progress', 'teams'), {

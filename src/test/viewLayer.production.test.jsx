@@ -5,6 +5,9 @@ import {buildMenu} from '../app/navigation.js'
 import {P} from '../auth/permissions.js'
 import {errorMessage} from '../ui/errors/messages.js'
 import {ConflictError} from '../api/errors.js'
+import {
+    bandOf, colorsOf, deviceSlots, geometryOf, laneCount, laneY, MARGIN, pendingOfRun, STATE_COLORS, STEP, xOf,
+} from '../features/production/productionMap.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
 import {loginAs, sessionWith} from './session.js'
@@ -44,6 +47,33 @@ function report(extra = {}) {
             element: {id: 'e1', type: 'PROFILE', code: '68-2.05', trackId: 7, kp: 2050, enabled: true}, wireRun: null, notes: null}],
         version: 3, ...extra,
     }
+}
+
+const mapPart = (state, total, done, draft = 0, pending = []) => ({state, total, done, draft, pending})
+/** El mapa de la vía 7 tal como lo da el servicio: tres postes, dos vanos (uno sin cantón), un cantón a medias y dos equipos. */
+const MAP = {
+    trackId: 7, executionPackageId: 4, ratio: 0.4,
+    stages: [{stage: 'FOUNDATION', ratio: 1, state: 'DONE'}, {stage: 'POLE', ratio: 0.3333, state: 'IN_PROGRESS'},
+        {stage: 'WIRING', ratio: 0.5335, state: 'IN_PROGRESS'}],
+    poles: [
+        {id: 'e1', code: '68-2.05', kp: 2050, enabled: true, anchorage: true, portal: false, cantilevers: 1, state: 'IN_PROGRESS',
+            parts: {FOUNDATION: mapPart('DONE', 3, 3), POLE: mapPart('IN_PROGRESS', 3, 1, 1, ['Vestido de poste', 'Puesta a tierra y señalización']),
+                CANTILEVER: mapPart('PENDING', 3, 0, 0, ['Montaje de ménsulas en el poste'])}},
+        {id: 'e2', code: '68-2.10', kp: 2100, enabled: true, anchorage: false, portal: true, cantilevers: 0, state: 'PENDING',
+            parts: {POLE: mapPart('PENDING', 3, 0, 0, ['Izado de poste'])}},
+        {id: 'e3', code: '68-2.15', kp: 2150, enabled: false, anchorage: false, portal: false, cantilevers: 0, state: 'DONE',
+            parts: {FOUNDATION: mapPart('DONE', 1, 1)}},
+    ],
+    spans: [{index: 0, lengthM: 50, state: 'IN_PROGRESS', wireRuns: ['C-01']}, {index: 1, lengthM: 50, state: null, wireRuns: []}],
+    devices: [
+        {id: 'd1', type: 'DISCONNECTOR', code: 'S-12', kp: 2050, position: 0, poleId: 'e1', enabled: true, part: mapPart('DONE', 1, 1)},
+        {id: 'd2', type: 'SECTION_INSULATOR', code: 'SI-3', kp: 2075, position: 0.5, poleId: null, enabled: true,
+            part: mapPart('PENDING', 1, 0, 0, ['Aisladores de sección y agujas'])},
+    ],
+    wireRuns: [{id: RUN, code: 'C-01', startKp: 1000, endKp: 2100, lengthM: 1200.5, startPosition: -0.5, endPosition: 1, lane: 0, enabled: true,
+        ratio: 0.5335, state: 'IN_PROGRESS',
+        activities: [{code: 'MESSENGER_STRINGING', name: 'Tendido de sustentador', done: 1200.5, draft: 0, ratio: 1, state: 'DONE'},
+            {code: 'DROPPERS', name: 'Pendolado', done: 80, draft: 20, ratio: 0.0666, state: 'IN_PROGRESS'}]}],
 }
 
 function pageOf(rows, url) {
@@ -105,6 +135,7 @@ function useProduction({current = report(), respond = {}} = {}) {
             wireRuns: [{id: RUN, code: 'C-01', startKp: 1000, endKp: 2200.5, lengthM: 1200.5, enabled: true,
                 metres: {MESSENGER_STRINGING: {done: 640.5, draft: 0}}}],
         }))),
+        http.get(`${BASE}/tracks/:trackId/map`, answer('map', () => HttpResponse.json(MAP))),
         http.get(`${BASE}/daily-reports/:id`, answer('report', () => HttpResponse.json(current))),
         http.get(`${BASE}/daily-reports`, answer('reports', (call) => HttpResponse.json(pageOf([{
             id: REPORT, code: 'PR-000042', reportDate: '2026-12-03', shift: 'NIGHT', status: 'SUBMITTED', teamId: TEAM, teamCode: 'C-01',
@@ -157,10 +188,10 @@ const findRow = (table, text) => waitFor(() => {
 })
 
 describe('el menú de producción', () => {
-    it('sale solo con production-read, con sus seis entradas, y un rol de realm no lo abre', () => {
+    it('sale solo con production-read, con sus siete entradas, y un rol de realm no lo abre', () => {
         const labels = (session) => buildMenu(session).find((item) => item.label === 'Producción')?.children.map((child) => child.label)
 
-        expect(labels(loginAs('produccion.lector'))).toEqual(['Avance', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
+        expect(labels(loginAs('produccion.lector'))).toEqual(['Avance', 'Mapa', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
         expect(buildMenu(loginAs('config.lector')).some((item) => item.label === 'Producción')).toBe(false)
         expect(buildMenu(sessionWith([], {realmRoles: ['production-read']})).some((item) => item.label === 'Producción')).toBe(false)
     })
@@ -185,7 +216,7 @@ describe('produccion: el avance de la obra', () => {
         expect(within(concrete).getByRole('progressbar', {name: 'Avance de Hormigonado de macizo'})).toBeInTheDocument()
         expect(rowOf(activities, 'Tendido de sustentador')).toHaveTextContent('0 de 1200.5 m')
         const tracks = screen.getByRole('table', {name: 'Avance por vía'})
-        expect(await within(tracks).findByRole('link', {name: /VIA 1/})).toHaveAttribute('href', '/produccion/vias/7')
+        expect(await within(tracks).findByRole('link', {name: /^VIA 1/})).toHaveAttribute('href', '/produccion/vias/7')
 
         await user.click(screen.getByRole('combobox', {name: 'Paquete de ejecución'}))
         await user.click(await screen.findByRole('option', {name: 'EP 4'}))
@@ -211,6 +242,121 @@ describe('produccion: el avance de la obra', () => {
         expect(links).toHaveLength(1)
         expect(links[0]).toHaveTextContent('PR-000042')
         expect(links[0]).toHaveAttribute('href', `/produccion/partes/${REPORT}`)
+    })
+})
+
+describe('produccion/mapa: el mapa de producción', () => {
+    it('abre con la primera vía y la dibuja como la da el servicio: cada poste por partes, cada vano con su tendido y cada cantón con su avance', async () => {
+        const calls = useProduction()
+        renderRoute('/produccion/mapa', {session: loginAs('produccion.lector')})
+
+        const drawing = await screen.findByRole('img', {name: /^Mapa de producción de VIA 1/})
+        expect(calls.some((call) => call.url.pathname === `${BASE}/tracks/7/map`)).toBe(true)
+        expect(screen.getByLabelText('Resumen del mapa')).toHaveTextContent('VIA 1 (EP 4) · Paquete EP 4 · 3 postes · 2 vanos · 1 cantón · 2 equipos')
+
+        // Los postes, en el orden del servicio, cada parte con su estado; lo que no le aplica no se pinta.
+        const poles = [...drawing.querySelectorAll('[data-kind="pole"]')]
+        expect(poles.map((pole) => pole.getAttribute('data-id'))).toEqual(['e1', 'e2', 'e3'])
+        expect(poles[0].querySelector('[data-part="FOUNDATION"]')).toHaveAttribute('data-state', 'DONE')
+        expect(poles[0].querySelector('[data-part="POLE"]')).toHaveAttribute('data-state', 'IN_PROGRESS')
+        expect(poles[0].querySelector('[data-part="CANTILEVER"]')).toHaveAttribute('data-state', 'PENDING')
+        expect(poles[0].querySelector('[data-kind="anchorage"]')).not.toBeNull()
+        expect(poles[0].querySelector('title').textContent).toBe([
+            '68-2.05 · KP 2+050 · En curso · anclaje de catenaria · 1 ménsula',
+            'Cimentación: 3 de 3',
+            'Poste: 1 de 3 (1 en borrador). Falta: Vestido de poste, Puesta a tierra y señalización',
+            'Ménsulas: 0 de 3. Falta: Montaje de ménsulas en el poste',
+        ].join('\n'))
+        expect(poles[1].querySelector('[data-part="FOUNDATION"]')).toBeNull()
+        expect(poles[1].querySelector('[data-part="CANTILEVER"]')).toBeNull()
+        expect(poles[1].querySelector('[data-kind="portal"]')).not.toBeNull()
+        expect(poles[2]).toHaveAttribute('opacity', '0.45')
+        expect(poles[2].querySelector('title').textContent).toContain('retirado en el origen')
+
+        // Los vanos: el que cubre un cantón, con su tendido; el que no, a trazos y sin péndolas.
+        const spans = [...drawing.querySelectorAll('[data-kind="span"]')]
+        expect(spans[0]).toHaveAttribute('data-state', 'IN_PROGRESS')
+        expect(spans[0].querySelector('title').textContent).toBe('Vano 68-2.05 – 68-2.10 · 50 m · Tendido: En curso (C-01)')
+        expect(spans[0].querySelectorAll('line')).toHaveLength(4)
+        expect(spans[1].querySelector('title').textContent).toContain('Sin cantón dado de alta')
+        expect(spans[1].querySelector('path')).toHaveAttribute('stroke-dasharray', '5 5')
+        expect(spans[1].querySelectorAll('line')).toHaveLength(1)
+
+        const band = drawing.querySelector('[data-kind="wire-run"]')
+        expect(band).toHaveTextContent('C-01 · 53.35 %')
+        expect(band.querySelector('title').textContent).toContain('Pendolado: 80 de 1200.5 m (6.66 %) · 20 m en borrador')
+        const devices = [...drawing.querySelectorAll('[data-kind="device"]')]
+        expect(devices.map((device) => [device.getAttribute('data-type'), device.getAttribute('data-state')]))
+            .toEqual([['DISCONNECTOR', 'DONE'], ['SECTION_INSULATOR', 'PENDING']])
+        expect(devices[1].querySelector('title').textContent).toContain('Falta: Aisladores de sección y agujas')
+
+        const stages = screen.getByLabelText('Avance por fase')
+        expect(within(stages).getByRole('progressbar', {name: 'Avance de Cimentación'})).toBeInTheDocument()
+        expect(within(stages).getByRole('progressbar', {name: 'Avance de Tendido'})).toBeInTheDocument()
+        expect(within(screen.getByLabelText('Leyenda')).getByText('Vano sin cantón')).toBeInTheDocument()
+        const runs = screen.getByRole('table', {name: 'Cantones del mapa'})
+        expect(rowOf(runs, 'C-01')).toHaveTextContent('En curso')
+        expect(rowOf(runs, 'C-01')).toHaveTextContent('Pendolado')
+        expect(rowOf(runs, 'C-01')).not.toHaveTextContent('Tendido de sustentador')
+        expect(screen.getByRole('link', {name: 'Detalle por actividad'})).toHaveAttribute('href', '/produccion/vias/7')
+    })
+
+    it('el paquete y la vía viajan en la URL; cambiar de paquete olvida la vía, y un mapa que no llega se dice con «Reintentar»', async () => {
+        let fail = true
+        const calls = useProduction({respond: {
+            progressTracks: (call) => HttpResponse.json(call.url.searchParams.get('executionPackageId') === '5'
+                ? [] : [{trackId: 7, executionPackageId: 4, ratio: 0.5, activities: []}, {trackId: 8, executionPackageId: 4, ratio: 0, activities: []}]),
+            map: (call) => (fail ? productionError(500, 'APP-500', 'boom') : HttpResponse.json({...MAP, trackId: Number(call.params.trackId)})),
+        }})
+        const {user, router} = renderRoute('/produccion/mapa?executionPackageId=4&trackId=8', {session: loginAs('produccion.lector')})
+
+        expect(await screen.findByText(/No se ha podido leer el mapa de la vía/)).toBeInTheDocument()
+        expect(calls.some((call) => call.url.pathname === `${BASE}/progress/tracks` && call.url.search === '?executionPackageId=4')).toBe(true)
+        expect(calls.some((call) => call.url.pathname === `${BASE}/tracks/8/map`)).toBe(true)
+        expect(calls.some((call) => call.url.pathname === `${BASE}/tracks/7/map`)).toBe(false)
+
+        fail = false
+        await user.click(screen.getByRole('button', {name: 'Reintentar'}))
+        expect(await screen.findByRole('img', {name: /^Mapa de producción de VIA 2/})).toBeInTheDocument()
+
+        await user.click(screen.getByRole('combobox', {name: 'Vía'}))
+        await user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        await waitFor(() => expect(router.state.location.search).toBe('?executionPackageId=4&trackId=7'))
+        expect(await screen.findByRole('img', {name: /^Mapa de producción de VIA 1/})).toBeInTheDocument()
+
+        // Otro paquete, sin vías con algo que construir: la vía se olvida y se dice.
+        await user.click(screen.getByRole('combobox', {name: 'Paquete de ejecución'}))
+        await user.click(await screen.findByRole('option', {name: 'EP 5'}))
+        await waitFor(() => expect(router.state.location.search).toBe('?executionPackageId=5'))
+        expect(await screen.findByText(/Todavía no hay nada que construir en este paquete/)).toBeInTheDocument()
+        expect(screen.queryByRole('img', {name: /Mapa de producción/})).toBeNull()
+    })
+
+    it('las cuentas del dibujo: de la posición del servicio a su sitio, los carriles, los huecos de los equipos y un estado desconocido', () => {
+        expect(xOf(0)).toBe(MARGIN)
+        expect(xOf(2.5) - xOf(1.5)).toBe(STEP)
+        expect(geometryOf(MAP).width).toBe(MARGIN * 2 + 2 * STEP)
+        expect(geometryOf({poles: []}).width).toBe(MARGIN * 2)
+        expect(laneCount({wireRuns: [{lane: 0}, {lane: 2}]})).toBe(3)
+        expect(geometryOf({poles: [], wireRuns: [{lane: 2}]}).height).toBeGreaterThan(geometryOf(MAP).height)
+        expect(bandOf(MAP.wireRuns[0])).toEqual({x: xOf(-0.5), width: STEP * 1.5, y: laneY(0)})
+        expect(bandOf({startPosition: null, endPosition: 3})).toBeNull()
+        expect(deviceSlots([{type: 'DISCONNECTOR', position: 3}, {type: 'DISCONNECTOR', position: 3}, {type: 'SECTION_INSULATOR', position: 3}]))
+            .toEqual([0, 1, 0])
+        expect(colorsOf('DONE')).toBe(STATE_COLORS.DONE)
+        expect(colorsOf('BLOCKED')).toBe(STATE_COLORS.NONE)
+        expect(colorsOf(null)).toBe(STATE_COLORS.NONE)
+        expect(pendingOfRun(MAP.wireRuns[0])).toEqual(['Pendolado'])
+    })
+
+    it('la tira de una vía y el avance por vía enlazan su mapa, con su paquete', async () => {
+        useProduction()
+        const first = renderRoute('/produccion/vias/7', {session: loginAs('produccion.lector')})
+        expect(await screen.findByRole('link', {name: 'Ver en el mapa'})).toHaveAttribute('href', '/produccion/mapa?executionPackageId=4&trackId=7')
+        first.unmount()
+
+        renderRoute('/produccion', {session: loginAs('produccion.lector')})
+        expect(await screen.findByRole('link', {name: /^Mapa de VIA 1/})).toHaveAttribute('href', '/produccion/mapa?executionPackageId=4&trackId=7')
     })
 })
 

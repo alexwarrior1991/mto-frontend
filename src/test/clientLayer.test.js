@@ -28,6 +28,7 @@ import {findLovResource, LOV_RESOURCES} from '../api/configuration/lovResources.
 import {activityPatch, listActivities, listTargets, listTeams as listProductionTeams, patchActivity, putTarget, removeTarget, searchElements} from '../api/production/catalogue.js'
 import {
     CELL_STATE,
+    MAP_STATE,
     isDraft,
     isMeasuredOnWireRuns,
     isRemovableMaterial,
@@ -36,8 +37,9 @@ import {
     MATERIAL_SYNC_STATUS,
     PROGRESS_STATUS,
     REPORT_STATUS,
+    WORK_STAGE,
 } from '../api/production/enums.js'
-import {progressByTrack, progressSummary, teamPerformance, trackProgress} from '../api/production/progress.js'
+import {progressByTrack, progressSummary, teamPerformance, trackMap, trackProgress} from '../api/production/progress.js'
 import {
     addEntries,
     addMaterial,
@@ -4648,6 +4650,16 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
         expect(PROGRESS_STATUS.label(summary.activities[0].status)).toBe('Desconocido')
         expect(CELL_STATE.parse('REVIEWED')).toBe('UNKNOWN')
         expect(REPORT_STATUS.parse('ARCHIVED')).toBe('UNKNOWN')
+
+        // El mapa de una vía se pide a su ruta y llega ya calculado; una fase o un estado nuevos se leen como desconocidos.
+        const maps = record('get', `${BASE}/tracks/:trackId/map`, () => HttpResponse.json({trackId: 7, ratio: 0.4, poles: [], spans: [],
+            devices: [], wireRuns: [], stages: [{stage: 'COMMISSIONING', ratio: 0.1, state: 'BLOCKED'}]}))
+        const map = await trackMap(7)
+        expect(maps[0].url.pathname).toBe(`${BASE}/tracks/7/map`)
+        expect(maps[0].url.search).toBe('')
+        expect(WORK_STAGE.label(map.stages[0].stage)).toBe('Desconocido')
+        expect(MAP_STATE.parse(map.stages[0].state)).toBe('UNKNOWN')
+        expect(MAP_STATE.label('IN_PROGRESS')).toBe('En curso')
         expect([isDraft({status: 'ARCHIVED'}), isSubmitted({status: 'ARCHIVED'})]).toEqual([false, false])
     })
 

@@ -8,7 +8,7 @@ import {
     removeTarget,
     searchElements,
 } from '../../api/production/catalogue.js'
-import {progressByTrack, progressSummary, teamPerformance, trackProgress} from '../../api/production/progress.js'
+import {progressByTrack, progressSummary, teamPerformance, trackMap, trackProgress} from '../../api/production/progress.js'
 import {
     addEntries,
     addMaterial,
@@ -81,6 +81,16 @@ export function useTrackProgress(trackId) {
     return useQuery({
         queryKey: productionKey('progress', 'track', String(trackId)),
         queryFn: ({signal}) => trackProgress(trackId, {signal}),
+        enabled: trackId !== null && trackId !== undefined && trackId !== '',
+        staleTime: NOT_FRESH,
+    })
+}
+
+/** El mapa de una vía; sin vía elegida no se pide. Al cambiar de vía se ve la anterior hasta que llega la nueva. */
+export function useTrackMap(trackId) {
+    return useQuery({
+        queryKey: productionKey('progress', 'map', String(trackId)),
+        queryFn: ({signal}) => trackMap(trackId, {signal}),
         enabled: trackId !== null && trackId !== undefined && trackId !== '',
         staleTime: NOT_FRESH,
     })
