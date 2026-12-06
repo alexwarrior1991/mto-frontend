@@ -4653,13 +4653,16 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
 
         // El mapa de una vía se pide a su ruta y llega ya calculado; una fase o un estado nuevos se leen como desconocidos.
         const maps = record('get', `${BASE}/tracks/:trackId/map`, () => HttpResponse.json({trackId: 7, ratio: 0.4, poles: [], spans: [],
-            devices: [], wireRuns: [], stages: [{stage: 'COMMISSIONING', ratio: 0.1, state: 'BLOCKED'}]}))
+            devices: [], wireRuns: [{id: 'r1', code: 'C-01', segments: [{fromKp: 50, toKp: 100, startPosition: 0, endPosition: 1,
+                state: 'DONE', assumed: true}]}], stages: [{stage: 'COMMISSIONING', ratio: 0.1, state: 'BLOCKED'}]}))
         const map = await trackMap(7)
         expect(maps[0].url.pathname).toBe(`${BASE}/tracks/7/map`)
         expect(maps[0].url.search).toBe('')
         expect(WORK_STAGE.label(map.stages[0].stage)).toBe('Desconocido')
         expect(MAP_STATE.parse(map.stages[0].state)).toBe('UNKNOWN')
         expect(MAP_STATE.label('IN_PROGRESS')).toBe('En curso')
+        // Por dónde va lo tendido de un cantón, tal como lo da el servicio.
+        expect(map.wireRuns[0].segments).toEqual([{fromKp: 50, toKp: 100, startPosition: 0, endPosition: 1, state: 'DONE', assumed: true}])
         expect([isDraft({status: 'ARCHIVED'}), isSubmitted({status: 'ARCHIVED'})]).toEqual([false, false])
     })
 

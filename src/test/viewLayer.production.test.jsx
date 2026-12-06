@@ -7,7 +7,7 @@ import {errorMessage} from '../ui/errors/messages.js'
 import {ConflictError} from '../api/errors.js'
 import {
     axisOf, bandOf, cantileversOf, colorsOf, deviceSlots, deviceX, frameOf, geometryOf, labelledPoles, laneCount, laneY, MARGIN, MAX_SCALED_WIDTH,
-    pendingOfRun, STATE_COLORS, STEP, xOf,
+    pendingOfRun, segmentsOf, STATE_COLORS, STEP, xOf,
 } from '../features/production/productionMap.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
@@ -308,6 +308,36 @@ describe('produccion/mapa: el mapa de producción', () => {
         expect(rowOf(runs, 'C-01')).toHaveTextContent('Pendolado')
         expect(rowOf(runs, 'C-01')).not.toHaveTextContent('Tendido de sustentador')
         expect(screen.getByRole('link', {name: 'Detalle por actividad de VIA 1 (EP 4)'})).toHaveAttribute('href', '/produccion/vias/7')
+    })
+
+    it('la banda de un cantón se pinta por donde va lo tendido, y lo que no dijo dónde, más tenue', async () => {
+        const segments = [
+            {fromKp: 1000, toKp: 2050, startPosition: -0.5, endPosition: 0, state: 'DONE', assumed: true},
+            {fromKp: 2050, toKp: 2075, startPosition: 0, endPosition: 0.5, state: 'IN_PROGRESS', assumed: false},
+        ]
+        useProduction({respond: {map: () => HttpResponse.json({...MAP, wireRuns: [{...MAP.wireRuns[0], segments}]})}})
+        renderRoute('/produccion/mapa', {session: loginAs('produccion.lector')})
+
+        const drawing = await screen.findByRole('img', {name: /^Mapa de producción de VIA 1/})
+        const band = drawing.querySelector('[data-kind="wire-run"]')
+        const pieces = [...band.querySelectorAll('[data-kind="wire-run-segment"]')]
+        expect(pieces.map((piece) => [piece.getAttribute('data-state'), piece.getAttribute('data-assumed')]))
+            .toEqual([['DONE', 'true'], ['IN_PROGRESS', 'false']])
+        // Cada trozo, de su posición a su posición: el segundo es medio vano.
+        expect(Number(pieces[0].getAttribute('x'))).toBe(xOf(-0.5))
+        expect(Number(pieces[1].getAttribute('x'))).toBe(xOf(0))
+        expect(Number(pieces[1].getAttribute('width'))).toBe(xOf(0.5) - xOf(0))
+        expect(pieces[0]).toHaveAttribute('opacity', '0.55')
+        expect(band.querySelector('title').textContent).toContain('sin tramo dicho, se supone desde el inicio')
+
+        // Las cuentas: un servicio anterior no da trozos (se rellena por el avance); sin nada tendido, ninguno.
+        const whole = bandOf(MAP.wireRuns[0])
+        expect(segmentsOf(MAP.wireRuns[0], whole)).toBeNull()
+        expect(segmentsOf({...MAP.wireRuns[0], segments: []}, whole)).toEqual([])
+        // Alineado por KP, cada trozo va por sus KP y no por su posición.
+        const byKp = axisOf(MAP, frameOf([MAP]))
+        const scaled = segmentsOf({...MAP.wireRuns[0], segments}, bandOf(MAP.wireRuns[0], byKp), byKp)
+        expect(scaled[1].width).toBeCloseTo(scaled[0].width * 25 / 1050, 5)
     })
 
     it('el paquete y la vía viajan en la URL; cambiar de paquete olvida la vía, y un mapa que no llega se dice con «Reintentar»', async () => {
