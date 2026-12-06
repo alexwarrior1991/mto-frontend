@@ -9,7 +9,7 @@ import {signIn} from './keycloak.js'
  * - una vía con tres perfiles, anclada en sus dos extremos, llega a mto-production por evento, como el equipo
  *   de construcción que se da de alta en mto-resources;
  * - sus cantones se proponen desde los anclajes y el propuesto se da de alta en pantalla;
- * - un parte diario del equipo se crea en pantalla, con avance sobre dos perfiles, metros sobre el cantón y
+ * - un parte diario del equipo se crea en pantalla, con avance sobre dos perfiles, un tramo entre dos KP sobre el cantón y
  *   una línea de material; se envía y se aprueba;
  * - el material sale del almacén al enviarlo (mto-stock lo dice), y el panel y la tira de la vía enseñan el
  *   avance, también en el backoffice; y el mapa de producción de la vía se dibuja en las dos.
@@ -258,10 +258,13 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await chooseOption(page, entries, 'Actividad', 'Tendido de sustentador')
     await chooseOption(page, entries, 'Vía', TRACK_NAME)
     await chooseOption(page, entries, 'Cantón', 'C-01')
-    await entries.getByRole('textbox', {name: 'Metros'}).fill('400')
+    // Entre qué KP se tendió, el primer vano: sin metros, que los pone el servicio (su distancia).
+    await entries.getByRole('textbox', {name: 'Desde KP'}).fill('0')
+    await entries.getByRole('textbox', {name: 'Hasta KP'}).fill('500')
     await entries.getByRole('button', {name: 'Registrar'}).click()
     await expect(page.getByText('Registrado: 1 línea')).toBeVisible()
     await expect(entries).toBeHidden()
+    await expect(page.getByText(/Cantón C-01 · KP .* a .*/).first()).toBeVisible()
 
     // El material gastado: sale del almacén cuando el parte se envía.
     await page.getByRole('button', {name: 'Apuntar material'}).click()
@@ -336,6 +339,11 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await expect(map.locator('[data-kind="wire-run"]')).toHaveCount(1)
     // El izado de dos de sus postes cuenta: su mástil ya no está pendiente.
     await expect(map.locator('[data-part="POLE"]:not([data-state="PENDING"])')).toHaveCount(2)
+    // El tramo dicho en el parte: el primer vano tiene tendido, el segundo no, y la banda del cantón lo pinta ahí.
+    await expect(map.locator('[data-kind="span"]').nth(0)).toHaveAttribute('data-state', 'IN_PROGRESS')
+    await expect(map.locator('[data-kind="span"]').nth(1)).toHaveAttribute('data-state', 'PENDING')
+    await expect(map.locator('[data-kind="wire-run-segment"]')).toHaveCount(1)
+    await expect(map.locator('[data-kind="wire-run-segment"]')).toHaveAttribute('data-assumed', 'false')
     await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('C-01')).toBeVisible()
 
     // Y el mismo mapa en el backoffice, con la vía en la URL.
@@ -344,4 +352,5 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await expect(drawing).toBeVisible(FIRST_VISIT)
     await expect(drawing.locator('[data-kind="pole"]')).toHaveCount(3)
     await expect(drawing.locator('[data-kind="wire-run"]')).toHaveCount(1)
+    await expect(drawing.locator('[data-kind="wire-run-segment"]')).toHaveCount(1)
 })

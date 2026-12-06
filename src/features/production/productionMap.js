@@ -112,6 +112,8 @@ export function axisOf(map, frame = null) {
             bandX: (run) => (run?.startPosition === null || run?.startPosition === undefined || run?.endPosition === null
                 || run?.endPosition === undefined ? null : [xOf(run.startPosition), xOf(run.endPosition)]),
             freeX: (device) => (device.position === null || device.position === undefined ? null : xOf(device.position)),
+            segmentX: (segment) => (segment?.startPosition === null || segment?.startPosition === undefined
+                || segment?.endPosition === null || segment?.endPosition === undefined ? null : [xOf(segment.startPosition), xOf(segment.endPosition)]),
         }
     }
     const kpX = (kp) => MARGIN + (kp - own.originKp) * own.scale
@@ -132,6 +134,11 @@ export function axisOf(map, frame = null) {
         freeX: (device) => {
             const kp = numberOf(device.kp)
             return kp === null ? null : kpX(kp)
+        },
+        segmentX: (segment) => {
+            const from = numberOf(segment?.fromKp)
+            const to = numberOf(segment?.toKp)
+            return from === null || to === null ? null : [kpX(from), kpX(to)]
         },
     }
 }
@@ -169,6 +176,36 @@ export function bandOf(run, axis = axisOf(null)) {
     }
     const from = Math.min(...ends)
     return {x: from, width: Math.max(Math.max(...ends) - from, 6), y: laneY(run.lane)}
+}
+
+/**
+ * Lo tendido de un cantón dentro de su banda, por donde va: un trozo por cada `segment` del servicio, recortado a
+ * la banda. De un servicio anterior, que no los da, nulo: la banda se rellena entonces desde su inicio por su
+ * avance, como antes.
+ */
+export function segmentsOf(run, band, axis = axisOf(null)) {
+    if (!band || !Array.isArray(run?.segments)) {
+        return null
+    }
+    const pieces = []
+    for (const segment of run.segments) {
+        const ends = axis.segmentX(segment)
+        if (!ends) {
+            continue
+        }
+        const from = Math.max(Math.min(...ends), band.x)
+        const to = Math.min(Math.max(...ends), band.x + band.width)
+        if (to > from) {
+            pieces.push({x: from, width: to - from, state: segment.state, assumed: segment.assumed === true})
+        }
+    }
+    return pieces
+}
+
+/** «KP 2.050,000 a 2.100,000: tendido», y si se supone porque nadie dijo dónde. */
+export function segmentText(segment) {
+    return join(`KP ${formatKp(segment.fromKp)} a ${formatKp(segment.toKp)}: ${MAP_STATE.label(segment.state).toLowerCase()}`,
+        segment.assumed ? 'sin tramo dicho, se supone desde el inicio' : null)
 }
 
 /** Dónde va un equipo: en su poste, o donde cae suelto sobre el eje; nulo si no se puede situar. */
@@ -282,7 +319,8 @@ export function wireActivityText(activity, lengthM) {
 export function wireRunTitle(run) {
     const head = join(`Cantón ${run.code}`, `KP ${formatKp(run.startKp)} a ${formatKp(run.endKp)}`, quantityText(run.lengthM, 'METRE'),
         run.state ? `${MAP_STATE.label(run.state)} (${ratioText(run.ratio)})` : null, run.enabled === false ? 'desactivado' : null)
-    return [head, ...(run.activities ?? []).map((activity) => wireActivityText(activity, run.lengthM))].join('\n')
+    return [head, ...(run.activities ?? []).map((activity) => wireActivityText(activity, run.lengthM)),
+        ...(run.segments ?? []).map(segmentText)].join('\n')
 }
 
 /** Lo que le falta a un cantón: las actividades de tendido que no están hechas del todo, en su orden. */

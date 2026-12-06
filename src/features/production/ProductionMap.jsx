@@ -3,7 +3,7 @@ import {MAP_STATE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
 import {
     bandOf, CANTILEVER_STEP, cantileversOf, colorsOf, deviceSlots, deviceTitle, deviceX, dropperXs, geometryOf, labelledPoles, LANE_HEIGHT, MAST_OFFSET,
-    messengerPath, poleTitle, spanTitle, STATE_COLORS, wireRunTitle,
+    messengerPath, poleTitle, segmentsOf, spanTitle, STATE_COLORS, wireRunTitle,
 } from './productionMap.js'
 import {quantityText, ratioText, ratioValue} from './productionTexts.js'
 
@@ -22,7 +22,7 @@ const TEXT = Object.freeze({
  * poste por perfil a distancia uniforme y en el orden físico. De cada poste se pinta por separado su macizo, su
  * mástil y su ménsula, cada parte con el color de cómo está; entre poste y poste, el sustentador, el hilo de
  * contacto y sus péndolas con el color del tendido del cantón que cubre ese vano (a trazos si no lo cubre
- * ninguno); encima, cada cantón como una banda de su inicio a su fin, rellena hasta su avance; y los
+ * ninguno); encima, cada cantón como una banda de su inicio a su fin, rellena por donde va lo tendido (`segments`); y los
  * seccionadores (rombos) y los aisladores (sobre el hilo de contacto) en su sitio.
  *
  * Todo lo que se pinta viene calculado de mto-production: aquí no se decide qué está hecho. Cada cosa dice lo
@@ -72,6 +72,8 @@ function WireRunBand({run, geometry}) {
     }
     const colors = colorsOf(run.state)
     const filled = band.width * ratioValue(run.ratio) / 100
+    // Por dónde va lo tendido, si el servicio lo dice; si no, desde el inicio por su avance.
+    const segments = segmentsOf(run, band, geometry.axis)
     return (
         <g data-kind="wire-run" data-id={run.id} data-state={run.state ?? ''} opacity={run.enabled === false ? 0.45 : 1}>
             <title>{wireRunTitle(run)}</title>
@@ -80,7 +82,13 @@ function WireRunBand({run, geometry}) {
             <line x1={band.x + band.width} y1={band.y + LANE_HEIGHT} x2={band.x + band.width} y2={geometry.messengerY} stroke={colors.stroke}
                   strokeWidth={1} strokeDasharray="2 3"/>
             <rect x={band.x} y={band.y} width={band.width} height={LANE_HEIGHT} rx={6} fill="#f1f3f5" stroke={colors.stroke} strokeWidth={1.5}/>
-            {filled > 0 && <rect x={band.x} y={band.y} width={filled} height={LANE_HEIGHT} rx={6} fill={colors.fill}/>}
+            {segments === null
+                ? filled > 0 && <rect x={band.x} y={band.y} width={filled} height={LANE_HEIGHT} rx={6} fill={colors.fill}/>
+                : segments.map((segment) => (
+                    <rect key={segment.x} data-kind="wire-run-segment" data-state={segment.state ?? ''} data-assumed={segment.assumed ? 'true' : 'false'}
+                          x={segment.x} y={band.y + 1} width={segment.width} height={LANE_HEIGHT - 2} fill={colorsOf(segment.state).fill}
+                          opacity={segment.assumed ? 0.55 : 1}/>
+                ))}
             <text {...TEXT.band} x={band.x + band.width / 2} y={band.y + 15}>
                 {band.width < 96 ? run.code : `${run.code} · ${ratioText(run.ratio)}`}
             </text>

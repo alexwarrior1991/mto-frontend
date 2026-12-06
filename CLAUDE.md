@@ -772,7 +772,7 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     distancia uniforme y en el orden del servicio, y de cada uno su macizo, su mástil y su ménsula con el color de
     su parte (`parts.FOUNDATION`, `POLE`, `CANTILEVER`; lo que no le aplica no se pinta); entre postes, la
     catenaria con el color del tendido de su vano (`spans`; a trazos y sin péndolas si no lo cubre ningún cantón);
-    encima, cada cantón como una banda de `startPosition` a `endPosition` en su `lane`, rellena hasta su `ratio`; y
+    encima, cada cantón como una banda de `startPosition` a `endPosition` en su `lane`, pintada por donde va lo tendido (sus `segments`, cada trozo con su estado y más tenue el que nadie dijo dónde, `assumed`; de un servicio anterior, que no los da, rellena hasta su `ratio`; `segmentsOf`); y
     los seccionadores y aisladores en su `position`. El poste `i` está en la posición `i` del eje, y toda posición
     es del servicio: `productionMap.js` solo la pasa a píxeles (`xOf`) y dice cada cosa en su `<title>`. Un estado
     o una fase que esta aplicación no conoce se pinta como «sin nada», no rompe el dibujo. El paquete y la vía
