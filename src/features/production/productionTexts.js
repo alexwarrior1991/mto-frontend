@@ -41,6 +41,13 @@ export function reportLabel(report) {
     return join(report?.code, formatDate(report?.reportDate), WORK_SHIFT.label(report?.shift))
 }
 
+/** «KP 68+000 a 68+640»: entre qué KP se tendió una línea de un cantón; vacío si no lo dijo. */
+export function stretchText(entry) {
+    return entry?.fromKp === null || entry?.fromKp === undefined || entry?.toKp === null || entry?.toKp === undefined
+        ? ''
+        : `KP ${formatKp(entry.fromKp)} a ${formatKp(entry.toKp)}`
+}
+
 /** Dónde está un elemento: su código y su kp. */
 export function elementLabel(element) {
     return element?.kp === null || element?.kp === undefined ? (element?.code ?? '') : `${element.code} (kp ${formatKp(element.kp)})`

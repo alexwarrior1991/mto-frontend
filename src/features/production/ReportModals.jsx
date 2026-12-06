@@ -9,8 +9,9 @@ import {saveErrors} from '../../ui/errors/saveErrors.js'
 import {notifySuccess, notifyWarning} from '../../ui/notifySuccess.js'
 import {ReferenceSelect} from '../infrastructure/ReferencePickers.jsx'
 import StockPicker from '../stock/StockPicker.jsx'
-import {ENTRY_LENGTHS, hoursFigure, maxLength, metresFigure, REJECT_LENGTH, required, requiredText, stockQuantity} from './productionForms.js'
+import {ENTRY_LENGTHS, hasStretch, hoursFigure, maxLength, metresFigure, REJECT_LENGTH, required, requiredText, stockQuantity, stretchErrors} from './productionForms.js'
 import {countText, elementLabel, join, quantityText} from './productionTexts.js'
+import {formatKp} from '../../api/production/values.js'
 import {useActivities, useAddEntries, useAddMaterial, useElementsOfTrack, useRejectReport, useReplacePeople, useTeams, useWireRunsOfTrack} from './useProduction.js'
 
 /**
@@ -24,13 +25,18 @@ export function AddEntriesModal({report, names, onClose}) {
     const activities = useActivities()
     const form = useForm({
         mode: 'controlled',
-        initialValues: {activityCode: null, trackId: null, elementIds: [], wireRunId: null, quantity: '', notes: ''},
+        initialValues: {activityCode: null, trackId: null, elementIds: [], wireRunId: null, quantity: '', fromKp: '', toKp: '', notes: ''},
         validate: {
             activityCode: required('La actividad es obligatoria'),
             trackId: required('La vía es obligatoria'),
             elementIds: (value, values) => (onWireRuns(values) || value.length > 0 ? null : 'Elige al menos uno'),
             wireRunId: (value, values) => (onWireRuns(values) ? required('El cantón es obligatorio')(value) : null),
-            quantity: (value, values) => (onWireRuns(values) ? metresFigure('Los metros son obligatorios')(value) : null),
+            // Con el tramo dicho, los metros pueden ir vacíos: son su distancia, y los pone el servicio.
+            quantity: (value, values) => (onWireRuns(values)
+                ? metresFigure(hasStretch(values.fromKp, values.toKp) ? null : 'Los metros son obligatorios, o el tramo entre dos KP')(value)
+                : null),
+            fromKp: (value, values) => (onWireRuns(values) ? stretchErrors(values.fromKp, values.toKp).fromKp : null),
+            toKp: (value, values) => (onWireRuns(values) ? stretchErrors(values.fromKp, values.toKp).toKp : null),
             notes: maxLength(ENTRY_LENGTHS.notes),
         },
     })
@@ -52,7 +58,7 @@ export function AddEntriesModal({report, names, onClose}) {
     const saving = useAddEntries()
     const save = form.onSubmit((values) => {
         const body = metres
-            ? wireRunEntryRequest(values.activityCode, values.wireRunId, values.quantity, values.notes)
+            ? wireRunEntryRequest(values.activityCode, values.wireRunId, values.quantity, values.notes, values.fromKp, values.toKp)
             : elementEntriesRequest(values.activityCode, values.elementIds, values.notes)
         saving.mutate({id: report.id, body}, {
             onSuccess: (created) => {
@@ -91,7 +97,13 @@ export function AddEntriesModal({report, names, onClose}) {
                                     data={(wireRuns.data?.content ?? []).map((run) => ({value: run.id, label: run.code}))}
                                     description={wireRun ? `Longitud: ${quantityText(wireRun.lengthM, 'METRE')}` : null}
                                     {...form.getInputProps('wireRunId')}/>
-                            <TextInput label="Metros" withAsterisk description="Los de este parte; un cantón admite parciales"
+                            <Group grow align="flex-start">
+                                <TextInput label="Desde KP" description={wireRun ? `El cantón empieza en ${formatKp(wireRun.startKp)}` : 'En metros'}
+                                           {...form.getInputProps('fromKp')}/>
+                                <TextInput label="Hasta KP" description={wireRun ? `y acaba en ${formatKp(wireRun.endKp)}` : 'En metros'}
+                                           {...form.getInputProps('toKp')}/>
+                            </Group>
+                            <TextInput label="Metros" description="Los de este parte. Con el tramo entre dos KP pueden ir vacíos: son su distancia"
                                        {...form.getInputProps('quantity')}/>
                         </>
                     )}
