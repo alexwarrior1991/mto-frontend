@@ -538,6 +538,44 @@ describe('produccion/partes: los partes diarios', () => {
         expect(await screen.findByText('Hormigonado de macizo sin Excavación de cimentación en 68-2.10')).toBeInTheDocument()
     })
 
+    it('el tramo entre dos KP de un cantón: los dos o ninguno y distintos; con él los metros pueden ir vacíos, y la línea lo dice', async () => {
+        const calls = useProduction({current: report({entries: [{id: 'l9', activityCode: 'MESSENGER_STRINGING', activityName: 'Tendido de sustentador',
+            unit: 'METRE', quantity: 640.5, element: null, wireRun: {id: RUN, code: 'C-01', trackId: 7, lengthM: 1200.5}, notes: null,
+            fromKp: 1000, toKp: 1640.5}]})})
+        server.use(http.get(`${BASE}/wire-runs`, ({request}) => HttpResponse.json(pageOf(
+            [{id: RUN, code: 'C-01', trackId: 7, startKp: 1000, endKp: 2200.5, lengthM: 1200.5, enabled: true}], new URL(request.url)))))
+        const {user} = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+
+        // La línea que ya dijo su tramo lo enseña.
+        expect(await screen.findByText('Cantón C-01 · KP 1+000 a 1+640.5')).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', {name: 'Registrar avance'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Registrar avance en PR-000042'})
+        await user.click(within(dialog).getByRole('combobox', {name: 'Actividad'}))
+        await user.click(await screen.findByRole('option', {name: 'Tendido de sustentador'}))
+        await user.click(within(dialog).getByRole('combobox', {name: 'Vía'}))
+        await user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        await user.click(await within(dialog).findByRole('combobox', {name: 'Cantón'}))
+        await user.click(await screen.findByRole('option', {name: 'C-01'}))
+        expect(within(dialog).getByText('El cantón empieza en 1+000')).toBeInTheDocument()
+
+        // Un KP solo, y luego los dos iguales: no se llama.
+        await user.type(within(dialog).getByRole('textbox', {name: 'Desde KP'}), '1640.5')
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+        expect(await within(dialog).findByText('Con un KP va también el otro')).toBeInTheDocument()
+        await user.type(within(dialog).getByRole('textbox', {name: 'Hasta KP'}), '1640.5')
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+        expect(await within(dialog).findByText('Tiene que ser otro KP')).toBeInTheDocument()
+        expect(writes(calls)).toHaveLength(0)
+
+        // Con el tramo, sin metros: viajan los dos KP y los metros los pone el servicio.
+        await user.clear(within(dialog).getByRole('textbox', {name: 'Hasta KP'}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'Hasta KP'}), '2000')
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({activityCode: 'MESSENGER_STRINGING', wireRunId: RUN, fromKp: 1640.5, toKp: 2000})
+    })
+
     it('unos metros sobre un cantón se comprueban antes de llamar, y lo que ya está hecho se dice con el diálogo abierto', async () => {
         const calls = useProduction({respond: {entries: () => productionError(409, 'PRG-001', 'Pasa de la longitud del cantón')}})
         server.use(http.get(`${BASE}/wire-runs`, ({request}) => HttpResponse.json(pageOf(

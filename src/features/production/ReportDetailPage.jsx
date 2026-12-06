@@ -41,7 +41,7 @@ import RowActionButton from '../../ui/RowActionButton.jsx'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import {useStockNames} from '../maintenance/useMaintenanceNames.js'
 import {REPORTS_PATH} from './productionRoutes.js'
-import {countText, describeReport, elementLabel, join, quantityText, reportLabel, reportStatusColor} from './productionTexts.js'
+import {countText, describeReport, elementLabel, join, quantityText, reportLabel, reportStatusColor, stretchText} from './productionTexts.js'
 import ReportEditorModal from './ReportEditorModal.jsx'
 import {AddEntriesModal, AddMaterialModal, PeopleModal, RejectModal} from './ReportModals.jsx'
 import {useReport, useReportAction} from './useProduction.js'
@@ -132,7 +132,7 @@ function ReportDetail({reportId}) {
         {key: 'activity', label: 'Actividad', render: (entry) => entry.activityName},
         {key: 'on', label: 'Sobre', render: (entry) => (entry.element
             ? `${ELEMENT_TYPE.label(entry.element.type)} ${elementLabel(entry.element)}${entry.element.enabled === false ? ' (retirado)' : ''}`
-            : `Cantón ${entry.wireRun?.code ?? ''}`)},
+            : join(`Cantón ${entry.wireRun?.code ?? ''}`, stretchText(entry)))},
         {key: 'track', label: 'Vía', render: (entry) => names.trackName((entry.element ?? entry.wireRun)?.trackId)},
         {key: 'quantity', label: 'Cantidad', render: (entry) => quantityText(entry.quantity, entry.unit)},
         {key: 'notes', label: 'Notas', render: (entry) => entry.notes ?? ''},

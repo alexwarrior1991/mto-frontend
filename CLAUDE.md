@@ -805,7 +805,11 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     permiso».
   - **Registrar avance** elige una actividad activa y una vía del paquete del parte, y según sobre qué se
     mide, varios elementos de una vez (una unidad cada uno; se ofrecen todos los de la vía, pedidos página a página) o
-    unos metros de un cantón (mayores que cero, 9 enteros y 3 decimales). Que ya esté hecho, que no le aplique o que pase de la longitud lo dice el servicio
+    unos metros de un cantón (mayores que cero, 9 enteros y 3 decimales). Sobre un cantón se puede decir además
+    **entre qué KP se tendió** («Desde KP» y «Hasta KP», `fromKp`/`toKp`, opcionales): los dos o ninguno, con signo y
+    distintos (`stretchErrors`), y con el tramo dicho los metros pueden ir vacíos, que los pone el servicio (son su
+    distancia). Que caiga dentro del cantón lo dice el servicio (409 `PRG-001`). La línea lo enseña («Cantón C-01 · KP
+    … a …»), y con ello el mapa pinta cada vano con lo que de verdad tiene tendido. Que ya esté hecho, que no le aplique o que pase de la longitud lo dice el servicio
     (409 `PRG-001`), con el diálogo abierto. El orden de montaje avisa y no bloquea: la línea se guarda y su
     `warning` se dice en un aviso amarillo. Quitar una línea es `production-write`.
   - **El material gastado** se apunta en el borrador (`AddMaterialModal`, con `stock-read` para buscar el

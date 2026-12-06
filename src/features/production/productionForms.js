@@ -68,6 +68,32 @@ export const stockQuantity = (requiredMessage = null) => figure({integers: 13, d
 /** Unos metros: mayores que cero, 9 enteros y 3 decimales. */
 export const metresFigure = (requiredMessage = null) => figure({integers: 9, decimals: 3, positive: true, requiredMessage})
 
+/** Un KP de un tramo: con signo, 9 enteros y 3 decimales; vacío vale, porque el tramo es opcional. */
+export const stretchKpFigure = figure({integers: 9, decimals: 3, signed: true})
+
+const blank = (value) => value === null || value === undefined || String(value).trim() === ''
+
+/**
+ * Lo que se comprueba de un tramo antes de llamar: los dos KP o ninguno, y distintos. Que caiga dentro del cantón
+ * lo dice el servicio. Devuelve el error de cada campo, o nulo.
+ */
+export function stretchErrors(fromKp, toKp) {
+    const errors = {fromKp: stretchKpFigure(fromKp), toKp: stretchKpFigure(toKp)}
+    if (!errors.fromKp && !errors.toKp && blank(fromKp) !== blank(toKp)) {
+        errors[blank(fromKp) ? 'fromKp' : 'toKp'] = 'Con un KP va también el otro'
+    }
+    if (!errors.fromKp && !errors.toKp && !blank(fromKp) && Number(fromKp) === Number(toKp)) {
+        errors.toKp = 'Tiene que ser otro KP'
+    }
+    return errors
+}
+
+/** Si el tramo está dicho entero y bien: entonces los metros pueden ir vacíos. */
+export function hasStretch(fromKp, toKp) {
+    const errors = stretchErrors(fromKp, toKp)
+    return !blank(fromKp) && !blank(toKp) && !errors.fromKp && !errors.toKp
+}
+
 /** Las horas de una persona en un parte: de 0 a 24, con dos decimales. */
 export function hoursFigure(value) {
     const problem = figure({integers: 2, decimals: 2, requiredMessage: 'Las horas son obligatorias'})(value)

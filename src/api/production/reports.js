@@ -131,9 +131,16 @@ export function elementEntriesRequest(activityCode, elementIds, notes) {
     return withoutNulls({activityCode, elementIds, notes: textOrNull(notes)})
 }
 
-/** Unos metros de una actividad sobre un cantón. Lo que no es un decimal es un error, no un null. */
-export function wireRunEntryRequest(activityCode, wireRunId, quantity, notes) {
-    return withoutNulls({activityCode, wireRunId, quantity: decimalOrNull(quantity), notes: textOrNull(notes)})
+/**
+ * Unos metros de una actividad sobre un cantón, y entre qué KP se tendieron si se dice (los dos o ninguno): con el
+ * tramo y sin metros, los metros los pone el servicio, que son su distancia. Lo que no es un decimal es un error,
+ * no un null.
+ */
+export function wireRunEntryRequest(activityCode, wireRunId, quantity, notes, fromKp = null, toKp = null) {
+    return withoutNulls({
+        activityCode, wireRunId, quantity: decimalOrNull(quantity), notes: textOrNull(notes),
+        fromKp: decimalOrNull(fromKp), toKp: decimalOrNull(toKp),
+    })
 }
 
 /** El material gastado, con los ids de mto-stock. La cantidad no pasa por coma flotante: lo que no es un decimal es un error. */
