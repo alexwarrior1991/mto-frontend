@@ -3,7 +3,7 @@ import {useForm} from '@mantine/form'
 import {IconHistory, IconPencil} from '@tabler/icons-react'
 import {useState} from 'react'
 import {activityPatch, activityRevisionsPath} from '../../api/production/catalogue.js'
-import {WORK_APPLICABILITY, WORK_SCOPE, WORK_UNIT} from '../../api/production/enums.js'
+import {WORK_APPLICABILITY, WORK_SCOPE, WORK_STAGE, WORK_UNIT} from '../../api/production/enums.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
 import DataTable from '../../ui/DataTable.jsx'
@@ -19,7 +19,7 @@ import {useActivities, useSaveActivity} from './useProduction.js'
 /**
  * produccion/actividades: el catálogo de actividades de la obra, en su orden habitual de montaje (el port
  * de ActivitiesView). Llega entero. Quien supervisa (production-supervise y production-write) cambia de
- * cada una su nombre, su orden, su peso en el avance total y si está activa; su código, sobre qué se mide
+ * cada una su nombre, su orden, su peso en el avance total y si está activa; su código, su fase, sobre qué se mide
  * y a qué aplica no cambian nunca, porque lo ya registrado se mide con ellos. Tiene historial.
  */
 export default function ActivitiesPage({title}) {
@@ -33,6 +33,7 @@ export default function ActivitiesPage({title}) {
         {key: 'order', label: 'Orden', width: 70, render: (activity) => activity.sortOrder},
         {key: 'name', label: 'Actividad', render: (activity) => activity.name},
         {key: 'code', label: 'Código', render: (activity) => activity.code},
+        {key: 'stage', label: 'Fase', render: (activity) => WORK_STAGE.label(activity.stage)},
         {key: 'scope', label: 'Se mide sobre', render: (activity) => WORK_SCOPE.label(activity.scope)},
         {key: 'unit', label: 'Unidad', render: (activity) => WORK_UNIT.label(activity.unit)},
         {key: 'applies', label: 'Aplica a', render: (activity) => WORK_APPLICABILITY.label(activity.applicability)},
