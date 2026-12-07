@@ -14,6 +14,10 @@ import {signIn} from './keycloak.js'
  * - el material sale del almacén al enviarlo (mto-stock lo dice), y el panel y la tira de la vía enseñan el
  *   avance, también en el backoffice; y el mapa de producción de la vía se dibuja en las dos.
  *
+ * Y una segunda vía del mismo paquete, de metro: dos soportes de catenaria rígida (su tipo de soporte, `OCR SUPPORT`) y
+ * un tramo de carril conductor dado de alta en pantalla con su sistema. Un parte de noche del mismo equipo registra el
+ * montaje de los soportes y de las barras, y el mapa dibuja en las dos aplicaciones los soportes colgados y la barra.
+ *
  * Ninguna persona de aquí lleva usuario: una ficha con el de un usuario de desarrollo limitaría lo que ese
  * usuario escribe a los partes de sus equipos (el ámbito de mto-production).
  *
@@ -37,6 +41,13 @@ const PROFILES = [
     {code: `E2E-B-${SUFFIX}`, kp: '500', anchored: false},
     {code: `E2E-C-${SUFFIX}`, kp: '1000', anchored: true},
 ]
+/** La vía de catenaria rígida: dos soportes colgados del techo, sin poste ni ménsula. */
+const RIGID_TRACK_NAME = `E2E-RT-${SUFFIX}`
+const RIGID_SUPPORTS = [
+    {code: `E2E-R1-${SUFFIX}`, kp: '0'},
+    {code: `E2E-R2-${SUFFIX}`, kp: '400'},
+]
+const RIGID_RUN = 'PAC-01'
 const DEPARTMENT = {code: `E2E-D${SUFFIX}`, name: `Construcción e2e ${SUFFIX}`}
 const TEAM = {code: `E2E-C${SUFFIX}`, name: `Montaje e2e ${SUFFIX}`}
 const MATERIAL = {code: `E2E-PM-${SUFFIX}`, name: `Péndola e2e ${SUFFIX}`}
@@ -81,7 +92,7 @@ async function catalogueEntry(api, catalogue, code, description) {
         ?? api.post(`/api/configuration/${catalogue}`, {code, description, enabled: true})
 }
 
-const created = {people: [], units: [], profiles: []}
+const created = {people: [], units: [], profiles: [], rigidProfiles: []}
 
 test.beforeAll(async ({playwright}) => {
     const configuration = await apiAs(playwright, 'config.responsable')
@@ -105,6 +116,18 @@ test.beforeAll(async ({playwright}) => {
                 profileId: profile.code, kp: profile.kp, trackId: created.track.id,
                 profileStatus: {id: status.id, code: status.code},
                 anchorages: profile.anchored ? [{id: anchorage.id, code: anchorage.code}] : [],
+            }))
+        }
+        // La vía de metro: lo que hace rígido a un soporte es su tipo de soporte, que mto-production lee del evento.
+        created.rigidTrack = await configuration.post('/api/configuration/tracks', {
+            name: RIGID_TRACK_NAME, executionPackageId: created.package.id, stationIds: [created.station.id], enabled: true, profiles: null,
+        })
+        const rigidSupport = await catalogueEntry(configuration, 'support-types', 'OCR SUPPORT', 'Soporte de catenaria rígida')
+        for (const support of RIGID_SUPPORTS) {
+            created.rigidProfiles.push(await configuration.post('/api/configuration/profiles', {
+                profileId: support.code, kp: support.kp, trackId: created.rigidTrack.id,
+                profileStatus: {id: status.id, code: status.code},
+                supportType: {id: rigidSupport.id, code: rigidSupport.code},
             }))
         }
     } finally {
@@ -155,6 +178,11 @@ test.beforeAll(async ({playwright}) => {
             const elements = await production.get(`/api/production/elements?trackId=${created.track.id}&type=PROFILE&page=0&size=10`)
             return elements.content.length
         }, BY_EVENT).toBe(PROFILES.length)
+        // Los dos soportes de la vía de metro, ya como rígidos.
+        await expect.poll(async () => {
+            const elements = await production.get(`/api/production/elements?trackId=${created.rigidTrack.id}&type=PROFILE&page=0&size=10`)
+            return elements.content.map((element) => element.rigid)
+        }, BY_EVENT).toEqual([true, true])
         await expect.poll(async () => {
             const teams = await production.get('/api/production/teams?active=true')
             return teams.some((team) => team.code === TEAM.code)
@@ -192,8 +220,10 @@ test.afterAll(async ({playwright}) => {
     const configuration = await apiAs(playwright, 'config.responsable')
     try {
         // La vía entera, con sus perfiles; el avance ya registrado sobre ellos se queda en su parte.
-        if (created.track) {
-            await configuration.delete(`/api/configuration/tracks/${created.track.id}?cascade=true`).catch(() => undefined)
+        for (const track of [created.track, created.rigidTrack]) {
+            if (track) {
+                await configuration.delete(`/api/configuration/tracks/${track.id}?cascade=true`).catch(() => undefined)
+            }
         }
         if (created.station) {
             await configuration.delete(`/api/configuration/stations/${created.station.id}`).catch(() => undefined)
@@ -356,4 +386,105 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await expect(drawing.locator('[data-kind="pole"]')).toHaveCount(3)
     await expect(drawing.locator('[data-kind="wire-run"]')).toHaveCount(1)
     await expect(drawing.locator('[data-kind="wire-run-segment"]')).toHaveCount(1)
+})
+
+test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barras, y el mapa en las dos aplicaciones', async ({page, context}) => {
+    test.setTimeout(300_000)
+    await page.goto('/produccion/cantones')
+    await signIn(page, 'produccion.responsable')
+    await expect(page.getByRole('heading', {name: 'Cantones', level: 2})).toBeVisible()
+
+    // El tramo de carril conductor se da de alta a mano, con su sistema: la propuesta desde los anclajes es de la flexible.
+    await page.getByRole('button', {name: 'Nuevo cantón'}).click()
+    const runEditor = page.getByRole('dialog', {name: 'Nuevo cantón'})
+    await runEditor.getByRole('textbox', {name: 'Código'}).fill(RIGID_RUN)
+    await chooseOption(page, runEditor, 'Vía', RIGID_TRACK_NAME)
+    await chooseOption(page, runEditor, 'Sistema', 'Catenaria rígida')
+    await runEditor.getByRole('textbox', {name: 'KP inicial'}).fill('0')
+    await runEditor.getByRole('textbox', {name: 'KP final'}).fill('400')
+    await runEditor.getByRole('button', {name: 'Guardar'}).click()
+    await expect(page.getByText(`Guardado el cantón ${RIGID_RUN}`)).toBeVisible()
+    await expect(runEditor).toBeHidden()
+
+    // Otro parte del mismo equipo y del mismo día: el de noche, porque hay uno por equipo, fecha y turno.
+    await openFromMenu(page, 'Partes diarios')
+    await page.getByRole('button', {name: 'Nuevo parte'}).click()
+    const editor = page.getByRole('dialog', {name: 'Nuevo parte diario'})
+    await editor.getByRole('textbox', {name: 'Fecha'}).fill(todayTyped())
+    await editor.getByRole('textbox', {name: 'Fecha'}).press('Tab')
+    await chooseOption(page, editor, 'Turno', 'Noche')
+    await chooseOption(page, editor, 'Equipo', TEAM.code)
+    await editor.getByRole('button', {name: 'Guardar'}).click()
+    await expect(page).toHaveURL(/\/produccion\/partes\/[0-9a-f-]{36}$/)
+    const title = page.getByRole('heading', {level: 2})
+    await expect(title).toHaveText(/^PR-\d{6}$/)
+    const reportCode = await title.textContent()
+
+    // El montaje de los dos soportes: la actividad de poste de una vía de rígida.
+    await page.getByRole('button', {name: 'Registrar avance'}).click()
+    const entries = page.getByRole('dialog', {name: `Registrar avance en ${reportCode}`})
+    await chooseOption(page, entries, 'Actividad', 'Montaje de soportes de catenaria rígida')
+    await chooseOption(page, entries, 'Vía', RIGID_TRACK_NAME)
+    const supports = entries.getByRole('combobox', {name: 'Perfil', exact: true})
+    for (const support of RIGID_SUPPORTS) {
+        await supports.click()
+        await supports.fill(support.code)
+        await page.getByRole('option', {name: support.code}).first().click()
+    }
+    await supports.press('Escape')
+    await entries.getByRole('button', {name: 'Registrar'}).click()
+    await expect(page.getByText('Registrado: 2 líneas')).toBeVisible()
+    await expect(entries).toBeHidden()
+
+    // Una actividad de la flexible no ofrece el tramo de rígida; la de las barras, sí.
+    await page.getByRole('button', {name: 'Registrar avance'}).click()
+    await chooseOption(page, entries, 'Actividad', 'Tendido de sustentador')
+    await chooseOption(page, entries, 'Vía', RIGID_TRACK_NAME)
+    const run = entries.getByRole('combobox', {name: 'Cantón', exact: true})
+    await run.click()
+    await expect(page.getByRole('option', {name: RIGID_RUN})).toHaveCount(0)
+    await run.press('Escape')
+    // La vía sigue elegida al cambiar de actividad: volver a elegirla la quitaría.
+    await chooseOption(page, entries, 'Actividad', 'Montaje de barras de carril conductor')
+    await chooseOption(page, entries, 'Cantón', RIGID_RUN)
+    await entries.getByRole('textbox', {name: 'Metros'}).fill('400')
+    await entries.getByRole('button', {name: 'Registrar'}).click()
+    await expect(page.getByText('Registrado: 1 línea')).toBeVisible()
+    await expect(entries).toBeHidden()
+
+    // Enviado, cuenta en el avance.
+    await page.getByRole('button', {name: 'Enviar', exact: true}).click()
+    await page.getByRole('dialog', {name: new RegExp(`^Enviar ${reportCode}`)}).getByRole('button', {name: 'Enviar', exact: true}).click()
+    await expect(page.getByText(`Enviado el parte ${reportCode}`)).toBeVisible()
+
+    // El mapa de la vía, por el panel y su tira: dos soportes colgados, sin ménsula, y su vano como una barra con tendido.
+    await openFromMenu(page, 'Avance', 'Avance de la obra')
+    await chooseOption(page, page, 'Paquete de ejecución', PACKAGE_NAME)
+    await page.getByRole('link', {name: new RegExp(RIGID_TRACK_NAME)}).first().click()
+    await expect(page).toHaveURL(new RegExp(`/produccion/vias/${created.rigidTrack.id}$`))
+    await page.getByRole('link', {name: 'Ver en el mapa'}).click()
+    const map = page.getByRole('img', {name: /^Mapa de producción de /})
+    await expect(map).toBeVisible()
+    await expect(map.locator('[data-kind="pole"][data-rigid="true"]')).toHaveCount(2)
+    await expect(map.locator('[data-part="CANTILEVER"]')).toHaveCount(0)
+    // Montados los dos; les queda la puesta a tierra, que es de todos los apoyos: ya no están pendientes.
+    await expect(map.locator('[data-part="POLE"]:not([data-state="PENDING"])')).toHaveCount(2)
+    const span = map.locator('[data-kind="span"]')
+    await expect(span).toHaveCount(1)
+    await expect(span).toHaveAttribute('data-system', 'RIGID')
+    await expect(span).toHaveAttribute('data-state', 'IN_PROGRESS')
+    await expect(map.locator('[data-kind="rigid-bar"]')).toHaveCount(1)
+    await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('Catenaria rígida')).toBeVisible()
+
+    // Y el mismo mapa en el backoffice, sin volver a entrar.
+    const [backoffice] = await Promise.all([
+        context.waitForEvent('page'),
+        page.getByRole('link', {name: 'Abrir en el backoffice'}).click(),
+    ])
+    expect(backoffice.url().startsWith(BACKOFFICE_URL)).toBe(true)
+    const drawing = backoffice.locator(`#map-drawing-${created.rigidTrack.id} svg`)
+    await expect(drawing).toBeVisible(FIRST_VISIT)
+    await expect(drawing.locator('[data-kind="pole"][data-rigid="true"]')).toHaveCount(2)
+    await expect(drawing.locator('[data-kind="rigid-bar"]')).toHaveCount(1)
+    await expect(drawing.locator('[data-kind="span"]')).toHaveAttribute('data-system', 'RIGID')
 })
