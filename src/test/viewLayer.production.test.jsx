@@ -7,8 +7,9 @@ import {errorMessage} from '../ui/errors/messages.js'
 import {ConflictError} from '../api/errors.js'
 import {
     axisOf, bandOf, cantileversOf, colorsOf, deviceSlots, deviceX, frameOf, geometryOf, labelledPoles, laneCount, laneY, MARGIN, MAX_SCALED_WIDTH,
-    pendingOfRun, segmentsOf, STATE_COLORS, STEP, xOf,
+    pendingOfRun, segmentsOf, spanShape, STATE_COLORS, STEP, xOf,
 } from '../features/production/productionMap.js'
+import {appliesToWireRun} from '../api/production/enums.js'
 import {activitiesByStage} from '../features/production/productionTexts.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
@@ -823,6 +824,125 @@ describe('el material gastado en un parte', () => {
 })
 
 describe('produccion/cantones, planificacion y actividades: lo de quien supervisa', () => {
+    it('un tramo dice su sistema: se elige en el alta, se cambia al modificar, y al registrar solo se ofrecen los de la actividad', async () => {
+        const runs = [
+            {id: RUN, code: 'C-01', trackId: 7, executionPackageId: 4, startKp: 1000, endKp: 2200.5, lengthM: 1200.5, notes: null, enabled: true, version: 2},
+            {id: 'r2', code: 'R-01', trackId: 7, executionPackageId: 4, startKp: 0, endKp: 800, lengthM: 800, notes: null, enabled: true, version: 0,
+                system: 'RIGID'},
+            {id: 'r3', code: 'Z-01', trackId: 7, executionPackageId: 4, startKp: 0, endKp: 10, lengthM: 10, notes: null, enabled: true, version: 0,
+                system: 'THIRD_RAIL'},
+        ]
+        const activities = [
+            {...ACTIVITIES[1], wireSystems: ['FLEXIBLE']},
+            {id: 'a3', code: 'RIGID_BAR_ASSEMBLY', name: 'Montaje de barras de carril conductor', sortOrder: 102, scope: 'WIRE_RUN', applicability: 'ALL',
+                unit: 'METRE', weight: 5, active: true, version: 0, stage: 'WIRING', wireSystems: ['RIGID']},
+            {id: 'a4', code: 'RIGID_SUPPORT', name: 'Montaje de soportes de catenaria rígida', sortOrder: 52, scope: 'PROFILE', applicability: 'RIGID',
+                unit: 'UNIT', weight: 4, active: true, version: 0, stage: 'POLE', wireSystems: []},
+        ]
+        const calls = useProduction({respond: {
+            wireRuns: (call) => HttpResponse.json(pageOf(runs, call.url)),
+            activities: () => HttpResponse.json(activities),
+        }})
+        const {user, unmount} = renderRoute('/produccion/cantones', {session: loginAs('produccion.responsable')})
+
+        // El que no lo dice (un servicio anterior) es catenaria flexible; uno que no se conoce, «Desconocido».
+        const table = await screen.findByRole('table', {name: 'Cantones'})
+        expect(await findRow(table, 'C-01')).toHaveTextContent('Catenaria flexible')
+        expect(rowOf(table, 'R-01')).toHaveTextContent('Catenaria rígida')
+        expect(rowOf(table, 'Z-01')).toHaveTextContent('Desconocido')
+
+        // El alta: el de siempre no viaja (lo pone el servicio); otro, sí.
+        await user.click(screen.getByRole('button', {name: 'Nuevo cantón'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Nuevo cantón'})
+        await user.type(within(dialog).getByRole('textbox', {name: 'Código'}), 'F-01')
+        await user.click(within(dialog).getByRole('combobox', {name: 'Vía'}))
+        await user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        await user.click(within(dialog).getByRole('combobox', {name: 'Sistema'}))
+        // Con espera: el desplegable de la vía puede seguir cerrándose.
+        await waitFor(() => expect(screen.getAllByRole('option').map((option) => option.textContent))
+            .toEqual(['Catenaria flexible', 'Catenaria tranviaria', 'Catenaria rígida', 'Feeder', 'Retorno']))
+        await user.click(screen.getByRole('option', {name: 'Feeder'}))
+        await user.type(within(dialog).getByRole('textbox', {name: 'KP inicial'}), '0')
+        await user.type(within(dialog).getByRole('textbox', {name: 'KP final'}), '500')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({trackId: 7, code: 'F-01', startKp: 0, endKp: 500, system: 'FEEDER'})
+
+        // Modificar: solo viaja si es otro.
+        await user.click(await screen.findByRole('button', {name: 'Modificar R-01'}))
+        const editor = await screen.findByRole('dialog', {name: 'Modificar R-01'})
+        await user.click(within(editor).getByRole('combobox', {name: 'Sistema'}))
+        await user.click(await screen.findByRole('option', {name: 'Catenaria tranviaria'}))
+        await user.click(within(editor).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(2))
+        expect(writes(calls)[1].body).toEqual({system: 'TRAMWAY', version: 0})
+        unmount()
+
+        // Las cuentas: una actividad que no dice sus sistemas (un servicio anterior) vale para todos.
+        expect(appliesToWireRun(activities[0], runs[0])).toBe(true)
+        expect(appliesToWireRun(activities[0], runs[1])).toBe(false)
+        expect(appliesToWireRun(activities[1], runs[1])).toBe(true)
+        expect(appliesToWireRun(ACTIVITIES[1], runs[1])).toBe(true)
+
+        // Al registrar, cada actividad ofrece solo los tramos de su sistema.
+        const second = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+        await second.user.click(await screen.findByRole('button', {name: 'Registrar avance'}))
+        const entries = await screen.findByRole('dialog', {name: 'Registrar avance en PR-000042'})
+        await second.user.click(within(entries).getByRole('combobox', {name: 'Actividad'}))
+        await second.user.click(await screen.findByRole('option', {name: 'Montaje de barras de carril conductor'}))
+        await second.user.click(within(entries).getByRole('combobox', {name: 'Vía'}))
+        await second.user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        await second.user.click(await within(entries).findByRole('combobox', {name: 'Cantón'}))
+        await waitFor(() => expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['R-01']))
+        await second.user.click(screen.getByRole('option', {name: 'R-01'}))
+        expect(within(entries).getByText(/^Catenaria rígida · Longitud: 800 m/)).toBeInTheDocument()
+        second.unmount()
+
+        // El catálogo dice a qué sistemas aplica una de tendido, y a qué apoyos una de perfil.
+        renderRoute('/produccion/actividades', {session: loginAs('produccion.lector')})
+        const catalogue = await screen.findByRole('table', {name: 'Actividades de obra'})
+        expect(await findRow(catalogue, 'Montaje de barras de carril conductor')).toHaveTextContent('Catenaria rígida')
+        expect(rowOf(catalogue, 'Tendido de sustentador')).toHaveTextContent('Catenaria flexible')
+        expect(rowOf(catalogue, 'Montaje de soportes de catenaria rígida')).toHaveTextContent('Soportes de catenaria rígida')
+    })
+
+    it('el mapa dibuja la rígida como barra y sin poste, y la tranviaria sin sustentador ni péndolas', async () => {
+        const map = {
+            ...MAP,
+            poles: [{...MAP.poles[0], rigid: true}, {...MAP.poles[1], rigid: true}, MAP.poles[2]],
+            spans: [{index: 0, lengthM: 50, state: 'IN_PROGRESS', wireRuns: ['R-01'], system: 'RIGID'},
+                {index: 1, lengthM: 50, state: 'DONE', wireRuns: ['T-01'], system: 'TRAMWAY'}],
+            wireRuns: [{...MAP.wireRuns[0], code: 'R-01', system: 'RIGID'}],
+        }
+        useProduction({respond: {map: () => HttpResponse.json(map)}})
+        renderRoute('/produccion/mapa', {session: loginAs('produccion.lector')})
+
+        const drawing = await screen.findByRole('img', {name: /^Mapa de producción de VIA 1/})
+        const spans = [...drawing.querySelectorAll('[data-kind="span"]')]
+        expect(spans.map((span) => span.getAttribute('data-system'))).toEqual(['RIGID', 'TRAMWAY'])
+        // La rígida: una barra, sin sustentador ni péndolas.
+        expect(spans[0].querySelector('[data-kind="rigid-bar"]')).not.toBeNull()
+        expect(spans[0].querySelector('path')).toBeNull()
+        expect(spans[0].querySelectorAll('line')).toHaveLength(0)
+        expect(spans[0].querySelector('title').textContent).toBe('Vano 68-2.05 – 68-2.10 · 50 m · Catenaria rígida · Tendido: En curso (R-01)')
+        // La tranviaria: solo el hilo de contacto.
+        expect(spans[1].querySelector('path')).toBeNull()
+        expect(spans[1].querySelectorAll('line')).toHaveLength(1)
+        expect(spans[1].querySelector('[data-kind="rigid-bar"]')).toBeNull()
+        // Un soporte de rígida cuelga del techo: ni macizo ni ménsulas, y lo dice.
+        const poles = [...drawing.querySelectorAll('[data-kind="pole"]')]
+        expect(poles.map((pole) => pole.getAttribute('data-rigid'))).toEqual(['true', 'true', null])
+        expect(poles[0].querySelector('[data-part="FOUNDATION"]')).toBeNull()
+        expect(poles[0].querySelector('[data-part="CANTILEVER"]')).toBeNull()
+        expect(poles[0].querySelector('[data-part="POLE"]')).toHaveAttribute('data-state', 'IN_PROGRESS')
+        expect(poles[0].querySelector('title').textContent).toContain('soporte de catenaria rígida')
+        expect(drawing.querySelector('[data-kind="wire-run"] title').textContent).toContain('Cantón R-01 · Catenaria rígida')
+        expect(rowOf(screen.getByRole('table', {name: /^Cantones de VIA 1/}), 'R-01')).toHaveTextContent('Catenaria rígida')
+        // Las cuentas: lo que no se conoce se dibuja como la flexible.
+        expect([spanShape({system: 'RIGID'}), spanShape({system: 'TRAMWAY'}), spanShape({system: 'MAGLEV'}), spanShape({})])
+            .toEqual(['RIGID', 'TRAMWAY', 'FLEXIBLE', 'FLEXIBLE'])
+    })
+
     it('los cantones se leen con production-read; el alta comprueba lo evidente y la propuesta da de alta lo que no existe', async () => {
         const calls = useProduction()
         const {user, unmount} = renderRoute('/produccion/cantones', {session: loginAs('produccion.encargado')})

@@ -2,7 +2,7 @@ import {Anchor, Button, Center, Group, Loader, MultiSelect, Stack, Switch, Text,
 import {IconRefresh, IconStack2} from '@tabler/icons-react'
 import {useQueryClient} from '@tanstack/react-query'
 import {Link, useSearchParams} from 'react-router'
-import {MAP_STATE, WORK_STAGE} from '../../api/production/enums.js'
+import {MAP_STATE, WIRE_SYSTEM, WORK_STAGE, wireSystemOf} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
 import DataTable from '../../ui/DataTable.jsx'
 import {errorMessage} from '../../ui/errors/messages.js'
@@ -70,6 +70,7 @@ function TrackMapSection({trackId, names, map, frame}) {
     const trackName = names.trackName(trackId)
     const wireColumns = [
         {key: 'code', label: 'Cantón', render: (run) => run.code},
+        {key: 'system', label: 'Sistema', render: (run) => WIRE_SYSTEM.label(wireSystemOf(run))},
         {key: 'kp', label: 'KP', render: (run) => `${formatKp(run.startKp)} a ${formatKp(run.endKp)}`},
         {key: 'length', label: 'Longitud', render: (run) => quantityText(run.lengthM, 'METRE')},
         {key: 'progress', label: 'Avance', render: (run) => <ProgressBar ratio={run.ratio} label={`Avance del cantón ${run.code}`}/>},

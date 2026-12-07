@@ -1,8 +1,9 @@
-import {Badge, Button, CloseButton, Group, Modal, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title, Tooltip} from '@mantine/core'
+import {Badge, Button, CloseButton, Group, Modal, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title, Tooltip} from '@mantine/core'
 import {useForm} from '@mantine/form'
 import {useDebouncedValue} from '@mantine/hooks'
 import {IconHistory, IconPencil, IconPlus, IconTrash, IconWand} from '@tabler/icons-react'
 import {useState} from 'react'
+import {DEFAULT_WIRE_SYSTEM, WIRE_SYSTEM, wireSystemOf} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
 import {newWireRunRequest, wireRunFromProposal, wireRunPatch, wireRunRevisionsPath} from '../../api/production/wireRuns.js'
 import {P} from '../../auth/permissions.js'
@@ -25,7 +26,8 @@ const SEARCH_DELAY_MS = 300
 
 /**
  * produccion/cantones: los cantones, el tramo de hilo entre dos anclajes de una vía (el port de
- * WireRunsView). Sobre ellos se miden en metros el tendido, el pendolado y la regulación. Son de
+ * WireRunsView). Sobre ellos se miden en metros el tendido, el pendolado y la regulación; cada uno dice su sistema
+ * (flexible, tranviaria, rígida, feeder o retorno), y solo le aplican las actividades de ese sistema. Son de
  * mto-production: mto-configuration no los tiene. Paginados, buscados y filtrados en el servidor.
  *
  * Escribirlos pide production-supervise y production-write. «Proponer desde los anclajes» pide al
@@ -68,6 +70,7 @@ export default function WireRunsPage({title}) {
     const columns = [
         {key: 'code', label: 'Cantón', sortField: 'code', render: (run) => run.code},
         {key: 'track', label: 'Vía', sortField: 'trackId', render: (run) => names.trackName(run.trackId)},
+        {key: 'system', label: 'Sistema', render: (run) => WIRE_SYSTEM.label(wireSystemOf(run))},
         {key: 'start', label: 'KP inicial', sortField: 'startKp', render: (run) => formatKp(run.startKp)},
         {key: 'end', label: 'KP final', sortField: 'endKp', render: (run) => formatKp(run.endKp)},
         {key: 'length', label: 'Longitud', sortField: 'lengthM', render: (run) => quantityText(run.lengthM, 'METRE')},
@@ -126,8 +129,16 @@ export default function WireRunsPage({title}) {
     )
 }
 
+/** Los sistemas que se ofrecen, y el leído aunque esta aplicación no lo conozca, para que vuelva como llegó. */
+function systemOptions(run) {
+    const options = WIRE_SYSTEM.selectable()
+    const read = run ? wireSystemOf(run) : null
+    return read && !WIRE_SYSTEM.isKnown(read) ? [...options, {value: read, label: read}] : options
+}
+
 /**
- * El alta y la modificación de un cantón. Su vía no cambia después del alta. Sin longitud, el servicio
+ * El alta y la modificación de un cantón. Dice su sistema (catenaria flexible, tranviaria o rígida, o un tramo de
+ * feeder o de retorno), del que salen las actividades que le aplican; cambia mientras no tenga avance (409 PRG-001). Su vía no cambia después del alta. Sin longitud, el servicio
  * pone la distancia entre los dos kp; el kp final no es anterior al inicial. Un código repetido en la vía
  * es un 409 WRN-409 con el diálogo abierto.
  */
@@ -143,6 +154,7 @@ function WireRunEditorModal({run, names, initialTrackId, onClose}) {
             lengthM: run?.lengthM === null || run?.lengthM === undefined ? '' : String(run.lengthM),
             notes: run?.notes ?? '',
             enabled: run?.enabled !== false,
+            system: run ? wireSystemOf(run) : DEFAULT_WIRE_SYSTEM,
         },
         validate: {
             code: requiredText('El código es obligatorio', WIRE_RUN_LENGTHS.code),
@@ -180,6 +192,10 @@ function WireRunEditorModal({run, names, initialTrackId, onClose}) {
                         {creating
                             ? <ReferenceSelect label="Vía" withAsterisk options={names.trackOptions} {...form.getInputProps('trackId')}/>
                             : <TextInput label="Vía" readOnly value={names.trackName(run.trackId)} description="No cambia"/>}
+                        <Select label="Sistema" allowDeselect={false} data={systemOptions(run)}
+                                description={creating ? 'Lo que se tiende en él: de ello salen sus actividades'
+                                    : 'Solo cambia mientras no tenga avance registrado'}
+                                {...form.getInputProps('system')}/>
                         <TextInput label="KP inicial" withAsterisk description="En metros, como en Infraestructura" {...form.getInputProps('startKp')}/>
                         <TextInput label="KP final" withAsterisk {...form.getInputProps('endKp')}/>
                         <TextInput label="Longitud (m)" withAsterisk={!creating}

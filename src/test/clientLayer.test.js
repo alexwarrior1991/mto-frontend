@@ -27,17 +27,7 @@ import {
 import {findLovResource, LOV_RESOURCES} from '../api/configuration/lovResources.js'
 import {activityPatch, listActivities, listTargets, listTeams as listProductionTeams, patchActivity, putTarget, removeTarget, searchElements} from '../api/production/catalogue.js'
 import {
-    CELL_STATE,
-    MAP_STATE,
-    isDraft,
-    isMeasuredOnWireRuns,
-    isRemovableMaterial,
-    isSubmitted,
-    isSyncableMaterial,
-    MATERIAL_SYNC_STATUS,
-    PROGRESS_STATUS,
-    REPORT_STATUS,
-    WORK_STAGE,
+    CELL_STATE, MAP_STATE, MATERIAL_SYNC_STATUS, PROGRESS_STATUS, REPORT_STATUS, WIRE_SYSTEM, WORK_APPLICABILITY, WORK_STAGE, isDraft, isMeasuredOnWireRuns, isRemovableMaterial, isSubmitted, isSyncableMaterial, wireSystemOf,
 } from '../api/production/enums.js'
 import {progressByTrack, progressSummary, teamPerformance, trackMap, trackProgress} from '../api/production/progress.js'
 import {
@@ -4790,6 +4780,20 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
         expect([patches[0].headers.get('content-type'), json(patches[0])]).toEqual(
             [MERGE_PATCH, {lengthM: 1215, notes: 'Medido', enabled: false, version: 2}])
         expect(deletes[0].url.pathname).toBe(`${BASE}/wire-runs/${RUN}`)
+
+        // El sistema de un tramo: en el alta viaja si no es el de siempre; al modificar, solo si es otro que el leído
+        // (y el que no lo dice, de un servicio anterior, es catenaria flexible).
+        expect(newWireRunRequest({code: 'R-01', trackId: 7, startKp: '0', endKp: '800', lengthM: '', notes: '', system: 'RIGID'}))
+            .toEqual({trackId: 7, code: 'R-01', startKp: 0, endKp: 800, system: 'RIGID'})
+        expect(newWireRunRequest({code: 'C-09', trackId: 7, startKp: '0', endKp: '800', lengthM: '', notes: '', system: 'FLEXIBLE'}))
+            .toEqual({trackId: 7, code: 'C-09', startKp: 0, endKp: 800})
+        const same = {code: 'C-01', startKp: '1000', endKp: '2200.5', lengthM: '1200.5', notes: '', enabled: true}
+        expect(wireRunPatch(run, {...same, system: 'FLEXIBLE'})).toBeNull()
+        expect(wireRunPatch(run, {...same, system: 'TRAMWAY'})).toEqual({system: 'TRAMWAY', version: 2})
+        expect(wireRunPatch({...run, system: 'RIGID'}, {...same, system: 'RIGID'})).toBeNull()
+        expect([WIRE_SYSTEM.label('RIGID'), WIRE_SYSTEM.label('THIRD_RAIL'), wireSystemOf({}), wireSystemOf({system: 'RETURN'})])
+            .toEqual(['Catenaria rígida', 'Desconocido', 'FLEXIBLE', 'RETURN'])
+        expect(WORK_APPLICABILITY.label('CONVENTIONAL')).toBe('Apoyos con poste')
     })
 
     it('el catálogo: una actividad se cambia por su código, un objetivo se pone por paquete y actividad, y los equipos y elementos se leen', async () => {

@@ -1,4 +1,4 @@
-import {ELEMENT_TYPE, MAP_STATE, WORK_STAGE} from '../../api/production/enums.js'
+import {ELEMENT_TYPE, MAP_STATE, WIRE_SYSTEM, WORK_STAGE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
 import {formatQuantity} from '../../ui/format.js'
 import {countText, join, quantityText, ratioText} from './productionTexts.js'
@@ -282,6 +282,7 @@ const POLE_STAGES = ['FOUNDATION', 'POLE', 'CANTILEVER']
 export function poleTitle(pole) {
     const head = join(pole.code, pole.kp === null || pole.kp === undefined ? null : `KP ${formatKp(pole.kp)}`,
         pole.state ? MAP_STATE.label(pole.state) : 'Nada que hacer',
+        pole.rigid ? 'soporte de catenaria rígida' : null,
         pole.anchorage ? 'anclaje de catenaria' : null, pole.portal ? 'pórtico' : null,
         Number(pole.cantilevers) > 0 ? countText(pole.cantilevers, 'ménsula', 'ménsulas') : null,
         pole.enabled === false ? 'retirado en el origen' : null)
@@ -297,8 +298,10 @@ export function spanTitle(span, fromPole, toPole) {
     const tendido = span.state
         ? `Tendido: ${MAP_STATE.label(span.state)} (${(span.wireRuns ?? []).join(', ')})`
         : 'Sin cantón dado de alta'
+    // La catenaria flexible es la de siempre y no se dice; la rígida y la tranviaria, sí.
+    const system = span.system && span.system !== 'FLEXIBLE' ? WIRE_SYSTEM.label(span.system) : null
     return join(`Vano ${fromPole?.code ?? ''} – ${toPole?.code ?? ''}`,
-        span.lengthM === null || span.lengthM === undefined ? null : quantityText(span.lengthM, 'METRE'), tendido)
+        span.lengthM === null || span.lengthM === undefined ? null : quantityText(span.lengthM, 'METRE'), system, tendido)
 }
 
 export function deviceTitle(device) {
@@ -317,7 +320,8 @@ export function wireActivityText(activity, lengthM) {
 }
 
 export function wireRunTitle(run) {
-    const head = join(`Cantón ${run.code}`, `KP ${formatKp(run.startKp)} a ${formatKp(run.endKp)}`, quantityText(run.lengthM, 'METRE'),
+    const head = join(`Cantón ${run.code}`, run.system && run.system !== 'FLEXIBLE' ? WIRE_SYSTEM.label(run.system) : null,
+        `KP ${formatKp(run.startKp)} a ${formatKp(run.endKp)}`, quantityText(run.lengthM, 'METRE'),
         run.state ? `${MAP_STATE.label(run.state)} (${ratioText(run.ratio)})` : null, run.enabled === false ? 'desactivado' : null)
     return [head, ...(run.activities ?? []).map((activity) => wireActivityText(activity, run.lengthM)),
         ...(run.segments ?? []).map(segmentText)].join('\n')
@@ -326,4 +330,12 @@ export function wireRunTitle(run) {
 /** Lo que le falta a un cantón: las actividades de tendido que no están hechas del todo, en su orden. */
 export function pendingOfRun(run) {
     return (run.activities ?? []).filter((activity) => MAP_STATE.parse(activity.state) !== 'DONE').map((activity) => activity.name)
+}
+
+/**
+ * Cómo se dibuja la catenaria de un vano: la flexible, con su sustentador y sus péndolas; la tranviaria, solo el
+ * hilo de contacto; la rígida, la barra de carril conductor. Lo que esta aplicación no conoce, como la flexible.
+ */
+export function spanShape(span) {
+    return span?.system === 'RIGID' ? 'RIGID' : span?.system === 'TRAMWAY' ? 'TRAMWAY' : 'FLEXIBLE'
 }

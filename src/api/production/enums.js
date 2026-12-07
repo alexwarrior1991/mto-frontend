@@ -28,7 +28,36 @@ export const WORK_APPLICABILITY = defineEnum({
     WITH_ANCHORAGE: 'Con macizo de anclaje',
     WITH_PORTAL: 'Con pórtico',
     WITH_TENSIONING: 'Donde se ancla la catenaria',
+    CONVENTIONAL: 'Apoyos con poste',
+    RIGID: 'Soportes de catenaria rígida',
 })
+/**
+ * Lo que se tiende en un tramo: de ello depende qué actividades de tendido le aplican. El feeder y el retorno que
+ * no siguen los cantones (en un metro) son tramos de su sistema.
+ */
+export const WIRE_SYSTEM = defineEnum({
+    FLEXIBLE: 'Catenaria flexible',
+    TRAMWAY: 'Catenaria tranviaria',
+    RIGID: 'Catenaria rígida',
+    FEEDER: 'Feeder',
+    RETURN: 'Retorno',
+})
+/** El de un tramo que no lo dice (un servicio anterior): catenaria flexible, que es lo que eran todos. */
+export const DEFAULT_WIRE_SYSTEM = 'FLEXIBLE'
+
+/** El sistema de un tramo, con el de siempre si no lo dice. */
+export function wireSystemOf(run) {
+    return run?.system ?? DEFAULT_WIRE_SYSTEM
+}
+
+/**
+ * Si una actividad de tendido se hace sobre ese tramo: la que no dice a qué sistemas aplica (un servicio anterior)
+ * vale para todos, y decide el servicio.
+ */
+export function appliesToWireRun(activity, run) {
+    const systems = activity?.wireSystems
+    return !Array.isArray(systems) || systems.length === 0 || systems.includes(wireSystemOf(run))
+}
 export const PERSON_ROLE = defineEnum({LEADER: 'Jefe de equipo', LINEMAN: 'Lineman', REINFORCEMENT: 'Refuerzo'})
 /** Cómo fue la salida de almacén de una línea de material: pendiente hasta que el parte se envía. */
 export const MATERIAL_SYNC_STATUS = defineEnum({PENDING: 'Pendiente', SYNCED: 'En el almacén', FAILED: 'Sin respuesta', REJECTED: 'Rechazada'})
