@@ -444,8 +444,8 @@ test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barra
     await run.click()
     await expect(page.getByRole('option', {name: RIGID_RUN})).toHaveCount(0)
     await run.press('Escape')
+    // La vía sigue elegida al cambiar de actividad: volver a elegirla la quitaría.
     await chooseOption(page, entries, 'Actividad', 'Montaje de barras de carril conductor')
-    await chooseOption(page, entries, 'Vía', RIGID_TRACK_NAME)
     await chooseOption(page, entries, 'Cantón', RIGID_RUN)
     await entries.getByRole('textbox', {name: 'Metros'}).fill('400')
     await entries.getByRole('button', {name: 'Registrar'}).click()
