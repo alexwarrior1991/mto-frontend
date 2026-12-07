@@ -308,6 +308,9 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await expect(erection).toBeVisible()
     await expect.poll(async () => Number(await erection.getAttribute('aria-valuenow'))).toBeGreaterThan(60)
     await expect(page.getByRole('progressbar', {name: 'Avance de Tendido de sustentador'})).toBeVisible()
+    // Agrupado por fase: cada una con su avance, y sus actividades dentro.
+    await expect(page.getByRole('progressbar', {name: 'Avance de la fase Tendido'})).toBeVisible()
+    await expect(page.getByRole('region', {name: 'Fase Poste'}).getByRole('progressbar', {name: 'Avance de Izado de poste'})).toBeVisible()
 
     // La tira de su vía, por su enlace.
     await page.getByRole('link', {name: new RegExp(TRACK_NAME)}).first().click()
