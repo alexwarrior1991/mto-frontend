@@ -2,6 +2,7 @@ import {decimalOrNull, textOrNull, withoutNulls} from '../bodies.js'
 import {apiFetch} from '../http.js'
 import {buildMergePatch, MERGE_PATCH} from '../mergePatch.js'
 import {sortWithTieBreak, toPage, toPageParams} from '../paging.js'
+import {DEFAULT_WIRE_SYSTEM, wireSystemOf} from './enums.js'
 import {productionPath} from './values.js'
 
 /**
@@ -54,9 +55,16 @@ function wireRunValues(values) {
     }
 }
 
-/** El alta; sin longitud no viaja, y el servicio pone la distancia entre los dos kp. */
+/**
+ * El alta; sin longitud no viaja, y el servicio pone la distancia entre los dos kp. El sistema viaja si no es el
+ * de siempre (catenaria flexible), que es el que pone el servicio.
+ */
 export function newWireRunRequest(values) {
-    return withoutNulls({trackId: values.trackId === null || values.trackId === '' ? null : Number(values.trackId), ...wireRunValues(values)})
+    return withoutNulls({
+        trackId: values.trackId === null || values.trackId === '' ? null : Number(values.trackId),
+        ...wireRunValues(values),
+        system: values.system && values.system !== DEFAULT_WIRE_SYSTEM ? values.system : null,
+    })
 }
 
 /** El alta de uno propuesto: sus cifras tal como las dio el servicio. */
@@ -64,10 +72,14 @@ export function wireRunFromProposal(proposal) {
     return {code: proposal.code, trackId: proposal.trackId, startKp: proposal.startKp, endKp: proposal.endKp, lengthM: proposal.lengthM}
 }
 
-const WIRE_RUN_FIELDS = Object.freeze(['code', 'startKp', 'endKp', 'lengthM', 'notes', 'enabled'])
+const WIRE_RUN_FIELDS = Object.freeze(['code', 'startKp', 'endKp', 'lengthM', 'notes', 'enabled', 'system'])
 
-/** La modificación: lo cambiado, las notas vaciadas a null y la versión. Su vía no cambia. null si nada. */
+/**
+ * La modificación: lo cambiado, las notas vaciadas a null y la versión. Su vía no cambia; su sistema, solo si es
+ * otro (y el servicio lo rechaza si ya tiene avance). null si nada.
+ */
 export function wireRunPatch(original, values) {
-    return buildMergePatch(original, {...wireRunValues(values), enabled: values.enabled ?? null},
+    return buildMergePatch({...original, system: wireSystemOf(original)},
+        {...wireRunValues(values), enabled: values.enabled ?? null, system: values.system ?? wireSystemOf(original)},
         {fields: WIRE_RUN_FIELDS, numberFields: ['startKp', 'endKp', 'lengthM'], version: original.version})
 }

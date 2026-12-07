@@ -2,7 +2,7 @@ import {ActionIcon, Alert, Button, Group, Modal, MultiSelect, Select, Stack, Tab
 import {useForm} from '@mantine/form'
 import {IconTrash} from '@tabler/icons-react'
 import {useState} from 'react'
-import {isMeasuredOnWireRuns, PERSON_ROLE, WORK_SCOPE} from '../../api/production/enums.js'
+import {appliesToWireRun, isMeasuredOnWireRuns, PERSON_ROLE, WIRE_SYSTEM, WORK_SCOPE, wireSystemOf} from '../../api/production/enums.js'
 import {elementEntriesRequest, materialRequest, peopleRequest, wireRunEntryRequest} from '../../api/production/reports.js'
 import {notifyApiError} from '../../ui/errors/notifyError.js'
 import {saveErrors} from '../../ui/errors/saveErrors.js'
@@ -51,7 +51,9 @@ export function AddEntriesModal({report, names, onClose}) {
         trackId: metres ? null : trackId, type: metres ? null : activity?.scope, executionPackageId: report.executionPackageId,
     })
     const wireRuns = useWireRunsOfTrack(metres ? trackId : null)
-    const wireRun = (wireRuns.data?.content ?? []).find((run) => run.id === form.values.wireRunId) ?? null
+    // Solo los tramos del sistema de la actividad: el sustentador no se tiende en uno de rígida.
+    const offeredRuns = (wireRuns.data?.content ?? []).filter((run) => appliesToWireRun(activity, run))
+    const wireRun = offeredRuns.find((run) => run.id === form.values.wireRunId) ?? null
     // Otra actividad u otra vía son otros elementos: lo elegido se vacía.
     const change = (field) => (value) => form.setValues({[field]: value, elementIds: [], wireRunId: null})
 
@@ -93,9 +95,10 @@ export function AddEntriesModal({report, names, onClose}) {
                     {activity && trackId && metres && (
                         <>
                             <Select label="Cantón" withAsterisk searchable
-                                    nothingFoundMessage={wireRuns.isPending ? 'Cargando…' : 'Esa vía no tiene cantones activos'}
-                                    data={(wireRuns.data?.content ?? []).map((run) => ({value: run.id, label: run.code}))}
-                                    description={wireRun ? `Longitud: ${quantityText(wireRun.lengthM, 'METRE')}` : null}
+                                    nothingFoundMessage={wireRuns.isPending ? 'Cargando…' : 'Esa vía no tiene cantones activos a los que aplique'}
+                                    data={offeredRuns.map((run) => ({value: run.id, label: run.code}))}
+                                    description={wireRun
+                                        ? `${WIRE_SYSTEM.label(wireSystemOf(wireRun))} · Longitud: ${quantityText(wireRun.lengthM, 'METRE')}` : null}
                                     {...form.getInputProps('wireRunId')}/>
                             <Group grow align="flex-start">
                                 <TextInput label="Desde KP" description={wireRun ? `El cantón empieza en ${formatKp(wireRun.startKp)}` : 'En metros'}

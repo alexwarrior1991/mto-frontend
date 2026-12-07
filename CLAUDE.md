@@ -827,6 +827,16 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     `stock-read`, `#id`. Si al sincronizar el almacén sigue sin
     hacer la salida (el servicio responde 200 igual), se avisa en amarillo con su motivo, no como hecho. El envío del
     parte nunca falla por su material.
+  - **Cada tramo de tendido dice su sistema, y cada actividad de tendido, a cuáles aplica** (`WIRE_SYSTEM`: catenaria
+    flexible, tranviaria o rígida, feeder o retorno; `system` de un tramo y `wireSystems` de una actividad). Sirve
+    para una obra de metro, donde la rígida no lleva sustentador ni péndolas y el feeder y el retorno van por tramos
+    propios. El editor de un cantón lo elige («Sistema»): en el alta viaja si no es el de siempre (flexible, que pone
+    el servicio) y al modificar, solo si es otro; con avance registrado el servicio no lo cambia (409 `PRG-001`).
+    «Registrar avance» ofrece solo los tramos del sistema de la actividad (`appliesToWireRun`), y el catálogo dice en
+    «Aplica a» los sistemas de una actividad de tendido. Un tramo o una actividad que no lo dicen (un servicio
+    anterior) son los de siempre: flexible, y vale para todos. El mapa dibuja cada vano como es (`spanShape`: la
+    rígida, una barra; la tranviaria, solo el hilo de contacto) y un soporte de rígida (`pole.rigid`) colgado del
+    techo, sin poste ni ménsula. Qué aplica a qué lo decide el servicio.
   - **Cantones, planificación y actividades** se escriben con `production-supervise` **y** `production-write`
     (borrar un cantón y quitar un objetivo, con `production-delete`). Un cantón no cambia de vía; sin longitud
     el servicio pone la distancia entre sus kp. La propuesta desde los anclajes la calcula el servicio con el

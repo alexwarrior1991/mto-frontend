@@ -1,5 +1,5 @@
 import {formatKp} from '../../api/production/values.js'
-import {REPORT_STATUS, WORK_SHIFT, WORK_STAGE, WORK_UNIT} from '../../api/production/enums.js'
+import {REPORT_STATUS, WIRE_SYSTEM, WORK_SHIFT, WORK_STAGE, WORK_UNIT} from '../../api/production/enums.js'
 import {formatDate, formatPercent, formatQuantity} from '../../ui/format.js'
 
 /** Lo que dicen las pantallas de producción: recuentos, cantidades con su unidad y las líneas del historial. */
@@ -60,7 +60,8 @@ export function describeReport(report) {
 }
 
 export function describeWireRun(run) {
-    return join(run.code, `kp ${formatKp(run.startKp)} a ${formatKp(run.endKp)}`, quantityText(run.lengthM, 'METRE'),
+    return join(run.code, run.system ? WIRE_SYSTEM.label(run.system) : null, `kp ${formatKp(run.startKp)} a ${formatKp(run.endKp)}`,
+        quantityText(run.lengthM, 'METRE'),
         run.enabled === false ? 'Desactivado' : null)
 }
 

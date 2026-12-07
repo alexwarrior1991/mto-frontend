@@ -3,7 +3,7 @@ import {MAP_STATE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
 import {
     bandOf, CANTILEVER_STEP, cantileversOf, colorsOf, deviceSlots, deviceTitle, deviceX, dropperXs, geometryOf, labelledPoles, LANE_HEIGHT, MAST_OFFSET,
-    messengerPath, poleTitle, segmentsOf, spanTitle, STATE_COLORS, wireRunTitle,
+    messengerPath, poleTitle, segmentsOf, spanShape, spanTitle, STATE_COLORS, wireRunTitle,
 } from './productionMap.js'
 import {quantityText, ratioText, ratioValue} from './productionTexts.js'
 
@@ -103,13 +103,22 @@ function Span({span, from, to, fromX, toX, geometry}) {
     const none = MAP_STATE.parse(span.state) === null
     const colors = colorsOf(span.state)
     const dash = none ? '5 5' : undefined
+    // La catenaria como es: la rígida es una barra, la tranviaria no lleva sustentador ni péndolas.
+    const shape = spanShape(span)
     return (
-        <g data-kind="span" data-index={span.index} data-state={span.state ?? ''}>
+        <g data-kind="span" data-index={span.index} data-state={span.state ?? ''} data-system={span.system ?? ''}>
             <title>{spanTitle(span, from, to)}</title>
-            <path d={messengerPath(fromX, toX, geometry.messengerY)} fill="none" stroke={colors.stroke} strokeWidth={2} strokeDasharray={dash}/>
-            <line x1={fromX} y1={geometry.contactY} x2={toX} y2={geometry.contactY} stroke={colors.stroke} strokeWidth={2.5}
-                  strokeDasharray={dash}/>
-            {!none && dropperXs(fromX, toX).map((dropper) => (
+            {shape === 'FLEXIBLE' && (
+                <path d={messengerPath(fromX, toX, geometry.messengerY)} fill="none" stroke={colors.stroke} strokeWidth={2} strokeDasharray={dash}/>
+            )}
+            {shape === 'RIGID' ? (
+                <rect data-kind="rigid-bar" x={Math.min(fromX, toX)} y={geometry.contactY - 5} width={Math.abs(toX - fromX)} height={7} rx={1.5}
+                      fill={colors.fill === 'none' ? STATE_COLORS.PENDING.fill : colors.fill} stroke={colors.stroke} strokeWidth={1.5}/>
+            ) : (
+                <line x1={fromX} y1={geometry.contactY} x2={toX} y2={geometry.contactY} stroke={colors.stroke} strokeWidth={2.5}
+                      strokeDasharray={dash}/>
+            )}
+            {!none && shape === 'FLEXIBLE' && dropperXs(fromX, toX).map((dropper) => (
                 <line key={dropper.x} x1={dropper.x} y1={geometry.messengerY + dropper.drop} x2={dropper.x} y2={geometry.contactY}
                       stroke={colors.stroke} strokeWidth={1}/>
             ))}
@@ -128,6 +137,20 @@ function Pole({pole, x, labelled, geometry}) {
     const foundation = pole.parts?.FOUNDATION
     const cantilevers = cantileversOf(pole)
     const mastColors = colorsOf(pole.parts?.POLE?.state)
+    if (pole.rigid) {
+        // Un soporte de catenaria rígida cuelga del techo del túnel: ni poste ni ménsula.
+        const fill = mastColors.fill === 'none' ? STATE_COLORS.PENDING.fill : mastColors.fill
+        return (
+            <g data-kind="pole" data-rigid="true" data-id={pole.id} data-state={pole.state ?? ''} opacity={pole.enabled === false ? 0.45 : 1}>
+                <title>{poleTitle(pole)}</title>
+                <rect x={x - 16} y={poleTop - 4} width={32} height={5} rx={1} fill="#adb5bd"/>
+                <rect data-part="POLE" data-state={pole.parts?.POLE?.state ?? ''} x={x - 3} y={poleTop + 1} width={6} height={contactY - poleTop - 6}
+                      rx={1} fill={fill} stroke={mastColors.stroke} strokeWidth={1.5}/>
+                {labelled && <text {...TEXT.code} x={x} y={groundY + 30}>{pole.code}</text>}
+                {labelled && pole.kp !== null && pole.kp !== undefined && <text {...TEXT.kp} x={x} y={groundY + 44}>{formatKp(pole.kp)}</text>}
+            </g>
+        )
+    }
     return (
         <g data-kind="pole" data-id={pole.id} data-state={pole.state ?? ''} opacity={pole.enabled === false ? 0.45 : 1}>
             <title>{poleTitle(pole)}</title>

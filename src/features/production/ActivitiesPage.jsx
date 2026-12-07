@@ -3,7 +3,7 @@ import {useForm} from '@mantine/form'
 import {IconHistory, IconPencil} from '@tabler/icons-react'
 import {useState} from 'react'
 import {activityPatch, activityRevisionsPath} from '../../api/production/catalogue.js'
-import {WORK_APPLICABILITY, WORK_SCOPE, WORK_STAGE, WORK_UNIT} from '../../api/production/enums.js'
+import {WIRE_SYSTEM, WORK_APPLICABILITY, WORK_SCOPE, WORK_STAGE, WORK_UNIT} from '../../api/production/enums.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
 import DataTable from '../../ui/DataTable.jsx'
@@ -15,6 +15,12 @@ import RowActionButton from '../../ui/RowActionButton.jsx'
 import {ACTIVITY_LENGTHS, figure, requiredText} from './productionForms.js'
 import {describeActivity} from './productionTexts.js'
 import {useActivities, useSaveActivity} from './useProduction.js'
+
+/** A qué aplica: una de tendido, a sus sistemas (catenaria flexible, rígida…); las demás, a lo que dice su aplicabilidad. */
+function appliesToText(activity) {
+    const systems = activity.wireSystems ?? []
+    return systems.length > 0 ? systems.map((system) => WIRE_SYSTEM.label(system)).join(', ') : WORK_APPLICABILITY.label(activity.applicability)
+}
 
 /**
  * produccion/actividades: el catálogo de actividades de la obra, en su orden habitual de montaje (el port
@@ -36,7 +42,7 @@ export default function ActivitiesPage({title}) {
         {key: 'stage', label: 'Fase', render: (activity) => WORK_STAGE.label(activity.stage)},
         {key: 'scope', label: 'Se mide sobre', render: (activity) => WORK_SCOPE.label(activity.scope)},
         {key: 'unit', label: 'Unidad', render: (activity) => WORK_UNIT.label(activity.unit)},
-        {key: 'applies', label: 'Aplica a', render: (activity) => WORK_APPLICABILITY.label(activity.applicability)},
+        {key: 'applies', label: 'Aplica a', render: (activity) => appliesToText(activity)},
         {key: 'weight', label: 'Peso', render: (activity) => formatQuantity(activity.weight)},
         {key: 'active', label: 'Estado', render: (activity) => (
             <Badge variant="light" color={activity.active ? 'green' : 'gray'}>{activity.active ? 'Activa' : 'Inactiva'}</Badge>
