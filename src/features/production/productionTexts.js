@@ -1,5 +1,5 @@
 import {formatKp} from '../../api/production/values.js'
-import {REPORT_STATUS, WORK_SHIFT, WORK_UNIT} from '../../api/production/enums.js'
+import {REPORT_STATUS, WORK_SHIFT, WORK_STAGE, WORK_UNIT} from '../../api/production/enums.js'
 import {formatDate, formatPercent, formatQuantity} from '../../ui/format.js'
 
 /** Lo que dicen las pantallas de producción: recuentos, cantidades con su unidad y las líneas del historial. */
@@ -72,4 +72,24 @@ export function describeActivity(activity) {
 /** El color del estado de un parte: gris en borrador, azul enviado, verde aprobado. */
 export function reportStatusColor(status) {
     return {DRAFT: 'gray', SUBMITTED: 'blue', APPROVED: 'green'}[status] ?? 'gray'
+}
+
+/**
+ * Las actividades del panel agrupadas por su fase, en el orden de la obra: cada grupo con el avance de su fase
+ * tal como lo da el servicio (`stages`; nulo si la fase no tiene nada que hacer). Una fase que esta aplicación no
+ * conoce va al final. Nulo de un servicio anterior, que no dice fases: el panel se queda entonces en una lista.
+ */
+export function activitiesByStage(summary) {
+    const activities = summary?.activities ?? []
+    if (!Array.isArray(summary?.stages) || activities.some((activity) => !activity.stage)) {
+        return null
+    }
+    const order = [...WORK_STAGE.values, ...new Set(activities.map((activity) => activity.stage).filter((stage) => !WORK_STAGE.isKnown(stage)))]
+    return order
+        .map((stage) => ({
+            stage,
+            progress: summary.stages.find((row) => row.stage === stage) ?? null,
+            activities: activities.filter((activity) => activity.stage === stage),
+        }))
+        .filter((group) => group.activities.length > 0)
 }

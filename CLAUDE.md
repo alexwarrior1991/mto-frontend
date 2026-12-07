@@ -764,7 +764,11 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
 - **El avance de la obra es de `mto-production`, y aquí no se calcula nada.** `produccion/*`, con
   `production-read`; el grupo «Producción» del menú.
   - **El panel** (`produccion`) pinta lo que da el servicio: el total ponderado, cada actividad con lo hecho
-    de lo aplicable, lo previsto a hoy y si va adelantada, en plazo o atrasada, y cada vía con su enlace. Solo
+    de lo aplicable, lo previsto a hoy y si va adelantada, en plazo o atrasada, y cada vía con su enlace. Las
+    actividades van **agrupadas por fase** (cimentación, poste, ménsulas, tendido, equipos; `activitiesByStage`), en
+    el orden de la obra y cada fase con su avance, su previsto y su estado tal como los da el servicio (`stages`);
+    una fase sin nada que hacer lo dice, y una que no se conoce va al final. De un servicio anterior, que no dice
+    fases, una sola lista, como antes. El catálogo de actividades enseña la fase de cada una (`stage`), que no cambia. Solo
     cuenta lo de partes enviados o aprobados. Con un paquete elegido viaja `executionPackageId`; «Actualizar»
     lo vuelve a pedir, sin sondeo.
   - **El mapa de producción** (`produccion/mapa`, «Mapa» en el menú; el port de `ProductionMapView`) dibuja una

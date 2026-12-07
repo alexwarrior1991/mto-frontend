@@ -9,6 +9,7 @@ import {
     axisOf, bandOf, cantileversOf, colorsOf, deviceSlots, deviceX, frameOf, geometryOf, labelledPoles, laneCount, laneY, MARGIN, MAX_SCALED_WIDTH,
     pendingOfRun, segmentsOf, STATE_COLORS, STEP, xOf,
 } from '../features/production/productionMap.js'
+import {activitiesByStage} from '../features/production/productionTexts.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
 import {loginAs, sessionWith} from './session.js'
@@ -28,9 +29,9 @@ const RUN = '708192a3-0000-4000-8000-000000000003'
 
 const ACTIVITIES = [
     {id: 'a1', code: 'FOUNDATION_CONCRETE', name: 'Hormigonado de macizo', sortOrder: 30, scope: 'PROFILE', applicability: 'WITH_FOUNDATION',
-        unit: 'UNIT', weight: 4, active: true, version: 1},
+        unit: 'UNIT', weight: 4, active: true, version: 1, stage: 'FOUNDATION'},
     {id: 'a2', code: 'MESSENGER_STRINGING', name: 'Tendido de sustentador', sortOrder: 100, scope: 'WIRE_RUN', applicability: 'ALL',
-        unit: 'METRE', weight: 5, active: true, version: 1},
+        unit: 'METRE', weight: 5, active: true, version: 1, stage: 'COMMISSIONING'},
 ]
 const TEAM_ROW = {
     id: TEAM, code: 'C-01', name: 'Montaje 1', active: true, executionPackageIds: [4],
@@ -227,6 +228,54 @@ describe('produccion: el avance de la obra', () => {
         await user.click(await screen.findByRole('option', {name: 'EP 4'}))
         await waitFor(() => expect(calls.some((call) => call.url.pathname === `${BASE}/progress` && call.url.search === '?executionPackageId=4')).toBe(true))
         expect(calls.some((call) => call.url.pathname === `${BASE}/progress/tracks` && call.url.search === '?executionPackageId=4')).toBe(true)
+    })
+
+    it('el panel agrupa las actividades por fase, cada fase con su avance del servicio; de un servicio anterior, una lista', async () => {
+        const activity = (code, name, stage, extra = {}) => ({activityCode: code, activityName: name, sortOrder: 10, scope: 'PROFILE', unit: 'UNIT',
+            weight: 1, total: 2, done: 1, pending: 1, ratio: 0.5, plannedStart: null, plannedEnd: null, plannedRatio: null, status: null, stage, ...extra})
+        const summary = {
+            executionPackageId: null, asOf: '2026-12-04', ratio: 0.3, plannedRatio: null, status: null,
+            activities: [
+                activity('DROPPERS', 'Pendolado', 'WIRING', {scope: 'WIRE_RUN', unit: 'METRE'}),
+                activity('SETTING_OUT', 'Replanteo', 'FOUNDATION'),
+                activity('FOUNDATION_CONCRETE', 'Hormigonado de macizo', 'FOUNDATION'),
+                activity('PORTAL', 'Pórtico', 'POLE', {total: 0, done: 0, pending: 0, ratio: null}),
+                activity('HANDOVER', 'Entrega', 'COMMISSIONING'),
+            ],
+            stages: [
+                {stage: 'FOUNDATION', ratio: 0.75, plannedRatio: 0.9, status: 'BEHIND', activities: 2},
+                {stage: 'WIRING', ratio: 0.2, plannedRatio: null, status: null, activities: 1},
+                {stage: 'COMMISSIONING', ratio: 0.1, plannedRatio: null, status: null, activities: 1},
+            ],
+        }
+        useProduction({respond: {progress: () => HttpResponse.json(summary)}})
+        renderRoute('/produccion', {session: loginAs('produccion.lector')})
+
+        // En el orden de la obra, no en el que llegan; la fase que no se conoce, al final.
+        const foundation = await screen.findByRole('region', {name: 'Fase Cimentación'})
+        expect(screen.getAllByRole('region', {name: /^Fase /}).map((region) => region.getAttribute('aria-label')))
+            .toEqual(['Fase Cimentación', 'Fase Poste', 'Fase Tendido', 'Fase Desconocido'])
+        expect(screen.queryByRole('table', {name: 'Avance por actividad'})).not.toBeInTheDocument()
+
+        // La cifra de la fase es la del servicio, con su estado; debajo, sus actividades.
+        expect(within(foundation).getByRole('progressbar', {name: 'Avance de la fase Cimentación'})).toBeInTheDocument()
+        expect(foundation).toHaveTextContent('Atrasada')
+        expect(foundation).toHaveTextContent('2 actividades')
+        const table = within(foundation).getByRole('table', {name: 'Avance de Cimentación por actividad'})
+        expect(rowOf(table, 'Replanteo')).toHaveTextContent('1 de 2 ud')
+        expect(rowOf(table, 'Hormigonado de macizo')).toBeInTheDocument()
+        expect(within(table).queryByText('Pendolado')).not.toBeInTheDocument()
+        // Una fase sin nada que hacer no trae avance: se dice, y sus actividades salen igual.
+        const pole = screen.getByRole('region', {name: 'Fase Poste'})
+        expect(pole).toHaveTextContent('Nada que hacer')
+        expect(within(pole).queryByRole('progressbar', {name: 'Avance de la fase Poste'})).not.toBeInTheDocument()
+        expect(within(pole).getByText('Pórtico')).toBeInTheDocument()
+
+        // Las cuentas: sin `stages`, o con una actividad sin fase, no se agrupa nada.
+        expect(activitiesByStage({activities: summary.activities})).toBeNull()
+        expect(activitiesByStage({stages: [], activities: [{activityCode: 'X'}]})).toBeNull()
+        expect(activitiesByStage(summary).map((group) => [group.stage, group.activities.length, group.progress?.ratio ?? null]))
+            .toEqual([['FOUNDATION', 2, 0.75], ['POLE', 1, null], ['WIRING', 1, 0.2], ['COMMISSIONING', 1, 0.1]])
     })
 
     it('la tira de una vía dibuja sus postes en el orden del servicio con el estado de cada actividad, y sus cantones con sus metros', async () => {
@@ -847,6 +896,10 @@ describe('produccion/cantones, planificacion y actividades: lo de quien supervis
         const {user, unmount} = renderRoute('/produccion/actividades', {session: loginAs('produccion.encargado')})
         const table = await screen.findByRole('table', {name: 'Actividades de obra'})
         expect(await findRow(table, 'Hormigonado de macizo')).toHaveTextContent('Con cimentación')
+        // Cada actividad dice su fase; una que esta aplicación no conoce, «Desconocido».
+        expect(within(table).getByRole('columnheader', {name: 'Fase'})).toBeInTheDocument()
+        expect(within(rowOf(table, 'Hormigonado de macizo')).getByText('Cimentación')).toBeInTheDocument()
+        expect(within(rowOf(table, 'Tendido de sustentador')).getByText('Desconocido')).toBeInTheDocument()
         expect(screen.queryByRole('button', {name: 'Modificar Hormigonado de macizo'})).not.toBeInTheDocument()
         unmount()
 
