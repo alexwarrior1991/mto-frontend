@@ -17,6 +17,9 @@ import {signIn} from './keycloak.js'
  * Y una segunda vía del mismo paquete, de metro: dos soportes de catenaria rígida (su tipo de soporte, `OCR SUPPORT`) y
  * un tramo de carril conductor dado de alta en pantalla con su sistema. Un parte de noche del mismo equipo registra el
  * montaje de los soportes y de las barras, y el mapa dibuja en las dos aplicaciones los soportes colgados y la barra.
+ * En esa vía van además un tramo de feeder y otro de retorno, y en una tercera, de dos postes, uno de catenaria
+ * tranviaria: cada actividad de tendido ofrece solo los tramos de su sistema, y el mapa dibuja la tranviaria sin
+ * sustentador ni péndolas.
  *
  * Ninguna persona de aquí lleva usuario: una ficha con el de un usuario de desarrollo limitaría lo que ese
  * usuario escribe a los partes de sus equipos (el ámbito de mto-production).
@@ -48,6 +51,15 @@ const RIGID_SUPPORTS = [
     {code: `E2E-R2-${SUFFIX}`, kp: '400'},
 ]
 const RIGID_RUN = 'PAC-01'
+const FEEDER_RUN = 'FEED-01'
+const RETURN_RUN = 'RET-01'
+/** La vía de catenaria tranviaria: dos postes de siempre y solo el hilo de contacto. */
+const TRAM_TRACK_NAME = `E2E-TT-${SUFFIX}`
+const TRAM_POLES = [
+    {code: `E2E-T1-${SUFFIX}`, kp: '0'},
+    {code: `E2E-T2-${SUFFIX}`, kp: '300'},
+]
+const TRAM_RUN = 'TRAM-01'
 const DEPARTMENT = {code: `E2E-D${SUFFIX}`, name: `Construcción e2e ${SUFFIX}`}
 const TEAM = {code: `E2E-C${SUFFIX}`, name: `Montaje e2e ${SUFFIX}`}
 const MATERIAL = {code: `E2E-PM-${SUFFIX}`, name: `Péndola e2e ${SUFFIX}`}
@@ -92,7 +104,7 @@ async function catalogueEntry(api, catalogue, code, description) {
         ?? api.post(`/api/configuration/${catalogue}`, {code, description, enabled: true})
 }
 
-const created = {people: [], units: [], profiles: [], rigidProfiles: []}
+const created = {people: [], units: [], profiles: [], rigidProfiles: [], tramProfiles: []}
 
 test.beforeAll(async ({playwright}) => {
     const configuration = await apiAs(playwright, 'config.responsable')
@@ -128,6 +140,16 @@ test.beforeAll(async ({playwright}) => {
                 profileId: support.code, kp: support.kp, trackId: created.rigidTrack.id,
                 profileStatus: {id: status.id, code: status.code},
                 supportType: {id: rigidSupport.id, code: rigidSupport.code},
+            }))
+        }
+        // La vía de tranvía: postes de siempre, sin anclajes (su tramo se da de alta a mano).
+        created.tramTrack = await configuration.post('/api/configuration/tracks', {
+            name: TRAM_TRACK_NAME, executionPackageId: created.package.id, stationIds: [created.station.id], enabled: true, profiles: null,
+        })
+        for (const pole of TRAM_POLES) {
+            created.tramProfiles.push(await configuration.post('/api/configuration/profiles', {
+                profileId: pole.code, kp: pole.kp, trackId: created.tramTrack.id,
+                profileStatus: {id: status.id, code: status.code},
             }))
         }
     } finally {
@@ -184,6 +206,10 @@ test.beforeAll(async ({playwright}) => {
             return elements.content.map((element) => element.rigid)
         }, BY_EVENT).toEqual([true, true])
         await expect.poll(async () => {
+            const elements = await production.get(`/api/production/elements?trackId=${created.tramTrack.id}&type=PROFILE&page=0&size=10`)
+            return elements.content.map((element) => element.rigid)
+        }, BY_EVENT).toEqual([false, false])
+        await expect.poll(async () => {
             const teams = await production.get('/api/production/teams?active=true')
             return teams.some((team) => team.code === TEAM.code)
         }, BY_EVENT).toBe(true)
@@ -220,7 +246,7 @@ test.afterAll(async ({playwright}) => {
     const configuration = await apiAs(playwright, 'config.responsable')
     try {
         // La vía entera, con sus perfiles; el avance ya registrado sobre ellos se queda en su parte.
-        for (const track of [created.track, created.rigidTrack]) {
+        for (const track of [created.track, created.rigidTrack, created.tramTrack]) {
             if (track) {
                 await configuration.delete(`/api/configuration/tracks/${track.id}?cascade=true`).catch(() => undefined)
             }
@@ -331,12 +357,12 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
         await stock.dispose()
     }
 
-    // El panel, con el paquete elegido: el izado cuenta dos de tres postes.
+    // El panel, con el paquete elegido: el izado cuenta dos de sus cinco postes (los soportes de rígida no se izan).
     await openFromMenu(page, 'Avance', 'Avance de la obra')
     await chooseOption(page, page, 'Paquete de ejecución', PACKAGE_NAME)
     const erection = page.getByRole('progressbar', {name: 'Avance de Izado de poste'})
     await expect(erection).toBeVisible()
-    await expect.poll(async () => Number(await erection.getAttribute('aria-valuenow'))).toBeGreaterThan(60)
+    await expect.poll(async () => Number(await erection.getAttribute('aria-valuenow'))).toBeGreaterThan(30)
     await expect(page.getByRole('progressbar', {name: 'Avance de Tendido de sustentador'})).toBeVisible()
     // Agrupado por fase: cada una con su avance, y sus actividades dentro.
     await expect(page.getByRole('progressbar', {name: 'Avance de la fase Tendido'})).toBeVisible()
@@ -388,23 +414,49 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await expect(drawing.locator('[data-kind="wire-run-segment"]')).toHaveCount(1)
 })
 
+/** Un tramo de tendido dado de alta en pantalla, con su sistema: los que no son de catenaria flexible van a mano. */
+async function createRun(page, {code, track, system, endKp}) {
+    await page.getByRole('button', {name: 'Nuevo cantón'}).click()
+    const editor = page.getByRole('dialog', {name: 'Nuevo cantón'})
+    await editor.getByRole('textbox', {name: 'Código'}).fill(code)
+    await chooseOption(page, editor, 'Vía', track)
+    await chooseOption(page, editor, 'Sistema', system)
+    await editor.getByRole('textbox', {name: 'KP inicial'}).fill('0')
+    await editor.getByRole('textbox', {name: 'KP final'}).fill(endKp)
+    await editor.getByRole('button', {name: 'Guardar'}).click()
+    await expect(page.getByText(`Guardado el cantón ${code}`)).toBeVisible()
+    await expect(editor).toBeHidden()
+}
+
+/** Metros de una actividad de tendido sobre un tramo: la vía solo ofrece los de los sistemas de la actividad. */
+async function recordMetres(page, entries, {activity, track, run, notOffered = [], metres}) {
+    await page.getByRole('button', {name: 'Registrar avance'}).click()
+    await chooseOption(page, entries, 'Actividad', activity)
+    await chooseOption(page, entries, 'Vía', track)
+    const field = entries.getByRole('combobox', {name: 'Cantón', exact: true})
+    await field.click()
+    await expect(page.getByRole('option', {name: run})).toHaveCount(1)
+    for (const other of notOffered) {
+        await expect(page.getByRole('option', {name: other})).toHaveCount(0)
+    }
+    await page.getByRole('option', {name: run}).click()
+    await entries.getByRole('textbox', {name: 'Metros'}).fill(metres)
+    await entries.getByRole('button', {name: 'Registrar'}).click()
+    await expect(page.getByText('Registrado: 1 línea').last()).toBeVisible()
+    await expect(entries).toBeHidden()
+}
+
 test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barras, y el mapa en las dos aplicaciones', async ({page, context}) => {
     test.setTimeout(300_000)
     await page.goto('/produccion/cantones')
     await signIn(page, 'produccion.responsable')
     await expect(page.getByRole('heading', {name: 'Cantones', level: 2})).toBeVisible()
 
-    // El tramo de carril conductor se da de alta a mano, con su sistema: la propuesta desde los anclajes es de la flexible.
-    await page.getByRole('button', {name: 'Nuevo cantón'}).click()
-    const runEditor = page.getByRole('dialog', {name: 'Nuevo cantón'})
-    await runEditor.getByRole('textbox', {name: 'Código'}).fill(RIGID_RUN)
-    await chooseOption(page, runEditor, 'Vía', RIGID_TRACK_NAME)
-    await chooseOption(page, runEditor, 'Sistema', 'Catenaria rígida')
-    await runEditor.getByRole('textbox', {name: 'KP inicial'}).fill('0')
-    await runEditor.getByRole('textbox', {name: 'KP final'}).fill('400')
-    await runEditor.getByRole('button', {name: 'Guardar'}).click()
-    await expect(page.getByText(`Guardado el cantón ${RIGID_RUN}`)).toBeVisible()
-    await expect(runEditor).toBeHidden()
+    // Los tramos se dan de alta a mano, cada uno con su sistema: la propuesta desde los anclajes es de la flexible.
+    await createRun(page, {code: RIGID_RUN, track: RIGID_TRACK_NAME, system: 'Catenaria rígida', endKp: '400'})
+    await createRun(page, {code: FEEDER_RUN, track: RIGID_TRACK_NAME, system: 'Feeder', endKp: '400'})
+    await createRun(page, {code: RETURN_RUN, track: RIGID_TRACK_NAME, system: 'Retorno', endKp: '400'})
+    await createRun(page, {code: TRAM_RUN, track: TRAM_TRACK_NAME, system: 'Catenaria tranviaria', endKp: '300'})
 
     // Otro parte del mismo equipo y del mismo día: el de noche, porque hay uno por equipo, fecha y turno.
     await openFromMenu(page, 'Partes diarios')
@@ -452,6 +504,25 @@ test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barra
     await expect(page.getByText('Registrado: 1 línea')).toBeVisible()
     await expect(entries).toBeHidden()
 
+    // El feeder y el retorno de la misma vía: cada actividad, solo sobre el tramo de su sistema.
+    await recordMetres(page, entries, {
+        activity: 'Tendido de cable de feeder', track: RIGID_TRACK_NAME, run: FEEDER_RUN, notOffered: [RIGID_RUN, RETURN_RUN], metres: '400',
+    })
+    await recordMetres(page, entries, {
+        activity: 'Tendido de cable de retorno', track: RIGID_TRACK_NAME, run: RETURN_RUN, notOffered: [RIGID_RUN, FEEDER_RUN], metres: '150',
+    })
+    // La tranviaria: el hilo de contacto se tiende en ella; el sustentador, no (no lo lleva).
+    await page.getByRole('button', {name: 'Registrar avance'}).click()
+    await chooseOption(page, entries, 'Actividad', 'Tendido de sustentador')
+    await chooseOption(page, entries, 'Vía', TRAM_TRACK_NAME)
+    const tramRun = entries.getByRole('combobox', {name: 'Cantón', exact: true})
+    await tramRun.click()
+    await expect(page.getByRole('option', {name: TRAM_RUN})).toHaveCount(0)
+    await tramRun.press('Escape')
+    await entries.getByRole('button', {name: 'Cancelar'}).click()
+    await expect(entries).toBeHidden()
+    await recordMetres(page, entries, {activity: 'Tendido de hilo de contacto', track: TRAM_TRACK_NAME, run: TRAM_RUN, metres: '300'})
+
     // Enviado, cuenta en el avance.
     await page.getByRole('button', {name: 'Enviar', exact: true}).click()
     await page.getByRole('dialog', {name: new RegExp(`^Enviar ${reportCode}`)}).getByRole('button', {name: 'Enviar', exact: true}).click()
@@ -474,7 +545,15 @@ test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barra
     await expect(span).toHaveAttribute('data-system', 'RIGID')
     await expect(span).toHaveAttribute('data-state', 'IN_PROGRESS')
     await expect(map.locator('[data-kind="rigid-bar"]')).toHaveCount(1)
-    await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('Catenaria rígida')).toBeVisible()
+    // Sus tres tramos, cada uno en su carril; el feeder y el retorno no dan estado al vano, que sigue siendo de rígida.
+    await expect(map.locator('[data-kind="wire-run"]')).toHaveCount(3)
+    const runs = page.getByRole('table', {name: /^Cantones de /})
+    await expect(runs.getByText('Catenaria rígida', {exact: true})).toBeVisible()
+    await expect(runs.getByText('Feeder', {exact: true})).toBeVisible()
+    await expect(runs.getByText('Retorno', {exact: true})).toBeVisible()
+    // El feeder, tendido entero; las barras (faltan su hilo y su regulación) y el retorno (150 de 400 m), a medias.
+    await expect(map.locator('[data-kind="wire-run"][data-state="DONE"]')).toHaveCount(1)
+    await expect(map.locator('[data-kind="wire-run"][data-state="IN_PROGRESS"]')).toHaveCount(2)
 
     // Y el mismo mapa en el backoffice, sin volver a entrar.
     const [backoffice] = await Promise.all([
@@ -487,4 +566,30 @@ test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barra
     await expect(drawing.locator('[data-kind="pole"][data-rigid="true"]')).toHaveCount(2)
     await expect(drawing.locator('[data-kind="rigid-bar"]')).toHaveCount(1)
     await expect(drawing.locator('[data-kind="span"]')).toHaveAttribute('data-system', 'RIGID')
+    await expect(drawing.locator('[data-kind="wire-run"]')).toHaveCount(3)
+
+    // La vía de tranvía: dos postes de siempre y su vano con el hilo de contacto, sin sustentador ni péndolas.
+    await openFromMenu(page, 'Avance', 'Avance de la obra')
+    await chooseOption(page, page, 'Paquete de ejecución', PACKAGE_NAME)
+    await page.getByRole('link', {name: new RegExp(TRAM_TRACK_NAME)}).first().click()
+    await expect(page).toHaveURL(new RegExp(`/produccion/vias/${created.tramTrack.id}$`))
+    await page.getByRole('link', {name: 'Ver en el mapa'}).click()
+    const tramMap = page.getByRole('img', {name: /^Mapa de producción de /})
+    await expect(tramMap).toBeVisible()
+    await expect(tramMap.locator('[data-kind="pole"]')).toHaveCount(2)
+    await expect(tramMap.locator('[data-kind="pole"][data-rigid="true"]')).toHaveCount(0)
+    const tramSpan = tramMap.locator('[data-kind="span"]')
+    await expect(tramSpan).toHaveCount(1)
+    await expect(tramSpan).toHaveAttribute('data-system', 'TRAMWAY')
+    await expect(tramSpan).toHaveAttribute('data-state', 'IN_PROGRESS')
+    await expect(tramSpan.locator('path')).toHaveCount(0)
+    await expect(tramMap.locator('[data-kind="rigid-bar"]')).toHaveCount(0)
+    await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('Catenaria tranviaria', {exact: true})).toBeVisible()
+
+    // Y en el backoffice.
+    await backoffice.goto(`${BACKOFFICE_URL}/produccion/mapa?trackId=${created.tramTrack.id}`)
+    const tramDrawing = backoffice.locator(`#map-drawing-${created.tramTrack.id} svg`)
+    await expect(tramDrawing).toBeVisible(FIRST_VISIT)
+    await expect(tramDrawing.locator('[data-kind="span"]')).toHaveAttribute('data-system', 'TRAMWAY')
+    await expect(tramDrawing.locator('[data-kind="span"] path')).toHaveCount(0)
 })
