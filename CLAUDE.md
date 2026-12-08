@@ -841,7 +841,11 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     (borrar un cantón y quitar un objetivo, con `production-delete`). Un cantón no cambia de vía; sin longitud
     el servicio pone la distancia entre sus kp. La propuesta desde los anclajes la calcula el servicio con el
     diseño del OCS (los anclajes de la catenaria, los solapes, el máximo de 1.400 m) y no guarda nada: cada uno
-    se da de alta con su botón, y el que trae `warning` se marca «Revisar» con su motivo. Un objetivo es de un paquete y una actividad, con su fin no anterior a su inicio.
+    se da de alta con su botón, y el que trae `warning` se marca «Revisar» con su motivo. Cada propuesto dice su
+    sistema (`system`; sin él, flexible) y se da de alta con él (`wireRunFromProposal`): los tramos de rígida los
+    saca el servicio de sus soportes, de solape a solape, y lo que va con poste es del «Sistema» que se elija en el
+    diálogo, que viaja como `system` (`proposalSystem`: flexible, el de siempre, no viaja; sin código de anclaje solo
+    se ofrecen flexible y tranviaria, que es lo que el servicio admite; con él, todos). Un objetivo es de un paquete y una actividad, con su fin no anterior a su inicio.
     De una actividad solo cambian su nombre, su orden, su peso y si está activa.
 - **Puestos y perfiles se calcula en `mto-resources` al pedirlo** (`recursos/discrepancias`, con
   `resources-read`): dónde no casan el perfil de puesto de Keycloak y la categoría de la ficha, en cuatro

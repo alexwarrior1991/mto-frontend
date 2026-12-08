@@ -984,6 +984,54 @@ describe('produccion/cantones, planificacion y actividades: lo de quien supervis
         expect(writes(calls)[1].body).toEqual({code: 'C-02', trackId: 7, startKp: 2200.5, endKp: 3400, lengthM: 1199.5})
     })
 
+    it('la propuesta de una vía de metro dice el sistema de cada cantón, y lo que va con poste es flexible o tranviaria', async () => {
+        const calls = useProduction({respond: {proposals: (call) => {
+            const asked = call.url.searchParams.get('system') ?? 'FLEXIBLE'
+            return HttpResponse.json([
+                {code: 'C-01', trackId: 7, startKp: 0, endKp: 200, lengthM: 200, startProfile: 'R-1', endProfile: 'R-2', exists: false, system: 'RIGID'},
+                {code: 'C-02', trackId: 7, startKp: 210, endKp: 800, lengthM: 590, startProfile: 'P-1', endProfile: 'P-2', exists: false, system: asked},
+            ])
+        }}})
+        const {user} = renderRoute('/produccion/cantones', {session: loginAs('produccion.responsable')})
+
+        await user.click(await screen.findByRole('button', {name: 'Proponer desde los anclajes'}))
+        const proposals = await screen.findByRole('dialog', {name: 'Proponer cantones desde los anclajes'})
+        await user.click(within(proposals).getByRole('combobox', {name: 'Vía'}))
+        await user.click(await screen.findByRole('option', {name: /VIA 1/}))
+        const proposed = await within(proposals).findByRole('table', {name: 'Cantones propuestos'})
+        await waitFor(() => expect(rowOf(proposed, 'C-01')).toHaveTextContent('Catenaria rígida'))
+        expect(rowOf(proposed, 'C-02')).toHaveTextContent('Catenaria flexible')
+        const asked = () => calls.filter((call) => call.url.pathname.endsWith('/wire-runs/proposals')).map((call) => call.url.search)
+        expect(asked()).toEqual(['?trackId=7'])
+
+        // Sin código de anclaje se propone la catenaria: solo flexible o tranviaria, y la de siempre no viaja.
+        const system = within(proposals).getByRole('combobox', {name: 'Sistema'})
+        expect(system).toHaveValue('Catenaria flexible')
+        await user.click(system)
+        const offered = await screen.findAllByRole('option')
+        expect(offered.map((option) => option.textContent)).toEqual(['Catenaria flexible', 'Catenaria tranviaria'])
+        await user.click(screen.getByRole('option', {name: 'Catenaria tranviaria'}))
+        await waitFor(() => expect(rowOf(proposed, 'C-02')).toHaveTextContent('Catenaria tranviaria'))
+        expect(rowOf(proposed, 'C-01')).toHaveTextContent('Catenaria rígida')
+        expect(asked().at(-1)).toBe('?trackId=7&system=TRAMWAY')
+
+        // Cada uno se da de alta con su sistema.
+        await user.click(within(proposals).getByRole('button', {name: 'Dar de alta C-01'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        await user.click(within(proposals).getByRole('button', {name: 'Dar de alta C-02'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(2))
+        expect(writes(calls).map((call) => call.body)).toEqual([
+            {code: 'C-01', trackId: 7, startKp: 0, endKp: 200, lengthM: 200, system: 'RIGID'},
+            {code: 'C-02', trackId: 7, startKp: 210, endKp: 800, lengthM: 590, system: 'TRAMWAY'},
+        ])
+
+        // Con un código de anclaje se ofrecen todos: un tramo de feeder entre sus anclajes.
+        await user.type(within(proposals).getByRole('textbox', {name: 'Código de anclaje'}), 'AnFW')
+        await user.click(within(proposals).getByRole('combobox', {name: 'Sistema'}))
+        await user.click(await screen.findByRole('option', {name: 'Feeder'}))
+        await waitFor(() => expect(asked().at(-1)).toBe('?trackId=7&anchorageCode=AnFW&system=FEEDER'))
+    })
+
     it('un objetivo es de un paquete: se elige, se pone con su versión y el fin no es anterior al inicio', async () => {
         const calls = useProduction()
         const {user} = renderRoute('/produccion/planificacion', {session: loginAs('produccion.responsable')})

@@ -458,6 +458,16 @@ test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barra
     await createRun(page, {code: RETURN_RUN, track: RIGID_TRACK_NAME, system: 'Retorno', endKp: '400'})
     await createRun(page, {code: TRAM_RUN, track: TRAM_TRACK_NAME, system: 'Catenaria tranviaria', endKp: '300'})
 
+    // La propuesta de la vía de rígida: de su primer soporte al último, como catenaria rígida, y ya dado de alta.
+    await page.getByRole('button', {name: 'Proponer desde los anclajes'}).click()
+    const proposing = page.getByRole('dialog', {name: 'Proponer cantones desde los anclajes'})
+    await chooseOption(page, proposing, 'Vía', RIGID_TRACK_NAME)
+    const proposedRigid = proposing.getByRole('table', {name: 'Cantones propuestos'}).getByRole('row', {name: /C-01/})
+    await expect(proposedRigid).toContainText('Catenaria rígida')
+    await expect(proposedRigid).toContainText('Ya existe')
+    await proposing.getByRole('button', {name: 'Cerrar'}).last().click()
+    await expect(proposing).toBeHidden()
+
     // Otro parte del mismo equipo y del mismo día: el de noche, porque hay uno por equipo, fecha y turno.
     await openFromMenu(page, 'Partes diarios')
     await page.getByRole('button', {name: 'Nuevo parte'}).click()

@@ -51,7 +51,9 @@ import {
     syncMaterial as syncProductionMaterial,
     wireRunEntryRequest,
 } from '../api/production/reports.js'
-import {createWireRun, deleteWireRun, newWireRunRequest, patchWireRun, proposeWireRuns, searchWireRuns, wireRunFromProposal, wireRunPatch} from '../api/production/wireRuns.js'
+import {
+    createWireRun, deleteWireRun, newWireRunRequest, patchWireRun, proposalSystem, proposeWireRuns, searchWireRuns, wireRunFromProposal, wireRunPatch,
+} from '../api/production/wireRuns.js'
 import {
     bulkCreateLovs,
     bulkUpdateLovs,
@@ -4773,6 +4775,18 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
 
         expect(searches[0].url.search).toBe('?search=c-0&trackId=7&enabled=true&page=0&size=50&sort=trackId%2Casc&sort=startKp%2Casc&sort=id%2Casc')
         expect(proposals[0].url.search).toBe('?trackId=7&anchorageCode=AnMC')
+
+        // El sistema de la propuesta: el de siempre no viaja; sin código de anclaje, solo flexible o tranviaria.
+        await proposeWireRuns(7, '', {system: 'FLEXIBLE'})
+        await proposeWireRuns(7, '', {system: 'TRAMWAY'})
+        await proposeWireRuns(7, '', {system: 'FEEDER'})
+        await proposeWireRuns(7, 'AnFW', {system: 'FEEDER'})
+        expect(proposals.slice(1).map((call) => call.url.search)).toEqual(
+            ['?trackId=7', '?trackId=7&system=TRAMWAY', '?trackId=7', '?trackId=7&anchorageCode=AnFW&system=FEEDER'])
+        expect(proposalSystem(' ', 'RIGID')).toBeNull()
+        expect(wireRunFromProposal({code: 'C-01', trackId: 7, startKp: 0, endKp: 200, lengthM: 200, system: 'RIGID', exists: false})).toEqual(
+            {code: 'C-01', trackId: 7, startKp: 0, endKp: 200, lengthM: 200, system: 'RIGID'})
+        expect(wireRunFromProposal({code: 'C-02', trackId: 7, startKp: 0, endKp: 200, lengthM: 200, system: 'FLEXIBLE'})).not.toHaveProperty('system')
         expect(posts.map(json)).toEqual([
             {trackId: 7, code: 'C-01', startKp: 1000, endKp: 2200.5},
             {code: 'C-02', trackId: 7, startKp: 2200.5, endKp: 3400, lengthM: 1199.5},

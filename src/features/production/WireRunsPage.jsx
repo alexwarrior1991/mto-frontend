@@ -5,7 +5,7 @@ import {IconHistory, IconPencil, IconPlus, IconTrash, IconWand} from '@tabler/ic
 import {useState} from 'react'
 import {DEFAULT_WIRE_SYSTEM, WIRE_SYSTEM, wireSystemOf} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
-import {newWireRunRequest, wireRunFromProposal, wireRunPatch, wireRunRevisionsPath} from '../../api/production/wireRuns.js'
+import {newWireRunRequest, PROPOSAL_CATENARY_SYSTEMS, wireRunFromProposal, wireRunPatch, wireRunRevisionsPath} from '../../api/production/wireRuns.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
 import ConfirmModal from '../../ui/ConfirmModal.jsx'
@@ -228,13 +228,19 @@ function WireRunProposalsModal({names, initialTrackId, onClose}) {
     const [trackId, setTrackId] = useState(initialTrackId ?? null)
     const [anchorageCode, setAnchorageCode] = useState('')
     const [debouncedCode] = useDebouncedValue(anchorageCode, SEARCH_DELAY_MS)
-    const proposals = useWireRunProposals(trackId, debouncedCode.trim())
+    const [system, setSystem] = useState(DEFAULT_WIRE_SYSTEM)
+    // Sin código de anclaje se propone la catenaria: flexible o tranviaria (la rígida la dicen sus soportes).
+    const coded = anchorageCode.trim() !== ''
+    const systems = WIRE_SYSTEM.selectable().filter((option) => coded || PROPOSAL_CATENARY_SYSTEMS.includes(option.value))
+    const asked = systems.some((option) => option.value === system) ? system : DEFAULT_WIRE_SYSTEM
+    const proposals = useWireRunProposals(trackId, debouncedCode.trim(), asked)
     const acting = useWireRunAction()
     const create = (proposal) => acting.mutate({action: 'create', body: wireRunFromProposal(proposal)},
         {onSuccess: () => notifySuccess(`Dado de alta el cantón ${proposal.code}`)})
 
     const columns = [
         {key: 'code', label: 'Cantón', render: (proposal) => proposal.code},
+        {key: 'system', label: 'Sistema', render: (proposal) => WIRE_SYSTEM.label(wireSystemOf(proposal))},
         {key: 'from', label: 'Desde', render: (proposal) => `${proposal.startProfile} (kp ${formatKp(proposal.startKp)})`},
         {key: 'to', label: 'Hasta', render: (proposal) => `${proposal.endProfile} (kp ${formatKp(proposal.endKp)})`},
         {key: 'length', label: 'Longitud', render: (proposal) => quantityText(proposal.lengthM, 'METRE')},
@@ -257,6 +263,8 @@ function WireRunProposalsModal({names, initialTrackId, onClose}) {
                     <ReferenceSelect label="Vía" withAsterisk w={320} options={names.trackOptions} value={trackId} onChange={setTrackId}/>
                     <TextInput label="Código de anclaje" placeholder="Los de la catenaria" w={220} description="Otro, por ejemplo AnFW" value={anchorageCode}
                                onChange={(event) => setAnchorageCode(event.currentTarget.value)}/>
+                    <Select label="Sistema" allowDeselect={false} w={240} data={systems} value={asked} onChange={setSystem}
+                            description={coded ? 'El de los tramos propuestos' : 'El de los tramos con poste; la rígida la dicen sus soportes'}/>
                 </Group>
                 {trackId === null
                     ? <Text size="sm" c="dimmed">Elige una vía.</Text>

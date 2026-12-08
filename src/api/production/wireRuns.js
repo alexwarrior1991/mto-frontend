@@ -35,9 +35,29 @@ export function deleteWireRun(id) {
     return apiFetch(productionPath('wire-runs', id), {method: 'DELETE', responseType: 'none'})
 }
 
-/** Los cantones que saldrían de los anclajes de una vía. No guarda nada. */
-export async function proposeWireRuns(trackId, anchorageCode = '', {signal} = {}) {
-    const body = await apiFetch(productionPath('wire-runs', 'proposals'), {query: {trackId, anchorageCode: textOrNull(anchorageCode)}, signal})
+/** Los sistemas de catenaria que se proponen sin código de anclaje: la rígida la dicen sus soportes. */
+export const PROPOSAL_CATENARY_SYSTEMS = ['FLEXIBLE', 'TRAMWAY']
+
+/**
+ * El sistema que viaja al pedir una propuesta: el de siempre (flexible) no viaja, y sin código de anclaje solo vale
+ * flexible o tranviaria (lo demás sería un 400 del servicio).
+ */
+export function proposalSystem(anchorageCode, system) {
+    const coded = textOrNull(anchorageCode) !== null
+    if (!system || system === DEFAULT_WIRE_SYSTEM || (!coded && !PROPOSAL_CATENARY_SYSTEMS.includes(system))) {
+        return null
+    }
+    return system
+}
+
+/**
+ * Los cantones que saldrían de una vía. Sin código de anclaje, los de su catenaria: los tramos de rígida de solape a
+ * solape y los demás entre sus anclajes, del `system` que se diga (flexible o tranviaria). No guarda nada.
+ */
+export async function proposeWireRuns(trackId, anchorageCode = '', {signal, system} = {}) {
+    const body = await apiFetch(productionPath('wire-runs', 'proposals'), {
+        query: {trackId, anchorageCode: textOrNull(anchorageCode), system: proposalSystem(anchorageCode, system)}, signal,
+    })
     return Array.isArray(body) ? body : []
 }
 
@@ -69,7 +89,12 @@ export function newWireRunRequest(values) {
 
 /** El alta de uno propuesto: sus cifras tal como las dio el servicio. */
 export function wireRunFromProposal(proposal) {
-    return {code: proposal.code, trackId: proposal.trackId, startKp: proposal.startKp, endKp: proposal.endKp, lengthM: proposal.lengthM}
+    const system = wireSystemOf(proposal)
+    return {
+        code: proposal.code, trackId: proposal.trackId, startKp: proposal.startKp, endKp: proposal.endKp, lengthM: proposal.lengthM,
+        // El de siempre lo pone el servicio; el de una propuesta de rígida o de tranviaria viaja.
+        ...(system === DEFAULT_WIRE_SYSTEM ? {} : {system}),
+    }
 }
 
 const WIRE_RUN_FIELDS = Object.freeze(['code', 'startKp', 'endKp', 'lengthM', 'notes', 'enabled', 'system'])

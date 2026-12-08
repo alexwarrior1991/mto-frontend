@@ -156,10 +156,10 @@ export function useWireRunsOfTrack(trackId) {
     })
 }
 
-export function useWireRunProposals(trackId, anchorageCode) {
+export function useWireRunProposals(trackId, anchorageCode, system) {
     return useQuery({
-        queryKey: productionKey('wireRuns', 'proposals', String(trackId), anchorageCode ?? ''),
-        queryFn: ({signal}) => proposeWireRuns(trackId, anchorageCode, {signal}),
+        queryKey: productionKey('wireRuns', 'proposals', String(trackId), anchorageCode ?? '', system ?? ''),
+        queryFn: ({signal}) => proposeWireRuns(trackId, anchorageCode, {signal, system}),
         enabled: trackId !== null && trackId !== undefined && trackId !== '',
         staleTime: NOT_FRESH,
     })
