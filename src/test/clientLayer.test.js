@@ -712,6 +712,28 @@ describe('http.js: el token caducado', () => {
         expect(expired).not.toHaveBeenCalled()
     })
 
+    it('si Keycloak no contesta al pedir o renovar el token, no se ha podido contactar: no es una sesion caducada', async () => {
+        const expired = vi.fn()
+        const down = new TypeError('Failed to fetch')
+        const calls = record('get', '/api/stock/materials', () => new HttpResponse(null, {status: 401}))
+
+        // A punto de caducar: se renueva antes de llamar, y Keycloak no contesta. No sale ninguna llamada.
+        configureHttp({getAccessToken: async () => { throw down }, renewAccessToken: async () => null, onSessionExpired: expired})
+        const before = await failure(apiFetch('/api/stock/materials'))
+        expect(before).toBeInstanceOf(NetworkError)
+        expect(before.cause).toBe(down)
+        expect(calls).toHaveLength(0)
+
+        // El servicio responde 401 y la renovacion no llega a Keycloak.
+        configureHttp({getAccessToken: async () => 'token-1', renewAccessToken: async () => { throw down }, onSessionExpired: expired})
+        const after = await failure(apiFetch('/api/stock/materials'))
+        expect(after).toBeInstanceOf(NetworkError)
+        expect(calls).toHaveLength(1)
+
+        expect(expired).not.toHaveBeenCalled()
+        expect(errorMessage(after)).toBe('No se ha podido contactar con el servidor. Comprueba la conexión y vuelve a intentarlo.')
+    })
+
     it('sin token no sale ninguna llamada', async () => {
         const expired = vi.fn()
         configureHttp({getAccessToken: async () => null, renewAccessToken: async () => null, onSessionExpired: expired})
@@ -796,6 +818,28 @@ describe('errors.js: los cinco formatos de error', () => {
         expect(error).toBeInstanceOf(ForbiddenError)
         expect(error.reference).toBe('corr-9')
         expect(errorMessage(error)).toBe('No tienes permiso para esta operación.')
+    })
+
+    it('el 504 del gateway no invita a reintentar: la peticion salio y no se sabe si la operacion se hizo', async () => {
+        useToken()
+        server.use(http.post('/api/stock/movements/outputs', () => HttpResponse.json({
+            title: 'Gateway Timeout', status: 504,
+            detail: 'El servicio mto-stock no ha contestado a tiempo. No se sabe si la operación se hizo: compruébalo antes de repetirla.',
+            service: 'mto-stock', correlationId: 'corr-504',
+        }, {status: 504, headers: {'Content-Type': 'application/problem+json'}})))
+
+        const error = await failure(apiFetch('/api/stock/movements/outputs', {method: 'POST', json: {}}))
+
+        expect(error).toBeInstanceOf(UnavailableError)
+        expect(error.status).toBe(504)
+        expect(error.problem.service).toBe('mto-stock')
+        expect(error.retryAfterSeconds).toBeNull()
+        expect(error.reference).toBe('corr-504')
+        expect(errorMessage(error))
+            .toBe('El servicio no ha contestado a tiempo. No se sabe si la operación se hizo: compruébalo antes de repetirla.')
+        // Ni el 503 ni el 502, tampoco sin cuerpo.
+        expect(errorMessage(new UnavailableError(504))).toBe(errorMessage(error))
+        expect(errorMessage(new UnavailableError(503))).toBe('El servicio no está disponible ahora mismo. Inténtalo más tarde.')
     })
 
     it('el 503 del fallback del gateway trae el servicio y cuando reintentar', async () => {

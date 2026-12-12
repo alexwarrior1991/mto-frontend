@@ -392,6 +392,13 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   con un iframe (`silent_redirect_uri` toma por defecto `redirect_uri`) y entre `localhost:4200` y
   `auth.mto.local` las cookies de terceros están bloqueadas. Así, además, la inactividad de la
   sesión SSO de Keycloak cuenta de verdad.
+- **Keycloak que no contesta al renovar no es una sesión caducada**, como en el backoffice. Solo lo es
+  que Keycloak diga que el refresh token ya no vale (un `ErrorResponse` de `oidc-client-ts`, como
+  `invalid_grant`): `tokenSource` devuelve `null` y sale el aviso de sesión caducada. Si no contesta (la
+  red, su plazo, un 5xx, `server_error` o `temporarily_unavailable`), el fallo sale de `tokenSource`,
+  `http.js` lo tipa como `NetworkError` («No se ha podido contactar con el servidor…») y la siguiente
+  llamada lo vuelve a intentar con el mismo refresh token: mandar a la persona a un login que tampoco
+  contesta le haría perder lo que tuviera escrito.
 - **`/api` va por el mismo origen y el proxy quita `Origin`** (Vite en desarrollo, nginx en la
   imagen). Nunca se llama a la URL del gateway. El gateway es la única autoridad CORS (a los
   servicios no les reenvía `Origin`), y sin `Origin` tampoco él ve una petición CORS: la SPA no
@@ -436,7 +443,12 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   permiso»: es «fuera de tu ámbito», con el detalle del servicio, que dice el EP; y el 503 `KCK-503`,
   Keycloak que Recursos no puede leer ahora; y los 403 `USR-SVC-403` y `USR-SELF-403` de `mto-users`
   tampoco son «sin permiso»: una cuenta de servicio no se modifica desde aquí, y nadie cambia sus
-  propios permisos ni se saca a sí mismo). Un cuerpo HTML nunca se enseña. Un fallo se avisa en un solo sitio, el
+  propios permisos ni se saca a sí mismo). **Un 504 no es un 503**: el 503 del gateway es transitorio
+  (la petición no llegó a salir: «El servicio no está disponible ahora mismo. Inténtalo en N s.»), y su
+  504 (el mismo cuerpo, con `service` y `correlationId`, sin `Retry-After`) es que salió y el servicio no
+  contestó en sus 15 s, así que pudo hacerla: se dice «El servicio no ha contestado a tiempo. No se sabe
+  si la operación se hizo: compruébalo antes de repetirla.» (`OUTCOME_UNKNOWN`), con su referencia y sin
+  invitar a reintentar, como en el backoffice. Un cuerpo HTML nunca se enseña. Un fallo se avisa en un solo sitio, el
   `onError` de `queryClient.js`; quien lo trata él mismo lo dice con `meta: {notifyError: false}`
   (los formularios, que llevan los errores a sus campos con `applyServerErrors` y dejan el diálogo
   abierto; la campana, cuyo fallo no avisa).

@@ -43,7 +43,7 @@ export async function apiFetch(path, options = {}) {
     const method = (options.method ?? 'GET').toUpperCase()
     const operation = `${method} ${url.pathname}`
 
-    const token = await dependencies.getAccessToken()
+    const token = await tokenFrom(dependencies.getAccessToken, operation)
     if (!token) {
         throw sessionExpired(operation, null)
     }
@@ -52,7 +52,7 @@ export async function apiFetch(path, options = {}) {
     if (attempt.response.status === 401) {
         // El token ha caducado o el servicio lo rechaza: se renueva una vez y se repite la llamada,
         // con un X-Correlation-Id nuevo porque es otra llamada.
-        const renewed = await dependencies.renewAccessToken()
+        const renewed = await tokenFrom(dependencies.renewAccessToken, operation)
         if (!renewed) {
             throw sessionExpired(operation, attempt.correlationId)
         }
@@ -127,6 +127,18 @@ async function send(url, method, token, options) {
             throw error
         }
         throw new NetworkError(0, {correlationId, operation: `${method} ${url.pathname}`, cause: error})
+    }
+}
+
+/**
+ * El token, o null si no hay sesion con la que pedirlo. Si pedirlo falla (Keycloak no contesta al
+ * renovar), no es una sesion caducada: es no haber podido contactar, y vale reintentar.
+ */
+async function tokenFrom(source, operation) {
+    try {
+        return await source()
+    } catch (error) {
+        throw new NetworkError(0, {operation, cause: error})
     }
 }
 

@@ -285,8 +285,17 @@ function unavailableMessage(error) {
     if (error.status === 502) {
         return 'El servicio no ha podido completar la operación.' + detail(error)
     }
+    // El 504 del gateway: la peticion salio y el servicio no contesto a tiempo, asi que pudo hacerla. No es
+    // el 503 transitorio («reintenta»): repetir sin mirar podria hacerla dos veces.
+    if (error.status === 504) {
+        return OUTCOME_UNKNOWN
+    }
     return 'El servicio no está disponible ahora mismo.' + retryIn(error)
 }
+
+/** Lo que se dice de un 504: no se sabe si la operación se hizo. Como en el backoffice. */
+export const OUTCOME_UNKNOWN = 'El servicio no ha contestado a tiempo. No se sabe si la operación se hizo: '
+    + 'compruébalo antes de repetirla.'
 
 function retryIn(error) {
     return error.retryAfterSeconds === null || error.retryAfterSeconds === undefined

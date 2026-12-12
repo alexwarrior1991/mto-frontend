@@ -13,7 +13,8 @@ import {CORRELATION_HEADER} from './correlation.js'
  *   y validationErrors (mas path y method);
  * - el 401/403 del gateway, que solo trae correlationId;
  * - el 503 del fallback del gateway (o el de nginx y Vite cuando el gateway no contesta), con service
- *   y la cabecera Retry-After.
+ *   y la cabecera Retry-After; y su 504, con el mismo cuerpo y sin Retry-After, cuando la peticion ya
+ *   habia salido y el servicio no contesto a tiempo: no se sabe si la operacion se hizo.
  */
 
 const MAX_RAW_DETAIL = 300
@@ -182,7 +183,10 @@ export class TooManyRequestsError extends ApiError {
     }
 }
 
-/** 502, 503 o 504: el servicio no ha podido o no esta. */
+/**
+ * 502, 503 o 504: el servicio no ha podido o no esta. Solo el 503 es transitorio (la peticion no llego a
+ * salir); tras un 504 el servicio pudo hacerla, y messages.js lo dice asi en vez de invitar a reintentar.
+ */
 export class UnavailableError extends ApiError {
     get name() {
         return 'UnavailableError'
