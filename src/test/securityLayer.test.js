@@ -244,6 +244,9 @@ describe('tokenSource: el token para http.js', () => {
             () => Promise.reject(new TypeError('Failed to fetch')),
             () => Promise.reject(new Error('Service Unavailable (503)')),
             () => Promise.reject(new ErrorResponse({error: 'temporarily_unavailable'})),
+            // Un 500 de Keycloak con su cuerpo habitual, y un 401 de una configuracion rota: tampoco.
+            () => Promise.reject(new ErrorResponse({error: 'unknown_error'})),
+            () => Promise.reject(new ErrorResponse({error: 'invalid_client'})),
             () => Promise.resolve({access_token: 'renovado'}),
         ]
         const userManager = userManagerWith({access_token: 'viejo', refresh_token: 'r', expires_in: 0}, () => answers.shift()())
@@ -252,8 +255,10 @@ describe('tokenSource: el token para http.js', () => {
         await expect(tokens.get()).rejects.toThrow('Failed to fetch')
         await expect(tokens.renew()).rejects.toThrow('Service Unavailable (503)')
         await expect(tokens.get()).rejects.toBeInstanceOf(ErrorResponse)
+        await expect(tokens.get()).rejects.toMatchObject({error: 'unknown_error'})
+        await expect(tokens.get()).rejects.toMatchObject({error: 'invalid_client'})
         await expect(tokens.get()).resolves.toBe('renovado')
-        expect(userManager.signinSilent).toHaveBeenCalledTimes(4)
+        expect(userManager.signinSilent).toHaveBeenCalledTimes(6)
     })
 
     it('sin refresh token no se intenta renovar: oidc-client-ts lo haria con un iframe', async () => {

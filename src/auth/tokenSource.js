@@ -10,19 +10,22 @@ import {ErrorResponse} from 'oidc-client-ts'
  *   tres listas justo cuando caduca el token), comparten la misma.
  * - Si Keycloak dice que no (la sesion SSO ha caducado o se ha cerrado: invalid_grant), devuelve null
  *   y http.js abre el aviso de sesion caducada.
- * - Si Keycloak no contesta (la red, un plazo vencido, un 5xx), no es una sesion caducada: el fallo
+ * - Si Keycloak no contesta o contesta otra cosa (la red, un plazo vencido, un 5xx), no es una sesion caducada: el fallo
  *   sale tal cual, http.js lo tipa como NetworkError («no se ha podido contactar») y la siguiente
  *   llamada lo vuelve a intentar con el mismo refresh token. Como en el backoffice.
  */
 
 const MIN_REMAINING_SECONDS = 10
 
-// Los dos errores de OAuth2 con los que el endpoint de token dice que es el el que no puede, no la sesion.
-const SERVER_SIDE_ERRORS = ['server_error', 'temporarily_unavailable']
-
-/** Keycloak ha contestado que ese refresh token ya no vale: lo unico que es una sesion caducada. */
+/**
+ * Keycloak ha contestado que ese refresh token ya no vale: lo unico que es una sesion caducada.
+ *
+ * Solo invalid_grant, como en el backoffice. oidc-client-ts lanza ErrorResponse con cualquier
+ * respuesta que traiga `error`, tambien un 500 con unknown_error o server_error, o un 401
+ * invalid_client de una configuracion rota: nada de eso dice que la sesion haya caducado.
+ */
 function keycloakSaidNo(error) {
-    return error instanceof ErrorResponse && !SERVER_SIDE_ERRORS.includes(error.error)
+    return error instanceof ErrorResponse && error.error === 'invalid_grant'
 }
 
 export function createTokenSource(userManager) {

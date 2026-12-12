@@ -393,9 +393,9 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   `auth.mto.local` las cookies de terceros están bloqueadas. Así, además, la inactividad de la
   sesión SSO de Keycloak cuenta de verdad.
 - **Keycloak que no contesta al renovar no es una sesión caducada**, como en el backoffice. Solo lo es
-  que Keycloak diga que el refresh token ya no vale (un `ErrorResponse` de `oidc-client-ts`, como
-  `invalid_grant`): `tokenSource` devuelve `null` y sale el aviso de sesión caducada. Si no contesta (la
-  red, su plazo, un 5xx, `server_error` o `temporarily_unavailable`), el fallo sale de `tokenSource`,
+  que Keycloak diga que el refresh token ya no vale (un `ErrorResponse` de `oidc-client-ts` con
+  `invalid_grant`, y solo ese): `tokenSource` devuelve `null` y sale el aviso de sesión caducada. Si no
+  contesta o contesta otra cosa (la red, su plazo, un 5xx con el error que sea, `invalid_client`), el fallo sale de `tokenSource`,
   `http.js` lo tipa como `NetworkError` («No se ha podido contactar con el servidor…») y la siguiente
   llamada lo vuelve a intentar con el mismo refresh token: mandar a la persona a un login que tampoco
   contesta le haría perder lo que tuviera escrito.
