@@ -1,6 +1,6 @@
 import {MantineProvider} from '@mantine/core'
 import {render, screen} from '@testing-library/react'
-import {User} from 'oidc-client-ts'
+import {ErrorResponse, User} from 'oidc-client-ts'
 import {createElement} from 'react'
 import {describe, expect, it, vi} from 'vitest'
 import {configureHttp} from '../api/http.js'
@@ -231,12 +231,34 @@ describe('tokenSource: el token para http.js', () => {
         expect(userManager.signinSilent).toHaveBeenCalledTimes(1)
     })
 
-    it('si la renovacion falla o no hay persona, no hay token', async () => {
+    it('si Keycloak dice que el refresh token ya no vale o no hay persona, no hay token', async () => {
         const failing = createTokenSource(userManagerWith({access_token: 'viejo', refresh_token: 'r', expires_in: 0}, async () => {
-            throw new Error('invalid_grant')
+            throw new ErrorResponse({error: 'invalid_grant', error_description: 'Token is not active'})
         }))
         await expect(failing.get()).resolves.toBeNull()
         await expect(createTokenSource(userManagerWith(null, async () => null)).get()).resolves.toBeNull()
+    })
+
+    it('si Keycloak no contesta al renovar no es una sesion caducada: el fallo sale, y la siguiente llamada lo vuelve a intentar', async () => {
+        const answers = [
+            () => Promise.reject(new TypeError('Failed to fetch')),
+            () => Promise.reject(new Error('Service Unavailable (503)')),
+            () => Promise.reject(new ErrorResponse({error: 'temporarily_unavailable'})),
+            // Un 500 de Keycloak con su cuerpo habitual, y un 401 de una configuracion rota: tampoco.
+            () => Promise.reject(new ErrorResponse({error: 'unknown_error'})),
+            () => Promise.reject(new ErrorResponse({error: 'invalid_client'})),
+            () => Promise.resolve({access_token: 'renovado'}),
+        ]
+        const userManager = userManagerWith({access_token: 'viejo', refresh_token: 'r', expires_in: 0}, () => answers.shift()())
+        const tokens = createTokenSource(userManager)
+
+        await expect(tokens.get()).rejects.toThrow('Failed to fetch')
+        await expect(tokens.renew()).rejects.toThrow('Service Unavailable (503)')
+        await expect(tokens.get()).rejects.toBeInstanceOf(ErrorResponse)
+        await expect(tokens.get()).rejects.toMatchObject({error: 'unknown_error'})
+        await expect(tokens.get()).rejects.toMatchObject({error: 'invalid_client'})
+        await expect(tokens.get()).resolves.toBe('renovado')
+        expect(userManager.signinSilent).toHaveBeenCalledTimes(6)
     })
 
     it('sin refresh token no se intenta renovar: oidc-client-ts lo haria con un iframe', async () => {

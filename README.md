@@ -589,12 +589,20 @@ la URL.
 ella (`/auth/callback`). El token vive en memoria; `src/auth/tokenSource.js` lo renueva con el
 refresh token cuando una llamada lo necesita. Si la sesión de Keycloak ha caducado, sale el aviso
 «La sesión ha caducado» con **Volver a entrar** (que conserva la URL), sin perder lo que haya en
-pantalla.
+pantalla. Si Keycloak no contesta al renovar (la red, un 5xx), no es una sesión caducada: se avisa
+como cualquier fallo de red («No se ha podido contactar con el servidor…») y la siguiente llamada lo
+vuelve a intentar.
 
 **Los errores.** `src/api/errors.js` lee los cinco formatos de error del dominio y
 `src/ui/errors/messages.js` los dice como el backoffice. Cada llamada lleva un `X-Correlation-Id`
 nuevo: es la **Referencia** de los avisos, y con ella se encuentra la llamada en los logs del
 gateway y del servicio.
+
+Un 503 y un 504 del gateway no se dicen igual. El 503 es transitorio (la petición no llegó a salir:
+«El servicio no está disponible ahora mismo. Inténtalo en N s.»). El 504 llega cuando la petición ya
+había salido y el servicio no contestó en 15 s: pudo hacerla, así que el aviso es «El servicio no ha
+contestado a tiempo. No se sabe si la operación se hizo: compruébalo antes de repetirla.», con su
+referencia para buscarla.
 
 ## Desplegar
 

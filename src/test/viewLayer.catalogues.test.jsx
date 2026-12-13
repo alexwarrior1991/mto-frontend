@@ -165,6 +165,17 @@ describe('el catalogo de la ruta', () => {
         expect(screen.getByText('No se ha podido leer el catálogo.')).toBeInTheDocument()
     })
 
+    it('un 504 del gateway se avisa como «no se sabe si se hizo», con su referencia, y no como el 503 que invita a reintentar', async () => {
+        server.use(http.get(STATUSES, () => problem(504,
+            {title: 'Gateway Timeout', status: 504, service: 'mto-configuration', correlationId: 'corr-504'})))
+        renderRoute('/catalogos/profile-statuses', {session: loginAs('config.lector')})
+
+        expect(await screen.findByText(
+            'El servicio no ha contestado a tiempo. No se sabe si la operación se hizo: compruébalo antes de repetirla.')).toBeInTheDocument()
+        expect(screen.getByText('Referencia: corr-504')).toBeInTheDocument()
+        expect(screen.queryByText(/Inténtalo/)).not.toBeInTheDocument()
+    })
+
     it('cambiar de catalogo empieza de cero: su titulo, su lectura y sin el filtro del anterior', async () => {
         serveCatalogue(STATUSES, threeStatuses())
         serveCatalogue('/api/configuration/pole-types', [{id: 7, code: 'PT7', description: 'Poste tipo 7', enabled: true}])
