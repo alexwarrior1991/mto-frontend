@@ -59,7 +59,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
 
 - `api/` — **JavaScript puro**, ni React ni Mantine. `http.js` (`apiFetch`: la única puerta hacia la
   API, solo rutas `/api/` del mismo origen, Bearer, `X-Correlation-Id` nuevo por llamada, 401 →
-  renovar y repetir una vez; el token le llega con `configureHttp`), `errors.js` (los cinco formatos
+  renovar y repetir una vez, un plazo por llamada, `DEFAULT_TIMEOUT_MS`, 20 s, y `FILE_TIMEOUT_MS`, dos
+  minutos, para lo que mueve un fichero; el token le llega con `configureHttp`), `errors.js` (los cinco formatos
   de error y la jerarquía `ApiError`: `ValidationError` 400/422, `SessionExpiredError` y
   `TokenRejectedError` 401, `ForbiddenError`, `NotFoundError`, `ConflictError`,
   `TooManyRequestsError` 429 con el cuerpo, `UnavailableError` 502/503/504, `NetworkError`),
@@ -452,6 +453,25 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   `onError` de `queryClient.js`; quien lo trata él mismo lo dice con `meta: {notifyError: false}`
   (los formularios, que llevan los errores a sus campos con `applyServerErrors` y dejan el diálogo
   abierto; la campana, cuyo fallo no avisa).
+- **Ninguna llamada espera sin plazo, y un plazo vencido es no haber tenido respuesta.** `apiFetch` da a
+  cada intento 20 s (`DEFAULT_TIMEOUT_MS`, el `read-timeout` del backoffice hacia el gateway: por encima
+  de los 15 s del gateway hacia los servicios, para que su 503 o su 504 lleguen antes), de mandarlo a
+  acabar de leer el cuerpo. Si vence, es un `NetworkError` con la referencia que se mandó, como el
+  `UnreachableApiException` del backoffice. Una descarga (`download.js`) y la subida de una importación
+  llevan `FILE_TIMEOUT_MS` (dos minutos): lo que tarda es el fichero. `timeoutMs: null` es sin plazo, y
+  nadie lo usa. La señal de quien llama se respeta y es otra cosa: una cancelación (React Query) sale
+  como su `AbortError`, que no es un `ApiError` y no se avisa. La renovación del token tiene el plazo de
+  `oidc-client-ts`, aparte; tras un 401 el segundo intento estrena plazo.
+- **Si el gateway entero no contesta, el proxy dice si la petición llegó a salir, como el gateway con
+  sus servicios** (`docker/nginx/default.conf.template`, `@gateway_failed`; `gatewayFailed` en
+  `vite.config.js`). Solo los fallos propios del proxy: lo que conteste el gateway pasa tal cual. nginx no
+  decide por su código (su 504 es también el plazo de conexión, y su 502, un gateway que cierra a mitad)
+  sino por `$upstream_bytes_sent`: sin un byte mandado (conexión rechazada o sin ruta, nombre sin
+  resolver, plazo de conexión) es el 503 con `Retry-After: 5`, que invita a reintentar; con algo mandado
+  y sin respuesta (el `proxy_read_timeout`, el gateway que cierra o corta) es un 504 sin `Retry-After`,
+  con el cuerpo del gateway (`service`), que la SPA dice con `OUTCOME_UNKNOWN`. Lo ambiguo (una subida
+  cortada a medias) cae del lado del 504. La referencia es el id que mandó la SPA. El `map` lleva el
+  vacío aparte: no prueba sus expresiones regulares con un valor vacío.
 - **Una sesión caducada no deja un diálogo muerto ni redirige sola**: sale `SessionExpiredModal`
   con «Volver a entrar» (que conserva la URL) y «Cerrar» (para copiar lo que haya sin guardar).
 - **Ningún dato se convierte en HTML.** ESLint prohíbe `dangerouslySetInnerHTML`, `innerHTML`,
@@ -1141,5 +1161,5 @@ pantalla el parte entero: propone y da de alta el cantón de la vía, crea el pa
 dos perfiles y metros sobre el cantón, apunta el material, lo envía y lo aprueba; comprueba que el material salió de
 `mto-stock`, el panel y la tira de la vía, y la misma vía y la ficha del parte en el backoffice. Un segundo caso recorre una vía de metro del mismo paquete: dos soportes de catenaria rígida (su tipo de soporte, `OCR SUPPORT`), un tramo de carril conductor dado de alta en pantalla con su sistema, un parte de noche con el montaje de los soportes y de las barras (una actividad de la flexible no ofrece ese tramo), y el mapa con los soportes colgados y la barra en las dos aplicaciones. En esa vía van además un tramo de feeder y otro de retorno, y en una tercera vía, de dos postes, uno de catenaria tranviaria: cada actividad de tendido ofrece solo los tramos de su sistema, el feeder y el retorno no dan estado al vano, y el mapa dibuja la tranviaria sin sustentador ni péndolas, también en el backoffice. Su parte, aprobado,
 no se borra: queda con el código de su pasada; su material y su almacén se retiran al acabar. El CI construye además la imagen y la prueba de humo
-(`/config.json`, la CSP, el fallback de la SPA, el 503 sin gateway y que sin su configuración no
-arranca).
+(`/config.json`, la CSP, el fallback de la SPA, el 503 con `Retry-After` sin gateway, el 504 sin él con
+un gateway que recibe la petición y cierra sin contestar, y que sin su configuración no arranca).

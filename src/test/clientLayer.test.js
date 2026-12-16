@@ -99,7 +99,7 @@ import {
     UnavailableError,
     ValidationError,
 } from '../api/errors.js'
-import {apiFetch, buildUrl, configureHttp} from '../api/http.js'
+import {apiFetch, buildUrl, configureHttp, DEFAULT_TIMEOUT_MS, FILE_TIMEOUT_MS} from '../api/http.js'
 import {
     assetPatch,
     assetSummaryOf,
@@ -674,6 +674,130 @@ describe('http.js: la puerta hacia la API', () => {
         const {blob, headers} = await apiFetch('/api/configuration/profiles/jobs/j1/file', {responseType: 'blob'})
         expect(await blob.text()).toBe('a;b')
         expect(headers.get('content-disposition')).toContain('perfiles.csv')
+    })
+})
+
+describe('http.js: el plazo de una llamada', () => {
+    // Solo el reloj de los plazos: MSW y fetch siguen con el suyo.
+    const fakeDeadlines = () => vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const silent = async () => {
+        await delay('infinite')
+    }
+
+    // Espera con el reloj de verdad (setImmediate no se simula) a que la peticion llegue al gateway simulado.
+    const arrived = async (requests) => {
+        while (requests.length === 0) {
+            await new Promise((resolve) => setImmediate(resolve))
+        }
+    }
+
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    it('sin respuesta en 20 s es un fallo de red con la referencia que se mando', async () => {
+        useToken()
+        const requests = record('post', '/api/stock/movements/outputs', silent)
+        fakeDeadlines()
+        expect(DEFAULT_TIMEOUT_MS).toBe(20_000)
+
+        let settled = null
+        const pending = failure(apiFetch('/api/stock/movements/outputs', {method: 'POST', json: {}})).then((error) => {
+            settled = error
+            return error
+        })
+        await arrived(requests)
+        await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS - 1)
+        expect(settled).toBeNull()
+
+        await vi.advanceTimersByTimeAsync(1)
+        const error = await pending
+        expect(error).toBeInstanceOf(NetworkError)
+        expect(error.status).toBe(0)
+        expect(error.reference).toBe(requests[0].headers.get('x-correlation-id'))
+        expect(error.operation).toBe('POST /api/stock/movements/outputs')
+        expect(errorMessage(error)).toContain('No se ha podido contactar con el servidor')
+    })
+
+    it('el plazo cubre tambien el cuerpo: una respuesta que se queda a medias es el mismo fallo', async () => {
+        useToken()
+        // Las cabeceras llegan y el cuerpo no acaba. Con fetch simulado: cortar un cuerpo a medias a traves
+        // de MSW deja en undici un error sin dueño.
+        const sent = []
+        vi.stubGlobal('fetch', async (_url, {headers, signal}) => {
+            sent.push(headers.get('x-correlation-id'))
+            return new Response(new ReadableStream({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode('{"content":['))
+                    signal.addEventListener('abort', () => controller.error(signal.reason))
+                },
+            }), {headers: {'Content-Type': 'application/json'}})
+        })
+
+        const error = await failure(apiFetch('/api/stock/materials', {timeoutMs: 100}))
+
+        expect(error).toBeInstanceOf(NetworkError)
+        expect(error.reference).toBe(sent[0])
+        expect(sent).toHaveLength(1)
+    })
+
+    it('una llamada cancelada por su propia señal no es un fallo de red, ya hubiera salido o no', async () => {
+        useToken()
+        server.use(http.get('/api/stock/warehouses', silent))
+        fakeDeadlines()
+
+        const controller = new AbortController()
+        const pending = failure(apiFetch('/api/stock/warehouses', {signal: controller.signal}))
+        await vi.advanceTimersByTimeAsync(1000)
+        controller.abort()
+        const aborted = await pending
+        expect(aborted).not.toBeInstanceOf(ApiError)
+        expect(aborted.name).toBe('AbortError')
+
+        const already = new AbortController()
+        already.abort()
+        const refused = await failure(apiFetch('/api/stock/warehouses', {signal: already.signal}))
+        expect(refused).not.toBeInstanceOf(ApiError)
+        expect(refused.name).toBe('AbortError')
+    })
+
+    it('una respuesta normal no se ve afectada, y su plazo no queda corriendo', async () => {
+        useToken()
+        server.use(
+            http.get('/api/stock/materials', () => HttpResponse.json({content: [1]})),
+            http.get('/api/stock/warehouses', () => HttpResponse.json({code: 'WH-404'}, {status: 404})),
+        )
+        fakeDeadlines()
+
+        await expect(apiFetch('/api/stock/materials')).resolves.toEqual({content: [1]})
+        expect(await failure(apiFetch('/api/stock/warehouses'))).toBeInstanceOf(NotFoundError)
+        expect(vi.getTimerCount()).toBe(0)
+        // Pasados los 20 s no pasa nada: la señal de una llamada terminada no se aborta.
+        await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS * 2)
+        await expect(apiFetch('/api/stock/materials', {timeoutMs: null})).resolves.toEqual({content: [1]})
+        expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('un fichero que baja o que sube tiene mas plazo: dos minutos', async () => {
+        useToken()
+        server.use(
+            http.get('/api/maintenance/reports/progress', silent),
+            http.post('/api/configuration/profiles/jobs/import', silent),
+        )
+        fakeDeadlines()
+        expect(FILE_TIMEOUT_MS).toBe(120_000)
+
+        const settled = []
+        const download = failure(downloadFile('/api/maintenance/reports/progress', {query: {format: 'xlsx'}}))
+        const upload = failure(importProfiles(new File(['x'], 'profile-master.xlsx', {type: XLSX_MIME})))
+        download.then(() => settled.push('download'))
+        upload.then(() => settled.push('upload'))
+
+        await vi.advanceTimersByTimeAsync(FILE_TIMEOUT_MS - 1)
+        expect(settled).toEqual([])
+        await vi.advanceTimersByTimeAsync(1)
+        expect(await download).toBeInstanceOf(NetworkError)
+        expect(await upload).toBeInstanceOf(NetworkError)
     })
 })
 
