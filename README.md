@@ -604,6 +604,17 @@ había salido y el servicio no contestó en 15 s: pudo hacerla, así que el avis
 contestado a tiempo. No se sabe si la operación se hizo: compruébalo antes de repetirla.», con su
 referencia para buscarla.
 
+Si quien no contesta es el gateway entero, el proxy de delante (nginx en la imagen, Vite en desarrollo)
+hace la misma distinción: un 503 con `Retry-After` si la petición no llegó a salir (no se pudo conectar)
+y un 504 sin él si salió y no hubo respuesta (ver *Desplegar*).
+
+**El plazo de una llamada.** Ninguna llamada a la API espera sin límite: `apiFetch` da 20 s a cada una,
+de mandarla a acabar de leer la respuesta, los mismos que el backoffice espera al gateway y por encima
+de los 15 s que el gateway espera a un servicio, para que su 503 o su 504 lleguen antes. Si vencen, se
+dice como la red caída («No se ha podido contactar con el servidor…»), con su referencia. Las descargas
+y la subida de una importación tienen dos minutos, porque lo que tarda es el fichero. Una llamada que
+cancela la propia pantalla (al salir de ella) no es un fallo y no se avisa.
+
 ## Desplegar
 
 Lo que se despliega es **una imagen**, `ghcr.io/alexwarrior1991/mto-frontend`, que el CI publica al
@@ -625,8 +636,20 @@ URI*, como *web origin* y como *post-logout redirect URI*. Delante hace falta **
 
 La imagen sirve la SPA en el 8080 con nginx sin privilegios, reenvía `/api/` al gateway quitando
 `Origin` y las cookies, deja subir hasta 20 MB (las importaciones de `mto-configuration`), pone una
-CSP que solo deja ejecutar lo propio y llamar al origen y al realm, y responde un 503
-`problem+json` si el gateway no contesta.
+CSP que solo deja ejecutar lo propio y llamar al origen y al realm, y responde él mismo, en
+`problem+json`, si el gateway entero no contesta (lo que conteste el gateway pasa tal cual):
+
+| Qué pasa | nginx por dentro | Responde |
+|---|---|---|
+| No se puede conectar: conexión rechazada, sin ruta, el nombre no se resuelve | 502 | **503** con `Retry-After: 5` |
+| La conexión no se establece en 5 s (`proxy_connect_timeout`) | 504 | **503** con `Retry-After: 5` |
+| La petición se mandó y el gateway no contesta en 30 s (`proxy_read_timeout`) | 504 | **504** sin `Retry-After` |
+| La petición se mandó (entera o en parte) y el gateway cierra o corta la conexión | 502 | **504** sin `Retry-After` |
+
+El 503 es «no salió, reintenta»; el 504, «no se sabe si la operación se hizo», que la SPA dice como el
+504 del gateway. No se decide por el código de nginx, que mezcla los casos, sino por si llegó a mandar
+algún byte al gateway (`$upstream_bytes_sent`); lo ambiguo, como una subida cortada a medias, cae del
+lado del 504, el que no invita a repetir.
 
 Arranca igual con el UID aleatorio del grupo 0 que asigna OpenShift (SCC `restricted-v2`): la base
 `nginx-unprivileged` deja escribir al grupo 0 en `/etc/nginx/conf.d`, donde se genera la

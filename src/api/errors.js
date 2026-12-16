@@ -12,9 +12,10 @@ import {CORRELATION_HEADER} from './correlation.js'
  * - mto-stock, mto-maintenance y mto-notification: JSON con error, message, errorCode, correlationId
  *   y validationErrors (mas path y method);
  * - el 401/403 del gateway, que solo trae correlationId;
- * - el 503 del fallback del gateway (o el de nginx y Vite cuando el gateway no contesta), con service
- *   y la cabecera Retry-After; y su 504, con el mismo cuerpo y sin Retry-After, cuando la peticion ya
- *   habia salido y el servicio no contesto a tiempo: no se sabe si la operacion se hizo.
+ * - el 503 del fallback del gateway (o el de nginx y Vite cuando no pueden ni conectar con el gateway),
+ *   con service y la cabecera Retry-After; y su 504, con el mismo cuerpo y sin Retry-After, cuando la
+ *   peticion ya habia salido y el servicio (o el gateway entero, y lo dice nginx o Vite) no contesto: no
+ *   se sabe si la operacion se hizo.
  */
 
 const MAX_RAW_DETAIL = 300
@@ -193,7 +194,7 @@ export class UnavailableError extends ApiError {
     }
 }
 
-/** Sin respuesta: la red, o el servidor de esta aplicacion caido. */
+/** Sin respuesta: la red, el servidor de esta aplicacion caido, o el plazo de la llamada vencido. */
 export class NetworkError extends ApiError {
     get name() {
         return 'NetworkError'

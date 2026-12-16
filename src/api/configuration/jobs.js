@@ -1,7 +1,7 @@
 import {downloadFile} from '../download.js'
 import {defineEnum} from '../enums.js'
 import {TooManyRequestsError} from '../errors.js'
-import {apiFetch} from '../http.js'
+import {apiFetch, FILE_TIMEOUT_MS} from '../http.js'
 import {toPage, toPageParams} from '../paging.js'
 import {prefixOf} from '../services.js'
 
@@ -167,12 +167,13 @@ export function importLovs(file, {dryRun = false} = {}) {
 
 /**
  * La subida es multipart con una parte file, que lleva el nombre del fichero: el navegador pone el
- * Content-Type con su boundary. dryRun viaja siempre, también a false.
+ * Content-Type con su boundary. dryRun viaja siempre, también a false. Subir hasta 20 MB puede tardar
+ * más que una llamada cualquiera: lleva el plazo de los ficheros.
  */
 async function importFile(family, file, dryRun) {
     const body = new FormData()
     body.append('file', file, file.name)
-    const job = await apiFetch(`${base()}/${family.path}/import`, {method: 'POST', query: {dryRun: Boolean(dryRun)}, body})
+    const job = await apiFetch(`${base()}/${family.path}/import`, {method: 'POST', query: {dryRun: Boolean(dryRun)}, body, timeoutMs: FILE_TIMEOUT_MS})
     return toJob(job)
 }
 

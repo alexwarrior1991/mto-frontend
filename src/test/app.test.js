@@ -3,12 +3,14 @@ import {resolve} from 'node:path'
 import process from 'node:process'
 import {matchRoutes} from 'react-router'
 import {describe, expect, it, vi} from 'vitest'
-import {apiProxy, gatewayUnavailable} from '../../vite.config.js'
+import {apiProxy, gatewayFailed} from '../../vite.config.js'
 import {MAX_UPLOAD_BYTES} from '../api/configuration/jobs.js'
 import {LOV_RESOURCES} from '../api/configuration/lovResources.js'
+import {ApiError, readProblem, UnavailableError} from '../api/errors.js'
 import {appRoutes} from '../app/routes.js'
 import {ROUTES} from '../app/routeTable.js'
 import {loadRuntimeConfig, validateRuntimeConfig} from '../app/runtimeConfig.js'
+import {errorMessage, OUTCOME_UNKNOWN} from '../ui/errors/messages.js'
 import backoffice from './fixtures/backoffice-routes.json'
 import notificationLinks from './fixtures/notification-links.json'
 
@@ -123,13 +125,51 @@ describe('/api por el mismo origen y sin Origin', () => {
         expect(server).toContain('try_files $uri /index.html;')
         expect(server).toMatch(/location \/assets\/[\s\S]*immutable/)
         expect(server).toMatch(/location = \/config\.json[\s\S]*no-store/)
-        expect(server).toContain('error_page 502 504 = @gateway_unavailable;')
         expect(headers).toContain("script-src 'self';")
         expect(headers).toContain("connect-src 'self' ${MTO_OIDC_AUTHORITY}/;")
         expect(headers).toContain("frame-ancestors 'none'")
     })
 
-    it('el proxy de Vite quita Origin y, si el gateway no contesta, responde un 503 que la SPA sabe leer', () => {
+    it('si el gateway entero no contesta, nginx distingue lo que no salió (503) de lo que no se sabe (504)', () => {
+        const server = read('docker/nginx/default.conf.template')
+
+        // Solo los fallos del propio nginx; lo que conteste el gateway pasa tal cual.
+        expect(server).toContain('error_page 502 504 = @gateway_failed;')
+        expect(server).not.toContain('proxy_intercept_errors on')
+        // Se decide por si salió algo hacia el gateway, no por el código de nginx: su 504 es también el plazo
+        // de conexión, y su 502, un gateway que cierra con la petición mandada.
+        const sent = /map \$upstream_bytes_sent \$mto_request_sent \{([^}]*)}/.exec(server)[1]
+        expect(sent).toMatch(/default\s+1;/)
+        // El vacío va aparte: map no prueba una expresión regular con un valor vacío.
+        expect(sent).toMatch(/""\s+0;/)
+        const zeros = new RegExp(/"~([^"]+)"\s+0;/.exec(sent)[1])
+        expect(['0', '0, 0', '0, 0 : 0'].every((value) => zeros.test(value))).toBe(true)
+        expect(['101', '0, 512', '10'].some((value) => zeros.test(value))).toBe(false)
+        // Retry-After solo si no salió nada.
+        expect(server).toMatch(/map \$mto_request_sent \$mto_retry_after \{\s*default "";\s*0\s+5;\s*}/)
+
+        const failed = /location @gateway_failed \{([\s\S]*?)\n {4}}/.exec(server)[1]
+        expect(failed).toContain('default_type application/problem+json;')
+        expect(failed).toContain('add_header Retry-After $mto_retry_after always;')
+        expect(failed.match(/add_header Retry-After/g)).toHaveLength(1)
+        const unknown = /if \(\$mto_request_sent\) \{\s*return 504 '([^']+)';\s*}/.exec(failed)[1]
+        const unavailable = /\n {8}return 503 '([^']+)';/.exec(failed)[1]
+
+        // La SPA los lee y los dice como los del gateway: el 504, «no se sabe si se hizo»; el 503, transitorio.
+        const timeout = ApiError.of(504, {...readProblem(unknown, 'application/problem+json'), correlationId: 'ref-1'})
+        expect(timeout).toBeInstanceOf(UnavailableError)
+        expect(timeout.problem).toMatchObject({status: 504, service: 'mto-gateway'})
+        expect(timeout.retryAfterSeconds).toBeNull()
+        expect(timeout.reference).toBe('ref-1')
+        expect(errorMessage(timeout)).toBe(OUTCOME_UNKNOWN)
+
+        const down = ApiError.of(503, {...readProblem(unavailable, 'application/problem+json'), retryAfterSeconds: 5})
+        expect(down.problem).toMatchObject({status: 503, service: 'mto-gateway'})
+        expect(errorMessage(down)).toContain('Inténtalo en 5 s')
+        expect(errorMessage(down)).not.toBe(OUTCOME_UNKNOWN)
+    })
+
+    it('el proxy de Vite quita Origin y, si el gateway no contesta, responde como nginx: un 503 si no salió, un 504 si no se sabe', () => {
         const handlers = {}
         apiProxy('http://localhost:8090').configure({on: (event, handler) => {
             handlers[event] = handler
@@ -139,13 +179,22 @@ describe('/api por el mismo origen y sin Origin', () => {
         handlers.proxyReq(proxyRequest)
         expect(proxyRequest.removeHeader).toHaveBeenCalledWith('origin')
 
+        // No se pudo ni conectar: la petición no salió.
         const response = {headersSent: false, writeHead: vi.fn(), end: vi.fn()}
-        handlers.error(new Error('ECONNREFUSED'), {}, response)
+        handlers.error(Object.assign(new Error('connect ECONNREFUSED'), {code: 'ECONNREFUSED'}), {}, response)
         expect(response.writeHead).toHaveBeenCalledWith(503, {'Content-Type': 'application/problem+json', 'Retry-After': '5'})
         expect(JSON.parse(response.end.mock.calls[0][0])).toMatchObject({status: 503, service: 'mto-gateway'})
 
+        // La conexión se cortó con la petición mandada, o no se sabe: un 504 sin Retry-After.
+        for (const error of [Object.assign(new Error('socket hang up'), {code: 'ECONNRESET'}), new Error('?')]) {
+            const cut = {headersSent: false, writeHead: vi.fn(), end: vi.fn()}
+            handlers.error(error, {}, cut)
+            expect(cut.writeHead).toHaveBeenCalledWith(504, {'Content-Type': 'application/problem+json'})
+            expect(JSON.parse(cut.end.mock.calls[0][0])).toMatchObject({status: 504, service: 'mto-gateway'})
+        }
+
         const sent = {headersSent: true, writeHead: vi.fn(), end: vi.fn()}
-        gatewayUnavailable(sent)
+        gatewayFailed(sent, new Error('?'))
         expect(sent.writeHead).not.toHaveBeenCalled()
     })
 })

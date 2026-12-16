@@ -20,21 +20,38 @@ export function apiProxy(target) {
         configure: (proxy) => {
             proxy.on('proxyReq', (proxyRequest) => proxyRequest.removeHeader('origin'))
             // Se registra antes que el de Vite, que solo escribe si nadie lo ha hecho ya.
-            proxy.on('error', (_error, _request, response) => gatewayUnavailable(response))
+            proxy.on('error', (error, _request, response) => gatewayFailed(response, error))
         },
     }
 }
 
-// Lo mismo que responde nginx cuando el gateway no contesta: un 503 que la SPA ya sabe leer.
-export function gatewayUnavailable(response) {
+// Los fallos de conexion en los que la peticion seguro no salio hacia el gateway.
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EHOSTDOWN'])
+
+/**
+ * Lo mismo que responde nginx cuando el gateway entero no contesta, que la SPA ya sabe leer: si no se pudo
+ * ni conectar, un 503 con Retry-After (reintentar es seguro); si la conexion se corto o se quedo muda con
+ * la peticion ya mandada (o no se sabe), un 504 sin Retry-After: no se sabe si la operacion se hizo.
+ */
+export function gatewayFailed(response, error) {
     if (!response || typeof response.writeHead !== 'function' || response.headersSent) {
         return
     }
-    response.writeHead(503, {'Content-Type': 'application/problem+json', 'Retry-After': '5'})
+    if (NEVER_SENT.has(error?.code)) {
+        response.writeHead(503, {'Content-Type': 'application/problem+json', 'Retry-After': '5'})
+        response.end(JSON.stringify({
+            title: 'Service Unavailable',
+            status: 503,
+            detail: 'El gateway no responde.',
+            service: 'mto-gateway',
+        }))
+        return
+    }
+    response.writeHead(504, {'Content-Type': 'application/problem+json'})
     response.end(JSON.stringify({
-        title: 'Service Unavailable',
-        status: 503,
-        detail: 'El gateway no responde.',
+        title: 'Gateway Timeout',
+        status: 504,
+        detail: 'El gateway no ha contestado. No se sabe si la operacion se hizo.',
         service: 'mto-gateway',
     }))
 }

@@ -102,8 +102,9 @@ jobs:
 
       # Construir no prueba que el contenedor arranque ni que nginx haga lo que debe. Esto lo comprueba
       # de verdad, sin Keycloak ni gateway detras: la configuracion sale de las variables, la CSP esta,
-      # cualquier ruta es la SPA, /api sin gateway es un 503 que la SPA sabe leer y, sin su
-      # configuracion, el contenedor no arranca.
+      # cualquier ruta es la SPA, /api sin gateway es un 503 que la SPA sabe leer, /api con un gateway
+      # que recibe la peticion y no contesta es un 504 sin Retry-After y, sin su configuracion, el
+      # contenedor no arranca.
       #
       # Corre con un UID cualquiera del grupo 0 (--user), como en OpenShift con la SCC restricted-v2:
       # que arranque con el 101 de nginx-unprivileged no prueba que arranque con el que asigna el
@@ -148,10 +149,35 @@ jobs:
           curl -fsSI "$BASE$ASSET" > /tmp/asset.headers
           grep -qi 'immutable' /tmp/asset.headers
 
-          echo "/api sin gateway es un 503 problem+json"
-          RESULT=$(curl -s -o /tmp/api.json -w '%{http_code} %{content_type}' "$BASE/api/stock/materials")
+          echo "/api sin gateway es un 503 problem+json con Retry-After"
+          RESULT=$(curl -s -D /tmp/api.headers -o /tmp/api.json -w '%{http_code} %{content_type}' "$BASE/api/stock/materials")
           if [ "$RESULT" != "503 application/problem+json" ]; then echo "Respuesta: $RESULT"; exit 1; fi
           grep -q '"service":"mto-gateway"' /tmp/api.json
+          grep -qi '^retry-after: 5' /tmp/api.headers
+
+          # Otro contenedor, con un «gateway» que recibe la peticion y cierra sin contestar: salio, asi que
+          # no es el 503 que invita a reintentar sino un 504 sin Retry-After (no se sabe si se hizo).
+          echo "/api con un gateway que recibe la peticion y no contesta es un 504 sin Retry-After"
+          python3 -c 'import socket
+          s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 9998)); s.listen()
+          while True:
+              c, _ = s.accept(); c.recv(65536); c.close()' &
+          MUTE_PID=$!
+          HOST_IP=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+          docker run -d --name mto-frontend-mute --user 1000680000:0 -p 4201:8080 \
+            -e MTO_OIDC_AUTHORITY=http://localhost:8082/realms/mto \
+            -e MTO_GATEWAY_URL=http://$HOST_IP:9998 \
+            "$IMAGE"
+          trap 'kill $MUTE_PID 2> /dev/null || true; docker logs mto-frontend-smoke || true; docker rm -f mto-frontend-smoke mto-frontend-mute > /dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS "http://localhost:4201/healthz" > /dev/null; then break; fi
+            if [ "$i" = 30 ]; then echo "El segundo contenedor no responde en /healthz"; exit 1; fi
+            sleep 1
+          done
+          RESULT=$(curl -s -D /tmp/mute.headers -o /tmp/mute.json -w '%{http_code} %{content_type}' -X POST -d '{}' "http://localhost:4201/api/stock/movements/outputs")
+          if [ "$RESULT" != "504 application/problem+json" ]; then echo "Respuesta: $RESULT"; docker logs mto-frontend-mute; exit 1; fi
+          grep -q '"service":"mto-gateway"' /tmp/mute.json
+          if grep -qi '^retry-after:' /tmp/mute.headers; then echo "El 504 no lleva Retry-After"; exit 1; fi
 
           echo "sin su configuracion no arranca"
           set +e

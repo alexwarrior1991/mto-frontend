@@ -12,6 +12,20 @@ import {decodeErrorResponse, NetworkError, SessionExpiredError, TokenRejectedErr
 
 const API_PREFIX = '/api/'
 
+/**
+ * El plazo de una llamada, de mandarla a acabar de leer su respuesta. 20 s, el read-timeout del backoffice
+ * hacia el gateway: por encima de los 15 s que el gateway espera a un servicio, para que su 503 o su 504
+ * (que dicen si la peticion llego a salir) lleguen antes. Si vence, nadie ha contestado: NetworkError.
+ */
+export const DEFAULT_TIMEOUT_MS = 20_000
+
+/**
+ * El plazo de lo que mueve un fichero (una descarga, la subida de una importacion de hasta 20 MB): con una
+ * conexion lenta, 20 s no dan para pasarlo, y lo que tarda es el fichero, no el servicio. Dos minutos: un
+ * limite contra lo que no acaba nunca, no una medida de lo que deberia tardar.
+ */
+export const FILE_TIMEOUT_MS = 120_000
+
 let dependencies = {
     getAccessToken: async () => null,
     renewAccessToken: async () => null,
@@ -36,7 +50,8 @@ export function configureHttp(next) {
  * @param {'json'|'blob'|'text'|'none'} [options.responseType] json por defecto; blob devuelve {blob, headers}
  * @param {string} [options.prefer] la cabecera Prefer (respond-async, wait=5)
  * @param {boolean} [options.withStatus] devuelve {status, body}: un 202 y un 200 traen cuerpos distintos
- * @param {AbortSignal} [options.signal]
+ * @param {AbortSignal} [options.signal] cancela la llamada (React Query): sale su AbortError, que no es un fallo
+ * @param {number|null} [options.timeoutMs] el plazo de cada intento, DEFAULT_TIMEOUT_MS por defecto; null o 0, sin plazo
  */
 export async function apiFetch(path, options = {}) {
     const url = buildUrl(path, options.query)
@@ -49,29 +64,75 @@ export async function apiFetch(path, options = {}) {
     }
 
     let attempt = await send(url, method, token, options)
-    if (attempt.response.status === 401) {
-        // El token ha caducado o el servicio lo rechaza: se renueva una vez y se repite la llamada,
-        // con un X-Correlation-Id nuevo porque es otra llamada.
-        const renewed = await tokenFrom(dependencies.renewAccessToken, operation)
-        if (!renewed) {
-            throw sessionExpired(operation, attempt.correlationId)
-        }
-        attempt = await send(url, method, renewed, options)
+    try {
         if (attempt.response.status === 401) {
-            const {problem, body, correlationId} = await decodeErrorResponse(attempt.response, {
-                correlationId: attempt.correlationId,
-                operation,
-            })
-            throw new TokenRejectedError(401, {problem, body, correlationId, operation})
+            // El token ha caducado o el servicio lo rechaza: se renueva una vez y se repite la llamada,
+            // con un X-Correlation-Id nuevo porque es otra llamada (y con su plazo entero).
+            attempt.deadline.done()
+            const renewed = await tokenFrom(dependencies.renewAccessToken, operation)
+            if (!renewed) {
+                throw sessionExpired(operation, attempt.correlationId)
+            }
+            attempt = await send(url, method, renewed, options)
+            if (attempt.response.status === 401) {
+                const {problem, body, correlationId} = await decodeErrorResponse(attempt.response, {
+                    correlationId: attempt.correlationId,
+                    operation,
+                })
+                throw new TokenRejectedError(401, {problem, body, correlationId, operation})
+            }
         }
-    }
 
-    if (!attempt.response.ok) {
-        throw await decodeErrorResponse(attempt.response, {correlationId: attempt.correlationId, operation})
+        if (!attempt.response.ok) {
+            throw await decodeErrorResponse(attempt.response, {correlationId: attempt.correlationId, operation})
+        }
+        const body = await readBody(attempt.response, options.responseType ?? 'json', operation)
+        // Quien manda Prefer: respond-async necesita saber si le contestaron lo de siempre (200) o la operación (202).
+        return options.withStatus ? {status: attempt.response.status, body} : body
+    } catch (error) {
+        // El plazo tambien cubre leer el cuerpo: si vence a mitad, lo que falla es la lectura.
+        attempt.deadline.check(operation, attempt.correlationId, error)
+        throw error
+    } finally {
+        attempt.deadline.done()
     }
-    const body = await readBody(attempt.response, options.responseType ?? 'json', operation)
-    // Quien manda Prefer: respond-async necesita saber si le contestaron lo de siempre (200) o la operación (202).
-    return options.withStatus ? {status: attempt.response.status, body} : body
+}
+
+/**
+ * El plazo de un intento y la cancelacion de quien llama, en una sola señal para fetch. Son dos cosas
+ * distintas al terminar: si vence el plazo, nadie contesto (NetworkError, que se avisa); si cancela quien
+ * llama (React Query, al desmontarse la pantalla o cambiar la consulta), sale su AbortError, que no se avisa.
+ */
+function startDeadline(options) {
+    const controller = new AbortController()
+    const timeoutMs = options.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : options.timeoutMs
+    const outer = options.signal
+    let timedOut = false
+    const forward = () => controller.abort(outer.reason)
+    const timer = timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true
+            controller.abort(new DOMException(`Sin respuesta en ${timeoutMs} ms`, 'TimeoutError'))
+        }, timeoutMs)
+        : null
+    if (outer?.aborted) {
+        forward()
+    } else {
+        outer?.addEventListener('abort', forward, {once: true})
+    }
+    return {
+        signal: controller.signal,
+        /** Si el plazo vencio, lanza el NetworkError de esta llamada, con la referencia que se mando. */
+        check(operation, correlationId, cause) {
+            if (timedOut && !outer?.aborted) {
+                throw new NetworkError(0, {correlationId, operation, cause})
+            }
+        },
+        done() {
+            clearTimeout(timer)
+            outer?.removeEventListener('abort', forward)
+        },
+    }
 }
 
 /** La URL de una llamada: solo rutas /api/ del mismo origen, con la query ya codificada. */
@@ -112,21 +173,26 @@ async function send(url, method, token, options) {
     } else if (options.contentType) {
         headers.set('Content-Type', options.contentType)
     }
+    const operation = `${method} ${url.pathname}`
+    const deadline = startDeadline(options)
     try {
         const response = await fetch(url, {
             method,
             headers,
             body,
-            signal: options.signal,
+            signal: deadline.signal,
             credentials: 'omit',
             cache: 'no-store',
         })
-        return {response, correlationId}
+        return {response, correlationId, deadline}
     } catch (error) {
-        if (error?.name === 'AbortError') {
+        deadline.done()
+        // El plazo vencido es no haber tenido respuesta, como la red caida. No se sabe si la peticion llego.
+        deadline.check(operation, correlationId, error)
+        if (options.signal?.aborted || error?.name === 'AbortError') {
             throw error
         }
-        throw new NetworkError(0, {correlationId, operation: `${method} ${url.pathname}`, cause: error})
+        throw new NetworkError(0, {correlationId, operation, cause: error})
     }
 }
 
