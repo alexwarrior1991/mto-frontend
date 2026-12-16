@@ -1,13 +1,16 @@
-import {apiFetch} from './http.js'
+import {apiFetch, FILE_TIMEOUT_MS} from './http.js'
 
 /**
  * Los ficheros de un servicio (la exportacion de un trabajo, un informe en Excel o PDF) se piden con
  * el token de la persona y se guardan desde un Blob. Un <a href> a /api no llevaria el token, que vive
  * en memoria, y por eso no se usa nunca; tampoco el Location ni el downloadUrl de los servicios, que
  * son rutas internas.
+ *
+ * Un fichero puede tardar en bajar mas que los 20 s de una llamada cualquiera: lleva el plazo de los
+ * ficheros (FILE_TIMEOUT_MS). Pedirlo otra vez no cambia nada en el servicio.
  */
 export async function downloadFile(path, {query, fallbackName = 'fichero', signal} = {}) {
-    const {blob, headers} = await apiFetch(path, {query, signal, responseType: 'blob'})
+    const {blob, headers} = await apiFetch(path, {query, signal, responseType: 'blob', timeoutMs: FILE_TIMEOUT_MS})
     const name = fileNameFromDisposition(headers.get('content-disposition')) ?? fallbackName
     saveBlob(blob, name)
     return name
