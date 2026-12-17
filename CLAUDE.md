@@ -489,7 +489,8 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   fuentes del mismo origen, y `app.test.js` vigila que ninguna hoja pida nada fuera. El verde y la letra
   viven en `ui/brand.js` y nada más: lo que no tiene color propio (confirmar algo que no se borra, una barra
   de avance) usa `BRAND`, y los estados siguen con el suyo. El backoffice lleva los mismos valores en su
-  `styles.css`: un cambio aquí se lleva allí.
+  `styles.css`, y la página de login de Keycloak, en el tema `mto` de `mto-platform`
+  (`keycloak/themes/mto/login/resources/css/mto.css`): un cambio aquí se lleva a los dos.
 - **Una fila se abre con doble clic o con su botón; un clic no abre nada**, como en el backoffice:
   el clic sirve para seleccionar o copiar, y el botón de la fila, con su nombre completo, es lo que
   llega con el teclado. En los catálogos y los maestros, el doble clic abre el editor si se puede
