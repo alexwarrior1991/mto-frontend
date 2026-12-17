@@ -1,4 +1,4 @@
-import {screen, waitFor, within} from '@testing-library/react'
+import {render, screen, waitFor, within} from '@testing-library/react'
 import {http, HttpResponse} from 'msw'
 import {describe, expect, it} from 'vitest'
 import {buildMenu} from '../app/navigation.js'
@@ -6,9 +6,10 @@ import {P} from '../auth/permissions.js'
 import {MASTER_HISTORY} from '../features/infrastructure/masterHistory.js'
 import {deleteWarning, MASTERS} from '../features/infrastructure/masterResources.js'
 import {buildReferenceCatalog} from '../features/infrastructure/references.js'
+import SchematicSvg from '../features/infrastructure/SchematicSvg.jsx'
 import {
-    armDirection, DISCONNECTOR_STEP, DISCONNECTOR_Y, disconnectorY, insulatorX, MARGIN, normalizeSchematic, schematicSummary, STEP,
-    width, xOf,
+    ARM_LENGTH, armDirection, BASE_HALF, CHAR_EM, DISCONNECTOR_STEP, DISCONNECTOR_Y, disconnectorY, GAP, gapBetween, insulatorX, kpLabel,
+    MARGIN, normalizeSchematic, schematicLayout, schematicSummary, spreadLabels, STEP,
 } from '../features/infrastructure/schematicLayout.js'
 import {formatDateTime} from '../ui/format.js'
 import {renderRoute} from './render.jsx'
@@ -74,6 +75,9 @@ const FILTERS = Object.freeze({
     onLoad: (row, value) => row.onLoad === value,
     trackId: (row, value) => row.trackId === value,
     executionPackageId: (row, value) => row.executionPackageId === value,
+    stationId: (row, value) => (row.stationIds ?? []).includes(value),
+    // Solo en el gateway simulado: el servicio lo mira en sus perfiles, que la fila no trae.
+    hasProfiles: (row, value) => (row.withProfiles === true) === value,
     installationType: (row, value) => row.installationType === value,
     kind: (row, value) => row.kind === value,
     profileStatusCode: (row, value) => row.profileStatus?.code === value,
@@ -273,6 +277,44 @@ describe('la lista de un maestro', () => {
         await waitFor(() => expect(listRequests(requests.tracks).at(-1).url.searchParams.has('sort')).toBe(false))
         await user.click(screen.getByRole('button', {name: 'Paquete de ejecución'}))
         await waitFor(() => expect(listRequests(requests.tracks).at(-1).url.searchParams.get('sort')).toBe('executionPackage.name,asc'))
+    })
+
+    it('las vías se filtran en el servicio por paquete, estación (de las del paquete), estado y perfiles', async () => {
+        const packages = [...PACKAGES, {id: 101, name: 'EP6', companyId: 1, startDate: '2026-01-01', endDate: '2026-12-31', length: 9000,
+            initialPackage: false, enabled: true, tracks: null, stations: null, versionNumber: 1}]
+        const stations = [...STATIONS, {id: 15, name: 'HER', executionPackageId: 101, tracks: null, disconnectors: null,
+            sectionInsulators: null, versionNumber: 1}]
+        const [via1, via2, dead] = threeTracks()
+        const tracks = [{...via1, withProfiles: true}, via2, dead,
+            {id: 6, name: 'TRACK 5', enabled: true, executionPackageId: 101, stationIds: [15], profiles: null, versionNumber: 1, withProfiles: true}]
+        const requests = serveGateway({packages, stations, tracks})
+        const {user} = await open('/infraestructura/vias', loginAs('config.lector'), 'Vías', 4)
+
+        await choose(user, document.body, 'Paquete', 'EP6')
+        await waitFor(() => expect(firstColumn('Vías')).toEqual(['TRACK 5']))
+        expect(listRequests(requests.tracks).at(-1).body).toEqual({executionPackageId: 101})
+
+        // Con un paquete elegido, la estación se elige entre las suyas.
+        await user.click(screen.getByRole('combobox', {name: 'Estación'}))
+        expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['HER (EP6)'])
+        await user.click(screen.getByRole('option', {name: 'HER (EP6)'}))
+        await waitFor(() => expect(listRequests(requests.tracks).at(-1).body).toEqual({executionPackageId: 101, stationId: 15}))
+
+        // Otro paquete que no la tiene la vacía; una del paquete se queda al volver a elegirlo.
+        await choose(user, document.body, 'Paquete', 'EP4')
+        await waitFor(() => expect(firstColumn('Vías')).toEqual(['VIA 1', 'VIA 2', 'VIA MUERTA']))
+        expect(listRequests(requests.tracks).at(-1).body).toEqual({executionPackageId: 100})
+        expect(screen.getByRole('combobox', {name: 'Estación'})).toHaveValue('')
+        await choose(user, document.body, 'Estación', 'ATOCHA (EP4)')
+        await waitFor(() => expect(firstColumn('Vías')).toEqual(['VIA 1', 'VIA MUERTA']))
+        expect(listRequests(requests.tracks).at(-1).body).toEqual({executionPackageId: 100, stationId: 12})
+
+        await choose(user, document.body, 'Perfiles', 'Sin perfiles')
+        await waitFor(() => expect(firstColumn('Vías')).toEqual(['VIA MUERTA']))
+        expect(listRequests(requests.tracks).at(-1).body).toEqual({executionPackageId: 100, stationId: 12, hasProfiles: false})
+        await choose(user, document.body, 'Estado', 'Activas')
+        expect(await screen.findByText('Nada coincide con la búsqueda.')).toBeInTheDocument()
+        expect(listRequests(requests.tracks).at(-1).body).toEqual({executionPackageId: 100, stationId: 12, hasProfiles: false, enabled: true})
     })
 
     it('las páginas se piden al servicio, y otra búsqueda vuelve a la primera', async () => {
@@ -1498,8 +1540,9 @@ describe('el esquema de una vía', () => {
         expect(dialog).toHaveTextContent('2 perfiles · 1 ménsula · 2 seccionadores · 1 aislador · Estaciones: ATOCHA, CHAMARTIN')
         const drawing = within(dialog).getByRole('img', {name: 'Esquema de la vía VIA 1'})
         expect([...drawing.querySelectorAll('[data-kind="pole"]')].map((pole) => pole.dataset.id)).toEqual(['1', '2'])
-        for (const text of ['P-001', 'KP 10.000', 'HEB · OK', 'PT1', 'S1', 'P-002', 'KP 20.000', 'SEC-40', 'ATOCHA · maniobra VIA 3', 'AIS-50',
-            'conexión de vías · ↔ VIA 2 · ATOCHA', 'W31 1:9']) {
+        // El bloque de cada poste, una fila por dato; el vano hasta el siguiente; el rótulo del aislador, una línea por dato.
+        for (const text of ['P-001', '0+010', 'HEB', 'OK', 'PT1', 'S1', '(55)', 'P-002', '0+020', 'SEC-40', 'ATOCHA · maniobra VIA 3',
+            'AIS-50', 'conexión de vías', '↔ VIA 2 · ATOCHA', 'W31 1:9']) {
             expect(within(drawing).getByText(text)).toBeInTheDocument()
         }
         expect(drawing.querySelector('[data-kind="arm"] title')).toHaveTextContent(
@@ -1568,21 +1611,40 @@ describe('el esquema de una vía', () => {
         expect(dialog).toHaveTextContent('0 perfiles · 0 ménsulas · 0 seccionadores · 0 aisladores · sin estaciones · vía inactiva')
     })
 
-    it('el reparto del dibujo: postes a la misma distancia, cada aislador entre sus vecinos por KP y los brazos al lado del poste', () => {
-        const {profiles} = normalizeSchematic(schematicOfVia1())
+    it('el reparto del dibujo: el paso de siempre si caben sus rótulos, cada aislador entre sus vecinos por KP y los brazos al lado del poste', () => {
+        const schematic = normalizeSchematic(schematicOfVia1())
+        const {profiles} = schematic
+        const {xs} = schematicLayout(schematic)
 
-        expect(xOf(0)).toBe(MARGIN)
-        expect(xOf(1)).toBe(MARGIN + STEP)
-        expect(width(600)).toBe(2 * MARGIN + STEP * 599)
-        expect(width(1)).toBe(480)
-        expect(insulatorX(profiles, '15.000')).toBeCloseTo(MARGIN + STEP / 2)
-        expect(insulatorX(profiles, '12.500')).toBeCloseTo(MARGIN + STEP * 0.25)
-        expect(insulatorX(profiles, '99.000')).toBeCloseTo(xOf(1) + STEP / 2)
-        expect(insulatorX(profiles, '1.000')).toBeCloseTo(Math.max(MARGIN / 3, xOf(0) - STEP / 2))
-        expect(insulatorX(profiles, null)).toBeCloseTo(xOf(1) + STEP / 2)
-        expect(insulatorX(profiles, 'diez')).toBeCloseTo(xOf(1) + STEP / 2)
+        expect(xs[0]).toBeGreaterThanOrEqual(MARGIN)
+        expect(xs[1] - xs[0]).toBeGreaterThanOrEqual(STEP)
+        expect(insulatorX(profiles, '15.000', xs)).toBeCloseTo((xs[0] + xs[1]) / 2)
+        expect(insulatorX(profiles, '12.500', xs)).toBeCloseTo(xs[0] + (xs[1] - xs[0]) * 0.25)
+        expect(insulatorX(profiles, '99.000', xs)).toBeCloseTo(xs[1] + STEP / 2)
+        expect(insulatorX(profiles, '1.000', xs)).toBeCloseTo(Math.max(MARGIN / 3, xs[0] - STEP / 2))
+        expect(insulatorX(profiles, null, xs)).toBeCloseTo(xs[1] + STEP / 2)
+        expect(insulatorX(profiles, 'diez', xs)).toBeCloseTo(xs[1] + STEP / 2)
         expect(armDirection(profiles[0])).toBe(-1)
         expect(armDirection(profiles[1])).toBe(1)
+
+        // Dos postes con rótulos cortos y nada que se mire: el paso de siempre y el margen de siempre.
+        const plain = normalizeSchematic({profiles: [{id: 1, code: 'A', kp: '1'}, {id: 2, code: 'B', kp: '2'}], sectionInsulators: []})
+        expect(schematicLayout(plain).xs).toEqual([MARGIN, MARGIN + STEP])
+        // Dos postes cuyas ménsulas se miran con tipos largos: el hueco es lo que llegan las dos, y el blanco entre ellas.
+        const facing = normalizeSchematic({profiles: [
+            {id: 1, code: 'A', kp: '1', railPoleDistance: '2500', cantilevers: [{id: 1, type: 'C12R_L 2PR1-D(XX.Xm)'}]},
+            {id: 2, code: 'B', kp: '2', railPoleDistance: '-2500', cantilevers: [{id: 2, type: 'C12R_L 2PR1-D(XX.Xm)'}]},
+        ], sectionInsulators: []})
+        const reach = ARM_LENGTH + 3 + 20 * 10 * CHAR_EM + 4
+        expect(gapBetween(facing.profiles[0], facing.profiles[1])).toBeCloseTo(2 * reach + GAP)
+        // Un seccionador con su rótulo largo no llega al poste anterior: su hueco crece, el de los demás no.
+        const wide = normalizeSchematic({profiles: [
+            {id: 1, code: 'A', kp: '1'}, {id: 2, code: 'B', kp: '2', disconnectors: [{id: 9, name: 'RHT-01', station: 'PSGL',
+                track: 'TRACK 1 EASTERN LINE'}]}, {id: 3, code: 'C', kp: '3'},
+        ], sectionInsulators: []})
+        const wideXs = schematicLayout(wide).xs
+        expect(wideXs[1] - wideXs[0]).toBeCloseTo(28 + 'PSGL · maniobra TRACK 1 EASTERN LINE'.length * 10 * CHAR_EM + BASE_HALF + GAP)
+        expect(wideXs[2] - wideXs[1]).toBe(STEP)
 
         // Los seccionadores de un poste, uno encima de otro; sin la lista, el de un servicio anterior.
         expect(disconnectorY(0)).toBe(DISCONNECTOR_Y)
@@ -1594,9 +1656,89 @@ describe('el esquema de una vía', () => {
         expect(schematicSummary(older)).toBe('2 perfiles · 0 ménsulas · 1 seccionador · 0 aisladores · sin estaciones')
 
         // Dos tramos con la kilometración reiniciada: el aislador cae en el primer tramo que lo contiene.
-        const restart = {id: 3, code: 'P-003', kp: '5.000', sectionings: [], cantilevers: []}
+        const restart = {id: 3, code: 'P-003', kp: '5.000', sectionings: [], cantilevers: [], disconnectors: []}
         const twoSections = [...profiles, restart]
-        expect(insulatorX(twoSections, '15.000')).toBeCloseTo(xOf(0) + STEP * 0.5)
-        expect(insulatorX(twoSections, '8.000')).toBeCloseTo(xOf(1) + STEP * (20 - 8) / (20 - 5))
+        const threeXs = [MARGIN, MARGIN + STEP, MARGIN + 2 * STEP]
+        expect(insulatorX(twoSections, '15.000', threeXs)).toBeCloseTo(MARGIN + STEP * 0.5)
+        expect(insulatorX(twoSections, '8.000', threeXs)).toBeCloseTo(MARGIN + STEP + STEP * (20 - 8) / (20 - 5))
+
+        // El KP como en el layout, y los rótulos de una fila en el orden de sus marcas, sin pisarse.
+        expect([kpLabel('153948.600'), kpLabel('83114'), kpLabel(null), kpLabel('-77.960')]).toEqual(['153+948.6', '83+114', '?', '-0+077.96'])
+        const centers = spreadLabels([{x: 100, width: 80}, {x: 102, width: 80}, {x: 400, width: 40}], 0, 1000)
+        expect(centers[1] - centers[0]).toBeCloseTo(80)
+        expect((centers[0] + centers[1]) / 2).toBeCloseTo(101)
+        expect(centers[2]).toBeCloseTo(400)
+        expect(spreadLabels([{x: 5, width: 80}], 0, 1000)).toEqual([40])
     })
+
+    it('ningún texto pisa a otro, ni en una vía con los aisladores, las ménsulas y los seccionadores apretados', () => {
+        const arms = (...types) => types.map((type, index) => ({id: index + 1, type}))
+        const insulator = (id, name, kp, extra = {}) => ({id, name, kp, installationType: 'TRACK_CONNECTION', track: 'TRACK 2',
+            connectedTrack: 'TRACK 4', station: 'ASK', switches: [{id: id * 10, code: 'W12', turnoutDenominator: 12},
+                {id: id * 10 + 1, code: 'W10', turnoutDenominator: 12}], ...extra})
+        const schematic = normalizeSchematic({
+            trackId: 9, trackName: 'TRACK 2', stations: ['ASK'],
+            profiles: [
+                {id: 1, code: '153-2.21', kp: '153948.600', span: '26.000', poleType: 'HEB-260', profileStatus: 'DEFINITIVE',
+                    sectionings: ['P50(CS)'], cantilevers: arms('EMT-2P', 'EMT-1P')},
+                {id: 2, code: '153-2.22', kp: '153974.600', span: '29.600', poleType: 'HEB-260', profileStatus: 'DEFINITIVE',
+                    sectionings: ['S/A'], cantilevers: arms('EMT-1P', 'EMT-TP'),
+                    disconnectors: [{id: 21, name: 'RHT-01', station: 'PSGL', track: 'TRACK 1 EASTERN LINE'},
+                        {id: 22, name: 'RHT-02', station: 'PSGL'}]},
+                {id: 3, code: '154-2.01', kp: '154004.200', span: '45.000', poleType: '2HEB-260', profileStatus: 'PROVISIONAL',
+                    sectionings: ['P40(CS)', 'S/A'], railPoleDistance: '-2500', cantilevers: arms('C12R_L 2PR1-D(XX.Xm)', 'EMT-TP', 'EMT-2P')},
+                {id: 4, code: '154-2.02', kp: '154049.200', span: '31.700', poleType: 'HEB-260', profileStatus: 'DEFINITIVE',
+                    sectionings: ['P40(CS)', 'S/A'], cantilevers: arms('EMT-1P', 'EMT-2P', 'EMT-TP')},
+                {id: 5, code: '154-2.03', kp: '154080.900', span: '25.800', poleType: 'HEB-260', profileStatus: 'DEFINITIVE',
+                    sectionings: ['MP'], cantilevers: arms('EMT-1P')},
+            ],
+            sectionInsulators: [
+                insulator(31, 'SI W22-W20', '153974.600'),
+                insulator(32, 'SI W12-W10', '154078.000'),
+                insulator(33, 'SI W14-W16', '154080.000'),
+                insulator(34, 'SI W16-W18', '154080.900'),
+                insulator(35, 'SI W1-W3', '153900.000', {track: 'TRACK 2', connectedTrack: null, installationType: 'IN_TRACK'}),
+                insulator(36, 'SI SIN KP', null),
+            ],
+        })
+        const {container} = render(<SchematicSvg schematic={schematic}/>)
+        const svg = container.querySelector('svg')
+        const width = Number(svg.getAttribute('width'))
+
+        const boxes = [...svg.querySelectorAll('text')].map((text) => {
+            const font = Number(text.getAttribute('font-size'))
+            const length = [...text.textContent].length * font * CHAR_EM
+            const x = Number(text.getAttribute('x'))
+            const anchor = text.getAttribute('text-anchor') ?? 'start'
+            const left = anchor === 'middle' ? x - length / 2 : anchor === 'end' ? x - length : x
+            const y = Number(text.getAttribute('y'))
+            return {text: text.textContent, left, right: left + length, top: y - 0.75 * font, bottom: y + 0.2 * font}
+        })
+        const overlaps = []
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+            if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) {
+                overlaps.push(`«${a.text}» pisa «${b.text}»`)
+            }
+        }))
+        expect(overlaps).toEqual([])
+        for (const box of boxes) {
+            expect(box.left).toBeGreaterThanOrEqual(0)
+            expect(box.right).toBeLessThanOrEqual(width)
+        }
+
+        // Cada aislador con su doble barra en su KP, su línea de llamada y su rótulo, en el orden de sus marcas.
+        const marks = [...svg.querySelectorAll('[data-kind="insulator"]')]
+        expect(marks).toHaveLength(6)
+        expect(svg.querySelectorAll('[data-kind="leader"]')).toHaveLength(6)
+        const placed = marks.map((mark) => ({
+            x: Number(mark.querySelector('[data-kind="leader"]').getAttribute('x1')),
+            label: Number(mark.querySelector('text').getAttribute('x')),
+        })).sort((a, b) => a.x - b.x)
+        expect(placed.map((mark) => mark.label)).toEqual([...placed.map((mark) => mark.label)].sort((a, b) => a - b))
+        // Las filas del bloque, alineadas de un poste a otro.
+        const codeRows = [...svg.querySelectorAll('[data-row="code"]')].map((text) => text.getAttribute('y'))
+        expect(new Set(codeRows).size).toBe(1)
+        expect(within(svg).getAllByText('(26)')).toHaveLength(1)
+    })
+
 })

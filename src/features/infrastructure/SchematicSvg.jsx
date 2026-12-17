@@ -1,11 +1,18 @@
-import {useId} from 'react'
+import {useId, useMemo} from 'react'
 import {FONT_FAMILY} from '../../ui/brand.js'
 import {
-    ARM_LENGTH, armDirection, armTitle, disconnectorDetail, disconnectorTitle, disconnectorY, HEIGHT, insulatorDetail, insulatorTitle,
-    insulatorX, join, LINE_Y, MARGIN, POLE_TOP, poleTitle, switchLabel, width, WIRE_DROP, WIRE_SAG, wirePoint, xOf,
+    ARM_LENGTH, armDirection, armTitle, BLOCK_LINE, BLOCK_Y, disconnectorDetail, disconnectorTitle, disconnectorY, insulatorTitle,
+    LABEL_LINE, MARGIN, POLE_ROWS, POLE_TOP, poleTitle, schematicLayout, SPAN_RISE, spanLabel, textWidth, TITLE_Y, WIRE_DROP, WIRE_SAG,
+    wirePoint,
 } from './schematicLayout.js'
 
 const SANS = FONT_FAMILY
+
+/**
+ * El halo blanco de un texto: lo que pasa por detrás (la catenaria, una línea de llamada) no lo tacha, como el
+ * enmascarado de un rótulo en el plano.
+ */
+const HALO = Object.freeze({stroke: '#fff', strokeWidth: 3, paintOrder: 'stroke', strokeLinejoin: 'round'})
 
 /** Los estilos del dibujo, los del backoffice, como atributos del SVG: no dependen de ninguna hoja. */
 const STYLE = Object.freeze({
@@ -17,36 +24,46 @@ const STYLE = Object.freeze({
     dropper: {stroke: '#90a4ae', strokeWidth: 1},
     arm: {stroke: '#1565c0', strokeWidth: 2.5, fill: 'none', strokeLinecap: 'round'},
     wire: {fill: '#1565c0'},
-    code: {fontFamily: SANS, fontSize: 12, fontWeight: 600, fill: '#263238', textAnchor: 'middle'},
-    small: {fontFamily: SANS, fontSize: 10, fill: '#546e7a', textAnchor: 'middle'},
-    name: {fontFamily: SANS, fontSize: 11, fontWeight: 600, fill: '#263238'},
-    kp: {fontFamily: FONT_FAMILY, fontSize: 11, fill: '#37474f', textAnchor: 'middle'},
-    sectioning: {fontFamily: SANS, fontSize: 10, fontWeight: 600, fill: '#2e7d32', textAnchor: 'middle'},
-    armLabel: {fontFamily: SANS, fontSize: 10, fill: '#1565c0'},
+    title: {...HALO, fontFamily: SANS, fontSize: 11, fontWeight: 600, fill: '#263238'},
+    rows: {
+        code: {...HALO, fontFamily: SANS, fontSize: 12, fontWeight: 600, fill: '#263238', textAnchor: 'middle'},
+        kp: {...HALO, fontFamily: SANS, fontSize: 11, fill: '#37474f', textAnchor: 'middle'},
+        poleType: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#546e7a', textAnchor: 'middle'},
+        status: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#78909c', textAnchor: 'middle'},
+        sectionings: {...HALO, fontFamily: SANS, fontSize: 10, fontWeight: 600, fill: '#2e7d32', textAnchor: 'middle'},
+    },
+    small: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#546e7a'},
+    span: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#1e88e5', textAnchor: 'middle'},
+    armLabel: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#1565c0'},
     disconnector: {fill: '#f9a825', stroke: '#6d4c41', strokeWidth: 1.5},
-    disconnectorLabel: {fontFamily: SANS, fontSize: 10, fontWeight: 600, fill: '#6d4c41'},
+    disconnectorLabel: {...HALO, fontFamily: SANS, fontSize: 10, fontWeight: 600, fill: '#6d4c41'},
     insulator: {fill: '#c62828'},
-    insulatorLabel: {fontFamily: SANS, fontSize: 10, fontWeight: 600, fill: '#c62828', textAnchor: 'middle'},
+    leader: {stroke: '#c62828', strokeWidth: 1, strokeDasharray: '3 2', opacity: 0.7},
+    insulatorLabel: {...HALO, fontFamily: SANS, fontSize: 10, fontWeight: 600, fill: '#c62828', textAnchor: 'middle'},
+    insulatorDetail: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#546e7a', textAnchor: 'middle'},
 })
 
 /**
- * El dibujo de una vía: una línea recta (la vía) y, sobre ella, un poste por perfil a distancia
- * uniforme, con su código, su tipo y estado, su KP, sus seccionamientos, sus ménsulas como brazos
- * cortos (con el tipo, hacia el lado que da el signo de railPoleDistance) y cada uno de sus
- * seccionadores como un rombo, al otro lado: los de un mismo poste, uno encima de otro. Los aisladores van sobre la línea, entre sus vecinos por KP, con sus agujas. Cada elemento
- * lleva su detalle en un <title>, que el navegador enseña al pasar por encima.
+ * El dibujo de una vía, como el layout pero esquemático: una línea recta (la vía) y, sobre ella, un poste por
+ * perfil en el orden del servicio, con su bloque encima (código, KP, tipo, estado y seccionamientos, cada uno en
+ * su fila), sus ménsulas como brazos cortos (con el tipo, hacia el lado que da el signo de railPoleDistance) y cada
+ * uno de sus seccionadores como un rombo, al otro lado: los de un mismo poste, uno encima de otro. Entre dos postes,
+ * el vano. Los aisladores van sobre la vía, entre sus vecinos por KP, como una doble barra, y su rótulo debajo, en
+ * una fila, unido a su marca. Dónde va cada cosa lo decide schematicLayout, para que ningún texto pise a otro.
+ * Cada elemento lleva su detalle en un <title>, que el navegador enseña al pasar por encima.
  *
  * Todo texto del servicio se pinta como texto de React, que lo escapa: nada se convierte en HTML.
  *
  * @param {object} schematic la proyección normalizada (normalizeSchematic)
  */
 export default function SchematicSvg({schematic}) {
-    const {profiles, sectionInsulators: insulators, trackName} = schematic
+    const {profiles, trackName} = schematic
+    const layout = useMemo(() => schematicLayout(schematic), [schematic])
+    const {xs, lineY, width, height, labelTop} = layout
     const patternId = useId()
-    const drawingWidth = width(profiles.length)
     const lineStart = MARGIN / 3
     return (
-        <svg xmlns="http://www.w3.org/2000/svg" width={drawingWidth} height={HEIGHT} viewBox={`0 0 ${drawingWidth} ${HEIGHT}`}
+        <svg xmlns="http://www.w3.org/2000/svg" width={width} height={height} viewBox={`0 0 ${width} ${height}`}
              role="img" aria-label={`Esquema de la vía ${trackName ?? ''}`.trim()}>
             {/* La vía: el carril y, debajo, el balasto con sus traviesas, como en el mapa de producción. */}
             <defs>
@@ -55,14 +72,14 @@ export default function SchematicSvg({schematic}) {
                     <rect x="4" width="6" height="7" fill="#adb5bd"/>
                 </pattern>
             </defs>
-            <rect x={lineStart} y={LINE_Y + 2} width={drawingWidth - 2 * lineStart} height={7} fill={`url(#${patternId})`}/>
-            <line {...STYLE.track} x1={lineStart} y1={LINE_Y} x2={drawingWidth - lineStart} y2={LINE_Y}/>
-            <text {...STYLE.name} x={lineStart} y={LINE_Y - 8}>{trackName}</text>
+            <rect x={lineStart} y={lineY + 2} width={width - 2 * lineStart} height={7} fill={`url(#${patternId})`}/>
+            <line {...STYLE.track} x1={lineStart} y1={lineY} x2={width - lineStart} y2={lineY}/>
+            {trackName && <text {...STYLE.title} x={8} y={TITLE_Y}>{trackName}</text>}
             {/* La catenaria, de poste a poste: el sustentador con su flecha, el hilo de contacto y sus péndolas. */}
             <g data-kind="catenary" fill="none">
                 {profiles.slice(1).map((profile, index) => {
-                    const from = wirePoint(profiles[index], index)
-                    const to = wirePoint(profile, index + 1)
+                    const from = wirePoint(profiles[index], xs[index])
+                    const to = wirePoint(profile, xs[index + 1])
                     const middle = {x: (from.x + to.x) / 2, y: (from.y + to.y) / 2}
                     return (
                         <g key={`wire-${profile.id ?? index}`}>
@@ -80,23 +97,30 @@ export default function SchematicSvg({schematic}) {
                     )
                 })}
             </g>
-            {profiles.map((profile, index) => <Pole key={`pole-${profile.id ?? index}`} profile={profile} x={xOf(index)}/>)}
-            {insulators.map((mark, index) => (
-                <Insulator key={`insulator-${mark.id ?? index}`} mark={mark} x={insulatorX(profiles, mark.kp)} trackName={trackName}/>
+            {/* El vano de cada poste hasta el siguiente, entre los dos y sobre la vía. */}
+            {profiles.slice(0, -1).map((profile, index) => {
+                const span = spanLabel(profile)
+                return span && (
+                    <text key={`span-${profile.id ?? index}`} {...STYLE.span} data-kind="span" x={(xs[index] + xs[index + 1]) / 2}
+                          y={lineY - SPAN_RISE}>{span}</text>
+                )
+            })}
+            {profiles.map((profile, index) => <Pole key={`pole-${profile.id ?? index}`} profile={profile} x={xs[index]} lineY={lineY}/>)}
+            {layout.insulators.map((placed, index) => (
+                <Insulator key={`insulator-${placed.mark.id ?? index}`} placed={placed} lineY={lineY} labelTop={labelTop}/>
             ))}
         </svg>
     )
 }
 
-function Pole({profile, x}) {
+function Pole({profile, x, lineY}) {
     const direction = armDirection(profile)
-    const under = join(' · ', profile.poleType, profile.profileStatus)
     return (
         <g data-kind="pole" data-id={profile.id}>
             <title>{poleTitle(profile)}</title>
             {/* El poste, como en el mapa de producción: su macizo a ras de vía y su mástil encima. */}
-            <rect {...STYLE.base} x={x - 10} y={LINE_Y - 2} width={20} height={13} rx={2}/>
-            <rect {...STYLE.pole} x={x - 3} y={POLE_TOP} width={6} height={LINE_Y - POLE_TOP - 2} rx={1}/>
+            <rect {...STYLE.base} x={x - 10} y={lineY - 2} width={20} height={13} rx={2}/>
+            <rect {...STYLE.pole} x={x - 3} y={POLE_TOP} width={6} height={lineY - POLE_TOP - 2} rx={1}/>
             {profile.cantilevers.map((arm, index) => {
                 const y = POLE_TOP + 8 + index * 16
                 const tip = x + direction * ARM_LENGTH
@@ -106,22 +130,28 @@ function Pole({profile, x}) {
                         <path {...STYLE.arm} d={`M${x} ${y} L${tip} ${y + 10}`}/>
                         <circle {...STYLE.wire} cx={tip} cy={y + 10} r={2.5}/>
                         {arm.type && (
-                            <text {...STYLE.armLabel} x={tip + direction * 4} y={y + 13} textAnchor={direction < 0 ? 'end' : 'start'}>
-                                {arm.type}
-                            </text>
+                            <>
+                                {/* Un fondo blanco, como el enmascarado del plano: la catenaria pasa por la altura del tipo. */}
+                                <rect fill="#fff" x={direction < 0 ? tip - 5 - textWidth(arm.type, 10) : tip + 3} y={y + 4}
+                                      width={textWidth(arm.type, 10) + 2} height={12}/>
+                                <text {...STYLE.armLabel} x={tip + direction * 4} y={y + 13} textAnchor={direction < 0 ? 'end' : 'start'}>
+                                    {arm.type}
+                                </text>
+                            </>
                         )}
                     </g>
                 )
             })}
-            <text {...STYLE.code} x={x} y={POLE_TOP - 26}>{profile.code}</text>
-            {under && <text {...STYLE.small} x={x} y={POLE_TOP - 12}>{under}</text>}
-            <text {...STYLE.kp} x={x} y={LINE_Y + 22}>{`KP ${profile.kp ?? '?'}`}</text>
-            {profile.sectionings.length > 0 && (
-                <text {...STYLE.sectioning} x={x} y={LINE_Y + 38}>{profile.sectionings.join(', ')}</text>
-            )}
+            {/* Su bloque, encima: cada dato en su fila, alineada con la de los demás postes. */}
+            {POLE_ROWS.map((row, index) => {
+                const text = row.text(profile)
+                return text && (
+                    <text key={row.key} {...STYLE.rows[row.key]} data-row={row.key} x={x} y={BLOCK_Y + index * BLOCK_LINE}>{text}</text>
+                )
+            })}
             {profile.disconnectors.map((disconnector, index) => (
                 <Disconnector key={`disconnector-${disconnector.id ?? index}`} disconnector={disconnector} x={x - direction * 16}
-                              y={disconnectorY(index)} direction={direction}/>
+                              y={disconnectorY(index, lineY)} direction={direction}/>
             ))}
         </g>
     )
@@ -140,17 +170,20 @@ function Disconnector({disconnector, x, y, direction}) {
     )
 }
 
-function Insulator({mark, x, trackName}) {
-    const detail = insulatorDetail(mark, trackName)
+/** Un aislador: la doble barra que corta la vía en su KP y, debajo, su rótulo, unido a la marca por una línea de llamada. */
+function Insulator({placed, lineY, labelTop}) {
+    const {mark, x, labelX, lines} = placed
     return (
         <g data-kind="insulator" data-id={mark.id}>
             <title>{insulatorTitle(mark)}</title>
-            <rect {...STYLE.insulator} x={x - 5} y={LINE_Y - 9} width={10} height={18} rx={2}/>
-            <text {...STYLE.insulatorLabel} x={x} y={LINE_Y + 58}>{mark.name}</text>
-            {detail && <text {...STYLE.small} x={x} y={LINE_Y + 72}>{detail}</text>}
-            {mark.switches.length > 0 && (
-                <text {...STYLE.small} x={x} y={LINE_Y + 86}>{mark.switches.map(switchLabel).join(', ')}</text>
-            )}
+            <rect fill="#fff" x={x - 6} y={lineY - 3} width={12} height={6}/>
+            <rect {...STYLE.insulator} x={x - 6} y={lineY - 8} width={3} height={16}/>
+            <rect {...STYLE.insulator} x={x + 3} y={lineY - 8} width={3} height={16}/>
+            <line {...STYLE.leader} data-kind="leader" x1={x} y1={lineY + 10} x2={labelX} y2={labelTop - 2}/>
+            {lines.map((line, index) => (
+                <text key={index} {...(line.name ? STYLE.insulatorLabel : STYLE.insulatorDetail)} x={labelX}
+                      y={labelTop + 10 + index * LABEL_LINE}>{line.text}</text>
+            ))}
         </g>
     )
 }

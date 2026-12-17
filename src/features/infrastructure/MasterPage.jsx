@@ -38,7 +38,8 @@ const SEARCH_DELAY_MS = 400
  * @param {object} master la entrada de MASTERS
  * @param {Array} columns las columnas propias; «Modificado» la añade esta pantalla
  * @param {Array<{key: string, initial?: *, render: Function}>} [filters] los filtros propios:
- *        render(valor, cambiar) pinta el control
+ *        render(valor, cambiar, valores, cambiarVarios) pinta el control; valores son los de todos los
+ *        filtros y cambiarVarios({clave: valor}) cambia varios a la vez (un filtro que acota a otro)
  * @param {Function} [rowActions] fila → acciones de lectura, entre modificar y el historial
  * @param {Function} [deleteActions] fila → otras formas de borrar, detrás de «Borrar» y solo con
  *        config-delete (borrar una vía entera)
@@ -57,6 +58,7 @@ export default function MasterPage({master, columns, filters = [], rowActions = 
     const [search, setSearch] = useState('')
     const [debouncedSearch] = useDebouncedValue(search, SEARCH_DELAY_MS)
     const [filterValues, setFilterValues] = useState(() => Object.fromEntries(filters.map((filter) => [filter.key, filter.initial ?? null])))
+    const setFilters = (patch) => setFilterValues((current) => ({...current, ...patch}))
     const [sort, setSort] = useState(null)
     // La página vuelve a la primera en cuanto cambia lo que se pide: otra búsqueda, otro filtro u otro orden.
     const listKey = JSON.stringify([debouncedSearch.trim(), filterValues, sort])
@@ -124,7 +126,7 @@ export default function MasterPage({master, columns, filters = [], rowActions = 
                                    : null}/>
                     {filters.map((item) => (
                         <div key={item.key}>
-                            {item.render(filterValues[item.key], (value) => setFilterValues((current) => ({...current, [item.key]: value})))}
+                            {item.render(filterValues[item.key], (value) => setFilters({[item.key]: value}), filterValues, setFilters)}
                         </div>
                     ))}
                     <Button variant="default" leftSection={<IconRefresh size={16}/>} loading={list.isFetching}

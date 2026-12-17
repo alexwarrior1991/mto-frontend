@@ -235,7 +235,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     las propiedades llamadas como los campos del servicio;
   - `ChildrenTable` (los hijos que el editor gestiona), `CantileverModal`, `SwitchModal` y
     `ProfilePicker` (un perfil buscado en el servidor);
-  - `TrackSchematicModal`, `SchematicSvg` y `schematicLayout.js` (las cuentas puras del dibujo);
+  - `TrackSchematicModal`, `SchematicSvg` y `schematicLayout.js` (las cuentas puras del dibujo: dónde va cada
+    poste y cada rótulo para que ningún texto pise a otro);
   - `masterResources.js`, `references.js` (nombres de las referencias y `#id`), `formValues.js` (de
     DTO a formulario y vuelta, y `optionalDecimal`, una cifra con su columna), `useMasters.js` (listas,
     escrituras y referencias), `useCatalogues.js` (varios catálogos para los desplegables, con la caché
@@ -572,6 +573,23 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     los dos. «Paquete», junto a «Recargar», filtra en el servicio por el id del paquete
     (`executionPackageId`): las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería
     las del EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
+  - **Las vías se filtran arriba, todo en el servicio** (`TracksPage`): el texto, «Paquete»
+    (`executionPackageId`), «Estación» (`stationId`; con un paquete elegido, entre las suyas, y cambiar de
+    paquete la conserva si el nuevo la tiene y la vacía si no), «Estado» (`enabled`) y «Perfiles»
+    (`hasProfiles`: con alguno sin borrar, o sin ninguno). Lo que no se elige no viaja. `MasterPage` le da a
+    cada filtro los valores de todos y cómo cambiar varios a la vez (`render(valor, cambiar, valores,
+    cambiarVarios)`), para que uno acote a otro.
+  - **El esquema de una vía no pisa ningún texto**, como el layout (`schematicLayout.js`, `SchematicSvg`). El
+    bloque de cada poste va encima, en filas alineadas de poste a poste (`POLE_ROWS`: código, KP en km+m como
+    `formatKp`, tipo, estado y seccionamientos); entre dos postes, en azul, el vano hasta el siguiente
+    («(52.5)», `spanLabel`); el aislador es una doble barra sobre la vía y su rótulo va debajo, una línea por
+    dato, en una fila en el orden de sus marcas, lo más cerca de la suya sin pisar al de al lado
+    (`spreadLabels`), con su línea de llamada. Los postes van a la misma distancia (`STEP`) salvo donde sus
+    rótulos piden más: cada hueco crece hasta que caben sus bloques, lo que se miran sus lados (las ménsulas
+    con su tipo y los seccionadores con su rótulo) y los rótulos de los aisladores de ese vano
+    (`gapBetween`). La letra es monoespaciada, así que el ancho de un texto sale de sus caracteres
+    (`textWidth`). El tipo de una ménsula lleva un fondo blanco y todo texto un halo: la catenaria no lo
+    tacha. Una prueba dibuja una vía apretada y comprueba que no se tocan las cajas de sus textos.
   - Un punto de acceso a la vía (`infraestructura/accesos`, `V28`) es un maestro más, sin hijos: su vía
     es obligatoria y su estación no; su tipo (`PREPARED_ACCESS`, `LEVEL_CROSSING`, `DEPOT`) y su lado
     (`LEFT`, `RIGHT`, `BOTH`) vuelven como se leyeron, también uno que esta pantalla no conoce. Sus

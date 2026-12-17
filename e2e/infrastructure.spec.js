@@ -34,7 +34,8 @@ const BACKOFFICE_URL = process.env.E2E_BACKOFFICE_URL ?? 'http://localhost:8085'
 const FIRST_VISIT = {timeout: 60_000}
 /** El perfil del esquema, con lo que el dibujo escribe de él. */
 const PROFILE = {code: `E2E-P-${SUFFIX}`, kp: '12.345', status: 'E2E-OK', armType: 'E2E-PT'}
-const DRAWN = [PROFILE.code, PROFILE.status, `KP ${PROFILE.kp}`, PROFILE.armType]
+// El KP, como en el layout: kilómetro y metros.
+const DRAWN = [PROFILE.code, PROFILE.status, '0+012.345', PROFILE.armType]
 
 function menu(page) {
     return page.getByRole('navigation', {name: 'Menú principal'})
@@ -131,6 +132,16 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
     await page.getByRole('option', {name: `${stationName} (${packageName})`}).click()
     await newTrack.getByRole('button', {name: 'Guardar'}).click()
     await expect(newTrack).toBeHidden()
+
+    // Sus filtros, en el servicio: su paquete, su estación (de las del paquete) y, todavía, sin perfiles.
+    await choose(page, page, 'Paquete', packageName)
+    await choose(page, page, 'Estación', `${stationName} (${packageName})`)
+    await page.getByRole('combobox', {name: 'Perfiles'}).click()
+    await page.getByRole('option', {name: 'Sin perfiles', exact: true}).click()
+    await expect(page.getByRole('table', {name: 'Vías'}).getByRole('row')).toHaveCount(2)
+    await expect(page.getByRole('cell', {name: trackName, exact: true})).toBeVisible()
+    await page.getByRole('combobox', {name: 'Perfiles'}).click()
+    await page.getByRole('option', {name: 'Todas', exact: true}).click()
 
     await page.getByRole('textbox', {name: 'Buscar'}).fill(trackName)
     await expect(page.getByRole('cell', {name: trackName, exact: true})).toBeVisible()
