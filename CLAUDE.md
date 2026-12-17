@@ -23,8 +23,8 @@ independientes**; la infraestructura local (Keycloak, el gateway, los servicios)
 (`keycloak/mto-realm.json` y `mto-realm-local.json`, con la misma edición en los dos), no en este
 repositorio.
 
-⚠️ Solo licencias libres (MIT, Apache-2.0, BSD…). Nada con versión de pago (MUI X Pro, AG Grid
-Enterprise, Highcharts…); `src/test/app.test.js` recorre el lock y falla si aparece.
+⚠️ Solo licencias libres (MIT, Apache-2.0, BSD…, y OFL-1.1 para las fuentes). Nada con versión de pago
+(MUI X Pro, AG Grid Enterprise, Highcharts…); `src/test/app.test.js` recorre el lock y falla si aparece.
 
 Documentación y comentarios en castellano, código en inglés, commits en castellano. Estilo: el de
 `.editorconfig` (4 espacios, sin punto y coma, comillas simples, `{x}` sin espacios), que es el que
@@ -186,13 +186,17 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   dentro), `RequirePermission.jsx`, `sessionExpired.js` y `SessionExpiredModal.jsx`.
 - `app/` — la composición: `AppProviders.jsx` (Mantine → configuración → OIDC → `AuthGate` → React
   Query → sesión → router), `runtimeConfig.js` (`/config.json`), `queryClient.js` (el aviso de error
-  global), `theme.js`, **`routeTable.js`** (todas las rutas del backoffice, con su título, sus
+  global), `theme.js` (el tema de Mantine: el verde de la marca como `primaryColor`, JetBrains Mono, las
+  esquinas y las sombras, y las clases de la barra, el menú y los títulos, que pinta `src/styles/app.css`),
+  **`routeTable.js`** (todas las rutas del backoffice, con su título, sus
   permisos y su entrada de menú), `pages.js` (la pantalla de cada ruta: todas tienen la suya),
   `routes.js`, `router.js`, `RouteScreen.jsx`, `navigation.js` (el menú: un grupo con una sola entrada
   visible es esa entrada, como enlace), `layout/` (`RootLayout`,
   `AppHeader` con «Abrir en el backoffice» y la campana, `MainMenu`) y `pages/` (Inicio con el
   diagnóstico y las sondas, sin permiso, no existe, error de ruta, error fatal).
-- `ui/` — lo compartido, que no conoce los módulos: `errors/` (`messages.js`, la tabla de `UiErrors`;
+- `ui/` — lo compartido, que no conoce los módulos: `brand.js` (la marca: `FONT_FAMILY`, `BRAND_GREENS` y
+  `BRAND`, el nombre del verde en el tema; la usan el tema y los dibujos en SVG, que no heredan la letra),
+  `errors/` (`messages.js`, la tabla de `UiErrors`;
   `notifyError.js`; `serverValidation.js`, el port de `ServerValidation`; `saveErrors.js`, lo que hace un
   editor cuando el servicio dice que no: cada error en su campo y el diálogo abierto; `ErrorNotice.jsx`),
   `format.js` (también `shortId`, el `#id` de lo que no se sabe nombrar), `usePageTitle.js`, `FullPageMessage.jsx`, `ForbiddenNotice.jsx`, `notifySuccess.js`
@@ -478,6 +482,14 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   `insertAdjacentHTML` y `document.write`. El esquema de vía es SVG de React y el `payload` de la
   actividad, texto. Un enlace que llega de un servicio: si es interno empieza por una sola `/`; si es
   `http(s)` se abre en otra pestaña con `noopener`; cualquier otro esquema se descarta.
+- **El estilo es uno en las dos aplicaciones: verde y blanco, con JetBrains Mono.** La barra, verde oscuro
+  con la letra blanca y su raya verde clara, va a todo lo ancho; el menú, blanco, y lo elegido, verde claro
+  con su raya a la izquierda; el fondo, casi blanco, y los títulos, verde oscuro. La letra (OFL-1.1) se sirve
+  desde la aplicación (`@fontsource-variable/jetbrains-mono`, importada en `main.jsx`): la CSP solo admite
+  fuentes del mismo origen, y `app.test.js` vigila que ninguna hoja pida nada fuera. El verde y la letra
+  viven en `ui/brand.js` y nada más: lo que no tiene color propio (confirmar algo que no se borra, una barra
+  de avance) usa `BRAND`, y los estados siguen con el suyo. El backoffice lleva los mismos valores en su
+  `styles.css`: un cambio aquí se lleva allí.
 - **Una fila se abre con doble clic o con su botón; un clic no abre nada**, como en el backoffice:
   el clic sirve para seleccionar o copiar, y el botón de la fila, con su nombre completo, es lo que
   llega con el teclado. En los catálogos y los maestros, el doble clic abre el editor si se puede
