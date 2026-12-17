@@ -65,7 +65,7 @@ function executionPackage(row, references) {
 }
 
 function station(row, references) {
-    return joinParts(row.name, references.packageName(row.executionPackageId))
+    return joinParts(row.name, row.fullName, references.packageName(row.executionPackageId))
 }
 
 function track(row, references) {

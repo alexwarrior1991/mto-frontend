@@ -73,6 +73,7 @@ const FILTERS = Object.freeze({
     enabled: (row, value) => row.enabled === value,
     onLoad: (row, value) => row.onLoad === value,
     trackId: (row, value) => row.trackId === value,
+    executionPackageId: (row, value) => row.executionPackageId === value,
     installationType: (row, value) => row.installationType === value,
     kind: (row, value) => row.kind === value,
     profileStatusCode: (row, value) => row.profileStatus?.code === value,
@@ -80,7 +81,7 @@ const FILTERS = Object.freeze({
 
 /**
  * Un maestro en el gateway simulado: pagina con page y size, busca searchText en el nombre (o en el
- * identificador de un perfil) y aplica los filtros. Apunta cada petición, también las de las
+ * identificador de un perfil) y en el nombre completo de una estación, y aplica los filtros. Apunta cada petición, también las de las
  * referencias (size=1000).
  */
 function serveMaster(path, rows) {
@@ -92,7 +93,8 @@ function serveMaster(path, rows) {
         const number = Number(url.searchParams.get('page') ?? 0)
         const size = Number(url.searchParams.get('size') ?? 20)
         const text = String(body.searchText ?? '').toLowerCase()
-        const matching = rows.filter((row) => (!text || String(row.name ?? row.profileId ?? '').toLowerCase().includes(text))
+        const matching = rows.filter((row) => (!text || [row.name ?? row.profileId, row.fullName]
+            .some((value) => String(value ?? '').toLowerCase().includes(text)))
             && Object.entries(FILTERS).every(([key, test]) => body[key] === undefined || test(row, body[key])))
         return HttpResponse.json({
             content: matching.slice(number * size, number * size + size),
@@ -332,6 +334,38 @@ describe('la lista de un maestro', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
+    it('las estaciones dicen su código y su nombre completo, y se filtran por paquete en el servicio', async () => {
+        const packages = [...PACKAGES, {id: 101, name: 'EP6', companyId: 1, startDate: '2026-01-01', endDate: '2026-12-31', length: 9000,
+            initialPackage: false, enabled: true, tracks: null, stations: null, versionNumber: 1}]
+        const stations = [
+            {...STATIONS[0], fullName: 'Madrid Puerta de Atocha'},
+            STATIONS[1],
+            {id: 15, name: 'HER', fullName: 'Herzliya', executionPackageId: 101, tracks: null, disconnectors: null, sectionInsulators: null,
+                versionNumber: 1},
+        ]
+        const requests = serveGateway({packages, stations})
+        const {user} = await open('/infraestructura/estaciones', loginAs('config.lector'), 'Estaciones', 3)
+
+        expect(cellsOf('Estaciones').map((cells) => cells.slice(0, 3))).toEqual([
+            ['ATOCHA', 'Madrid Puerta de Atocha', 'EP4'],
+            ['CHAMARTIN', '', 'EP4'],
+            ['HER', 'Herzliya', 'EP6'],
+        ])
+
+        await choose(user, document.body, 'Paquete', 'EP6')
+        await waitFor(() => expect(firstColumn('Estaciones')).toEqual(['HER']))
+        expect(listRequests(requests.stations).at(-1).body).toEqual({executionPackageId: 101})
+        expect(screen.getByText('1 estación')).toBeInTheDocument()
+
+        await choose(user, document.body, 'Paquete', 'EP4')
+        await user.type(screen.getByRole('textbox', {name: 'Buscar'}), 'puerta')
+        await waitFor(() => expect(firstColumn('Estaciones')).toEqual(['ATOCHA']))
+        expect(listRequests(requests.stations).at(-1).body).toEqual({executionPackageId: 100, searchText: 'puerta'})
+
+        await user.click(screen.getByRole('button', {name: 'Nombre'}))
+        await waitFor(() => expect(listRequests(requests.stations).at(-1).url.searchParams.get('sort')).toBe('fullName,asc'))
+    })
+
     it('una referencia que no está en lo cargado se enseña como #id, no como vacía', async () => {
         serveGateway({stations: [...STATIONS, {id: 14, name: 'HUERFANA', executionPackageId: 999, versionNumber: 1}]})
         await open('/infraestructura/estaciones', loginAs('config.lector'), 'Estaciones', 3)
@@ -358,6 +392,34 @@ describe('el editor de un maestro', () => {
         expect(updates[0]).toMatchObject({fieldOfTomorrow: 1, versionNumber: 7, stationIds: [12, 13], executionPackageId: 100})
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
         await waitFor(() => expect(listRequests(requests.tracks).length).toBeGreaterThan(reads))
+    })
+
+    it('una estación se escribe con su código y su nombre completo, que vacío viaja a null', async () => {
+        serveGateway({stations: [{...STATIONS[0], fullName: 'Madrid Puerta de Atocha'}, STATIONS[1]]})
+        const updates = recordWrites('put', `${BASE}/stations/12`, (body) => HttpResponse.json({...body, versionNumber: 2}))
+        const creates = recordWrites('post', `${BASE}/stations`, (body) => HttpResponse.json({...body, id: 20, versionNumber: 0},
+            {status: 201}))
+        const {user} = await open('/infraestructura/estaciones', sessionWith(WRITER), 'Estaciones', 2)
+
+        await user.click(screen.getByRole('button', {name: 'Modificar ATOCHA'}))
+        let dialog = await screen.findByRole('dialog', {name: 'Modificar estación'})
+        expect(within(dialog).getByRole('textbox', {name: 'Código'})).toHaveValue('ATOCHA')
+        await user.clear(within(dialog).getByRole('textbox', {name: 'Nombre'}))
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(updates).toHaveLength(1))
+        expect(updates[0]).toMatchObject({name: 'ATOCHA', fullName: null, executionPackageId: 100, versionNumber: 1, tracks: null})
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        await user.click(screen.getByRole('button', {name: 'Nuevo'}))
+        dialog = await screen.findByRole('dialog', {name: 'Alta de estación'})
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('El código es obligatorio')).toBeInTheDocument()
+        await typeInto(user, dialog, 'Código', 'MOM')
+        await typeInto(user, dialog, 'Nombre', "  Modi'n Merkaz ")
+        await choose(user, dialog, 'Paquete de ejecución', 'EP4')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(creates).toHaveLength(1))
+        expect(creates[0]).toMatchObject({name: 'MOM', fullName: "Modi'n Merkaz", executionPackageId: 100})
     })
 
     it('un error del servicio cae en su desplegable y el diálogo sigue abierto', async () => {
@@ -1314,6 +1376,8 @@ describe('el historial de una fila', () => {
         expect(line('execution-packages', {name: 'EP5', companyId: null, startDate: null, endDate: '2026-12-31', length: null,
             initialPackage: false, enabled: false})).toBe('EP5 · fin 31/12/2026 · inactivo')
         expect(line('stations', {name: 'ATOCHA', executionPackageId: 100})).toBe('ATOCHA · EP4')
+        expect(line('stations', {name: 'ATOCHA', fullName: 'Madrid Puerta de Atocha', executionPackageId: 100}))
+            .toBe('ATOCHA · Madrid Puerta de Atocha · EP4')
         expect(line('tracks', {name: 'VIA 1', executionPackageId: 100, stationIds: [12, 99], enabled: true}))
             .toBe('VIA 1 · EP4 · estaciones: ATOCHA (EP4), #99 · activa')
         expect(line('tracks', {name: 'VIA 9', executionPackageId: null, stationIds: [], enabled: null})).toBe('VIA 9')

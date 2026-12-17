@@ -566,6 +566,12 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     que no sea la suya lo dice el servicio, en ese campo. Su `stationId` es opcional (uno en plena vía, en una zona
     neutra o en una subestación no es de ninguna); que sin estación esté en un poste o con su vía
     propia lo dice el servicio, con un 400 sobre la estación.
+  - Una estación tiene su código (`name`: MOM, el que nombran las vías, los seccionadores y el maestro) y
+    su nombre completo (`fullName`, `V34` de `mto-configuration`: Modi'n Merkaz, opcional; vacío viaja a
+    `null`). Su lista (`StationsPage`) los enseña en «Código» y «Nombre», ordenables, y su búsqueda mira
+    los dos. «Paquete», junto a «Recargar», filtra en el servicio por el id del paquete
+    (`executionPackageId`): las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería
+    las del EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
   - Un punto de acceso a la vía (`infraestructura/accesos`, `V28`) es un maestro más, sin hijos: su vía
     es obligatoria y su estación no; su tipo (`PREPARED_ACCESS`, `LEVEL_CROSSING`, `DEPOT`) y su lado
     (`LEFT`, `RIGHT`, `BOTH`) vuelven como se leyeron, también uno que esta pantalla no conoce. Sus

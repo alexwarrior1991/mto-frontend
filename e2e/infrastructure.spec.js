@@ -112,10 +112,15 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
     await openMaster(page, 'Estaciones')
     await page.getByRole('button', {name: 'Nuevo'}).click()
     const newStation = page.getByRole('dialog', {name: 'Alta de estación'})
-    await newStation.getByRole('textbox', {name: 'Nombre'}).fill(stationName)
+    await newStation.getByRole('textbox', {name: 'Código'}).fill(stationName)
+    await newStation.getByRole('textbox', {name: 'Nombre'}).fill(`Estación ${stationName}`)
     await choose(page, newStation, 'Paquete de ejecución', packageName)
     await newStation.getByRole('button', {name: 'Guardar'}).click()
     await expect(newStation).toBeHidden()
+    // Elegido su paquete, la lista trae solo la suya, con su código y su nombre completo.
+    await choose(page, page, 'Paquete', packageName)
+    await expect(page.getByRole('table', {name: 'Estaciones'}).getByRole('row')).toHaveCount(2)
+    await expect(page.getByRole('row').filter({hasText: stationName})).toContainText(`Estación ${stationName}`)
 
     await openMaster(page, 'Vías')
     await page.getByRole('button', {name: 'Nuevo'}).click()
