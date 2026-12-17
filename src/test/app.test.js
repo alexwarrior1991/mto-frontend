@@ -25,8 +25,9 @@ const fromRoot = (path) => resolve(process.cwd(), path)
 const read = (path) => readFileSync(fromRoot(path), 'utf8')
 
 describe('solo licencias libres', () => {
+    // OFL-1.1 es la licencia libre de las fuentes: la de JetBrains Mono, la letra de la aplicacion.
     const ALLOWED = new Set(['MIT', 'MIT-0', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'BlueOak-1.0.0',
-        'MPL-2.0', 'CC-BY-4.0', 'CC0-1.0', 'Unlicense'])
+        'MPL-2.0', 'CC-BY-4.0', 'CC0-1.0', 'Unlicense', 'OFL-1.1'])
     // Componentes con version de pago: si aparecen, alguien ha metido lo que la aplicacion no admite.
     const PAID = [/^ag-grid-enterprise$/, /^@ag-grid-enterprise\//, /^@mui\/x-.*-(pro|premium)$/, /^highcharts/, /^@progress\/kendo/,
         /^@syncfusion\//, /^devextreme/, /^@devexpress\//, /^handsontable$/, /^@fullcalendar\/premium/, /^@bryntum\//,
@@ -52,6 +53,20 @@ describe('solo licencias libres', () => {
         }
         return license.replace(/[()]/g, '').split(/\s+OR\s+/).some((option) => ALLOWED.has(option.trim()))
     }
+})
+
+describe('la letra y el estilo', () => {
+    it('la letra se sirve desde la aplicacion: la CSP solo admite fuentes del mismo origen', () => {
+        expect(read('src/main.jsx')).toContain("import '@fontsource-variable/jetbrains-mono'")
+        for (const path of ['index.html', 'src/styles/app.css']) {
+            expect(read(path), path).not.toMatch(/https?:\/\//)
+        }
+    })
+
+    it('la letra del tema es la que declara la fuente servida', () => {
+        const declared = read('node_modules/@fontsource-variable/jetbrains-mono/index.css').match(/font-family: '([^']+)'/)[1]
+        expect(read('src/ui/brand.js')).toContain(`FONT_FAMILY = "'${declared}'`)
+    })
 })
 
 describe('las rutas son las del backoffice', () => {

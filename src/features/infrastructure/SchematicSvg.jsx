@@ -1,10 +1,11 @@
 import {useId} from 'react'
+import {FONT_FAMILY} from '../../ui/brand.js'
 import {
     ARM_LENGTH, armDirection, armTitle, disconnectorDetail, disconnectorTitle, disconnectorY, HEIGHT, insulatorDetail, insulatorTitle,
     insulatorX, join, LINE_Y, MARGIN, POLE_TOP, poleTitle, switchLabel, width, WIRE_DROP, WIRE_SAG, wirePoint, xOf,
 } from './schematicLayout.js'
 
-const SANS = 'sans-serif'
+const SANS = FONT_FAMILY
 
 /** Los estilos del dibujo, los del backoffice, como atributos del SVG: no dependen de ninguna hoja. */
 const STYLE = Object.freeze({
@@ -19,7 +20,7 @@ const STYLE = Object.freeze({
     code: {fontFamily: SANS, fontSize: 12, fontWeight: 600, fill: '#263238', textAnchor: 'middle'},
     small: {fontFamily: SANS, fontSize: 10, fill: '#546e7a', textAnchor: 'middle'},
     name: {fontFamily: SANS, fontSize: 11, fontWeight: 600, fill: '#263238'},
-    kp: {fontFamily: 'monospace', fontSize: 11, fill: '#37474f', textAnchor: 'middle'},
+    kp: {fontFamily: FONT_FAMILY, fontSize: 11, fill: '#37474f', textAnchor: 'middle'},
     sectioning: {fontFamily: SANS, fontSize: 10, fontWeight: 600, fill: '#2e7d32', textAnchor: 'middle'},
     armLabel: {fontFamily: SANS, fontSize: 10, fill: '#1565c0'},
     disconnector: {fill: '#f9a825', stroke: '#6d4c41', strokeWidth: 1.5},

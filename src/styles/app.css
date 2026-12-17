@@ -1,10 +1,79 @@
 /* El orden de las capas: lo propio de la aplicacion gana a Mantine sin necesidad de !important. */
 @layer mantine, mantine-datatable, app;
 
+/*
+ * El estilo de la aplicacion: verde y blanco, con JetBrains Mono (theme.js). La barra es verde oscuro con
+ * la letra blanca, el menu y las pantallas, blancos sobre un fondo casi blanco. El backoffice lleva lo
+ * mismo en src/main/resources/META-INF/resources/styles.css: un cambio aqui se lleva alli.
+ */
 @layer app {
+    :root {
+        --mto-header-bg: linear-gradient(100deg, #0a3d27 0%, #0d5534 55%, #13703f 100%);
+        --mto-header-accent: #4fd187;
+        --mto-page-bg: #f5f8f6;
+        --mto-line: #e1e9e4;
+    }
+
     html,
     body,
     #root {
         min-height: 100%;
+    }
+
+    body {
+        font-feature-settings: 'calt' 1;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    .mto-header {
+        background: var(--mto-header-bg);
+        border-bottom: 3px solid var(--mto-header-accent);
+        color: #fff;
+    }
+
+    .mto-navbar {
+        background: #fff;
+        border-right: 1px solid var(--mto-line);
+    }
+
+    .mto-main {
+        background: var(--mto-page-bg);
+    }
+
+    .mto-nav-link {
+        border-radius: var(--mantine-radius-md);
+        margin-block: 1px;
+    }
+
+    .mto-nav-link[data-active] {
+        box-shadow: inset 3px 0 0 var(--mantine-color-brand-7);
+        font-weight: 600;
+    }
+
+    .mto-title {
+        color: var(--mantine-color-brand-9);
+        letter-spacing: -0.01em;
+    }
+
+    .mto-modal-title {
+        font-weight: 700;
+        color: var(--mantine-color-brand-9);
+    }
+
+    .mto-badge {
+        min-width: max-content;
+    }
+
+    /* La marca de la barra: el poste con su catenaria, en blanco sobre verde. */
+    .mto-brand-mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border-radius: var(--mantine-radius-md);
+        background: rgba(255, 255, 255, 0.14);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
     }
 }

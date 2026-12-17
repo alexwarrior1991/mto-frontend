@@ -1,4 +1,5 @@
 import {Group, Progress, Text} from '@mantine/core'
+import {BRAND} from '../../ui/brand.js'
 import {ratioText, ratioValue} from './productionTexts.js'
 
 /**
@@ -6,7 +7,7 @@ import {ratioText, ratioValue} from './productionTexts.js'
  * solo se pinta. Con lo previsto, una marca dice dónde debería ir hoy. Sin fracción (nada que hacer), una
  * raya.
  */
-export default function ProgressBar({ratio, plannedRatio = null, label, color = 'blue', w = 220}) {
+export default function ProgressBar({ratio, plannedRatio = null, label, color = BRAND, w = 220}) {
     const planned = plannedRatio === null || plannedRatio === undefined ? null : ratioValue(plannedRatio)
     return (
         <Group gap="xs" wrap="nowrap" w={w}>
