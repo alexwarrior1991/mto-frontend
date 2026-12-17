@@ -1,7 +1,8 @@
 /**
  * La marca de la aplicacion: su letra y su verde. Lo usan el tema (app/theme.js) y los dibujos en SVG
  * (el esquema de una via, el mapa de produccion), que no heredan la letra del tema. El backoffice lleva
- * lo mismo (src/main/resources/META-INF/resources/styles.css): un cambio aqui se lleva alli.
+ * lo mismo (src/main/resources/META-INF/resources/styles.css), y el login de Keycloak tambien (el tema mto
+ * de mto-platform, keycloak/themes/mto/login/resources/css/mto.css): un cambio aqui se lleva a los dos.
  */
 
 /**

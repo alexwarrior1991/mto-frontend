@@ -4,7 +4,8 @@
 /*
  * El estilo de la aplicacion: verde y blanco, con JetBrains Mono (theme.js). La barra es verde oscuro con
  * la letra blanca, el menu y las pantallas, blancos sobre un fondo casi blanco. El backoffice lleva lo
- * mismo en src/main/resources/META-INF/resources/styles.css: un cambio aqui se lleva alli.
+ * mismo en src/main/resources/META-INF/resources/styles.css, y el login de Keycloak en el tema mto de
+ * mto-platform (keycloak/themes/mto/login/resources/css/mto.css): un cambio aqui se lleva a los dos.
  */
 @layer app {
     :root {
