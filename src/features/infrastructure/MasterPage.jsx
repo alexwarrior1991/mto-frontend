@@ -143,7 +143,7 @@ export default function MasterPage({master, columns, filters = [], rowActions = 
                              emptyText={emptyText(list, master, filtering)} sort={sort} onSortChange={setSort}
                              page={page} pageSize={PAGE_SIZE} totalElements={list.data?.totalElements ?? 0}
                              onPageChange={(next) => setPaging({key: listKey, page: next})}
-                             rowActions={actions} onRowDoubleClick={canWrite ? edit : null}/>
+                             rowActions={actions} onRowDoubleClick={canWrite ? edit : null} stickyActions/>
             {editing && renderEditor({row: editing.row, onClose: () => setEditing(null)})}
             {history && (
                 <RevisionsModal label={labelOf(history)} path={masterRevisionsPath(master.path, history.id)}

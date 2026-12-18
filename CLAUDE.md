@@ -202,7 +202,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `format.js` (también `shortId`, el `#id` de lo que no se sabe nombrar), `usePageTitle.js`, `FullPageMessage.jsx`, `ForbiddenNotice.jsx`, `notifySuccess.js`
   (el aviso verde de tres segundos), `ConfirmModal.jsx` (confirmar lo que no se deshace),
   `ServerDataTable.jsx` (la lista paginada en el servidor: orden de una columna asc → desc → sin
-  orden, `Pagination` y acciones por fila; si la página pedida ya no existe, vuelve a la última que hay), `DataTable.jsx` (una lista que ya está entera en la
+  orden, `Pagination` y acciones por fila; si la página pedida ya no existe, vuelve a la última que hay; con
+  `stickyActions`, la de los maestros, la columna de acciones va fija a la derecha, como en el backoffice), `DataTable.jsx` (una lista que ya está entera en la
   pantalla, sin paginar), `RowActionButton.jsx` (una acción de fila con su nombre completo,
   «Modificar VIA 1»), `TriStateFilter.jsx` (todo, sí o no; «todo» no viaja), `LazyTabs.jsx` (el port
   de `LazyPanel`: pestañas que piden sus datos la primera vez que se abren y no al reelegirlas),
@@ -237,6 +238,9 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `ProfilePicker` (un perfil buscado en el servidor);
   - `TrackSchematicModal` (a pantalla completa en un móvil, con su escala), `SchematicSvg` y `schematicLayout.js` (las
     cuentas puras del dibujo en planta: a qué lado va cada poste y dónde va cada rótulo para que ningún texto pise a otro);
+  - `ProfileSheetModal` (la ficha de un perfil, con sus flechas a los vecinos de su vía), `ProfileDrawing` y
+    `profileDrawing.js` (las cuentas puras de su sección a escala y de sus cotas) y `profileSheet.js` (lo que dice la
+    ficha fuera del dibujo);
   - `masterResources.js`, `references.js` (nombres de las referencias y `#id`), `formValues.js` (de
     DTO a formulario y vuelta, y `optionalDecimal`, una cifra con su columna), `useMasters.js` (listas,
     escrituras y referencias), `useCatalogues.js` (varios catálogos para los desplegables, con la caché
@@ -579,12 +583,41 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     (`hasProfiles`: con alguno sin borrar, o sin ninguno). Lo que no se elige no viaja. `MasterPage` le da a
     cada filtro los valores de todos y cómo cambiar varios a la vez (`render(valor, cambiar, valores,
     cambiarVarios)`), para que uno acote a otro.
+  - **Los perfiles se eligen por paquete y por vía, y cada uno abre su ficha** (`ProfilesPage`). Arriba,
+    «Paquete» (`executionPackageId`), «Vía» (`trackId`; con un paquete elegido, entre las suyas, y cambiar de
+    paquete la conserva si el nuevo la tiene y la vacía si no) y «Estado», todo en el servicio. Sin orden
+    elegido la lista sale en el **orden físico** de cada vía, el del servicio (`orderInTrack`, `kp`, `id`), que
+    también desempata un orden pedido. Cada fila dice lo principal: identificador, KP en km+m («17+525»,
+    `formatKp`; también en el nombre de un perfil, `profileLabel`), vía, tipo de poste, los tipos de sus ménsulas,
+    sus seccionamientos, el vano y el estado, y ofrece «Ficha de …» también a quien solo lee.
+  - **La ficha de un perfil es la de `GET /profiles/{id}/sheet`** (`ProfileSheetModal`): el perfil con la forma
+    de su detalle, su puesto en el orden físico de su vía y su anterior y su siguiente. Las flechas (y ← y → del
+    teclado, `useHotkeys`) piden la ficha del vecino (`fetchQuery`) y pasan a él cuando llega: mientras tanto, y si no
+    llega (un vecino que ya no existe: «Ese perfil ya no existe.»), se sigue viendo la de antes, como en el backoffice;
+    en el primero no hay anterior y en el último, siguiente. Enseña su sección dibujada (`ProfileDrawing`), sus datos con sus
+    catálogos, sus medidas y una fila por ménsula. Un 404 se avisa («Ese perfil ya no existe.») y lo dice la
+    ventana. En un móvil ocupa la pantalla entera, el dibujo va encima de los datos y no se encoge por debajo de
+    lo que se lee: se desplaza.
+  - **La sección de un perfil es a escala y con las unidades del maestro** (`profileDrawing.js`, README_API.md
+    §4 bis de `mto-configuration`): la vía (carriles a 1.435), el poste con su cara a `poleGaugeLocation` mm del
+    eje, su base `railPoleDistance` mm por debajo del carril (un mástil, con su macizo) o, con el desnivel
+    negativo, por encima (un soporte de túnel o de muro), y la ménsula a `heightCantileverSupport` mm de la base;
+    cada ménsula (hasta tres, cada una con su color y su número) con su tubo, su tirante, su tubo de atirantado y
+    su brazo hasta el hilo, a `cwHeight` m, con el sustentador `catenaryHeight` m más arriba y el descentramiento
+    (`stagger`, **en cm**) respecto al eje: negativo hacia el poste (atirantada, el brazo sale del lado del poste)
+    y positivo hacia el otro (empujada, el tubo pasa el hilo y el brazo vuelve). Las cotas van en columnas (las
+    del poste a la izquierda, una por ménsula a la derecha) y en filas abajo (la distancia al poste y cada
+    descentramiento), así que ningún texto pisa a otro (lo comprueba una prueba con tres ménsulas, un túnel, lo
+    que falta y lo que se sale). Lo que el perfil no trae se dibuja con un valor típico, a trazos y sin cota; lo
+    que se sale de lo razonable, en el tope y con su valor de verdad en la cota. El maestro no dice a qué lado
+    está el poste: se dibuja a la izquierda.
   - **El esquema de una vía es en planta, como el layout, y no pisa ningún texto** (`schematicLayout.js`,
     `SchematicSvg`). La catenaria vista desde arriba: la vía en horizontal con sus dos carriles y el hilo de
-    contacto en zigzag (lo que se aparta en cada ménsula sale de su `stagger`, `staggerOffset`: 25 mm por px,
-    hasta 12; la segunda ménsula de dos postes seguidos, otro hilo a trazos, como en un solape). Cada poste va a
-    su lado (`sideOf`: arriba si `railPoleDistance` es negativo, a la izquierda según crece el KP; abajo si no),
-    con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor de la leyenda, uno tras otro)
+    contacto en zigzag (lo que se aparta en cada ménsula sale de su `stagger`, en cm, `staggerOffset`: 3 cm por
+    px, hasta 12, hacia el poste el negativo; la segunda ménsula de dos postes seguidos, otro hilo a trazos, como
+    en un solape). Los postes van debajo de la vía (`sideOf`): el maestro no dice a qué lado está cada uno, y
+    `railPoleDistance` es un desnivel, no un lado; el reparto sabe ponerlos a los dos (`schematicLayout(…,
+    {sideOf})`). Cada poste, con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor de la leyenda, uno tras otro)
     y su bloque, con el código junto a la vía como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en
     km+m como `formatKp`, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada
     con la de los demás postes de su lado. Dos postes del mismo lado se separan hasta que caben sus bloques fila
@@ -596,7 +629,7 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     tramo de KP) es una banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se
     pisan; la que no se sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es
     monoespaciada, así que el ancho de un texto sale de sus caracteres (`textWidth`), y todo texto lleva un
-    halo. Una prueba dibuja una vía apretada, con postes a los dos lados y estaciones, y comprueba que no se
+    halo. Una prueba dibuja una vía apretada, con sus estaciones, y comprueba que no se
     tocan las cajas de sus textos ni las de los postes y los seccionadores. La ventana ocupa la pantalla entera
     en un móvil, y el dibujo se ve a su tamaño real, de la mitad al doble («Alejar», «Acercar», «Tamaño real»)
     o ajustado al ancho, con desplazamiento en las dos direcciones.
@@ -1185,7 +1218,8 @@ imagen de este commit construida desde el checkout, la publicada de cada hermano
 necesita y no recorre en pantalla (un token del password grant local, y `/api` por el origen de la
 SPA): así valen en una plataforma recién levantada. `coexistence.spec.js` salta al backoffice y vuelve,
 con la misma ruta, su filtro y el mismo SSO (también el organigrama), e `infrastructure.spec.js` dibuja
-el esquema de su vía con un perfil y su ménsula en las dos aplicaciones, y da de alta en pantalla un
+el esquema de su vía con un perfil y su ménsula en las dos aplicaciones, abre la ficha de ese perfil (elegidos su paquete y
+su vía en la SPA) en las dos, y da de alta en pantalla un
 punto de acceso en una vía de usar y tirar que sale en la lista de las dos aplicaciones. También pone por la API una vía con
 un perfil y un punto de acceso: «Borrar» no la borra y avisa de qué cuelga, y «Borrar la vía entera», con su nombre
 escrito, se la lleva con todo lo suyo (solo en la SPA). `resources.spec.js` crea un

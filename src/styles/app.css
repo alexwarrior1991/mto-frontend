@@ -66,6 +66,16 @@
         min-width: max-content;
     }
 
+    /* La columna de acciones de una lista de maestros, fija a la derecha cuando la tabla se desplaza en horizontal
+       (ServerDataTable con stickyActions), como la de MasterView del backoffice. */
+    .mto-sticky-actions {
+        position: sticky;
+        right: 0;
+        z-index: 1;
+        background-color: var(--mantine-color-body);
+        box-shadow: inset 1px 0 0 var(--mto-line);
+    }
+
     /* La marca de la barra: el poste con su catenaria, en blanco sobre verde. */
     .mto-brand-mark {
         display: inline-flex;

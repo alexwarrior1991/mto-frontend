@@ -6,9 +6,9 @@ import {formatKp} from '../../api/production/values.js'
  * texto): la catenaria vista desde arriba, como en el layout del OCS, pero sin su detalle.
  *
  * La vía va en horizontal, con sus dos carriles, y los postes en el orden en que los manda el servicio, que es
- * el físico, a la misma distancia (STEP) salvo donde sus rótulos piden más sitio. Cada poste va a su lado de la
- * vía (arriba si railPoleDistance es negativo, a la izquierda según crece el KP; abajo si no), con sus ménsulas
- * hasta el hilo de contacto, que hace zigzag según el descentramiento de cada una. Hacia fuera, sus seccionadores
+ * el físico, a la misma distancia (STEP) salvo donde sus rótulos piden más sitio. Los postes van debajo de la vía
+ * (el maestro no dice a qué lado está cada uno: sideOf), con sus ménsulas hasta el hilo de contacto, que hace zigzag
+ * según el descentramiento de cada una (en cm; hacia el poste, el negativo). Hacia fuera, sus seccionadores
  * y su bloque: código, KP (km+m), tipo, ménsulas, seccionamientos, estado y seccionadores, cada dato en su fila,
  * con el código junto a la vía como en el layout y las filas alineadas de poste a poste. Ningún texto pisa a otro:
  * - dos postes del mismo lado se separan hasta que caben sus bloques, fila a fila;
@@ -41,8 +41,11 @@ export const LANE = 28
 export const CORE = 16
 /** La mitad del ancho de vía, entre carril y carril. */
 export const RAIL = 3
-/** Cuántos mm de descentramiento son un px, y lo más que se aparta el hilo del eje. */
-export const STAGGER_MM_PER_PX = 25
+/**
+ * Cuántos cm de descentramiento son un px, y lo más que se aparta el hilo del eje: los ±35 cm de siempre son unos
+ * 12 px, y el zigzag se ve.
+ */
+export const STAGGER_CM_PER_PX = 3
 export const STAGGER_MAX = 12
 /** Lo que se separan dos ménsulas de un mismo poste, que van en paralelo. */
 export const ARM_SPACING = 5
@@ -76,11 +79,11 @@ export const STATION_FONT = 11
 export const ZOOMS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2])
 
 export const LEGEND = 'En planta, como el layout: la vía en horizontal con sus dos carriles y el hilo de contacto en azul, en zigzag '
-    + 'según el descentramiento de cada ménsula. Cada poste es un cuadrado a su lado de la vía (arriba los de la izquierda según '
-    + 'crece el KP, abajo los de la derecha), con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor '
-    + 'naranja) y su bloque: código, KP (km+m), tipo, ménsulas, seccionamientos, estado y seccionadores. Entre dos postes, en azul, '
-    + 'el vano. La doble barra roja sobre la vía es un aislador de sección, con su rótulo al otro lado, y la banda rosa, el tramo '
-    + 'de una estación, con su nombre arriba. El detalle de cada elemento sale al pasar por encima.'
+    + 'según el descentramiento de cada ménsula (hacia el poste el negativo). Cada poste es un cuadrado debajo de la vía (el maestro no '
+    + 'dice a qué lado está), con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor naranja) y su bloque: '
+    + 'código, KP (km+m), tipo, ménsulas, seccionamientos, estado y seccionadores. Entre dos postes, en azul, el vano. La doble barra '
+    + 'roja sobre la vía es un aislador de sección, con su rótulo arriba, y la banda rosa, el tramo de una estación, con su nombre '
+    + 'arriba. El detalle de cada elemento sale al pasar por encima.'
 
 const NUMBER = /^-?\d+(\.\d+)?$/
 
@@ -127,16 +130,23 @@ export function disconnectorLabel(disconnector) {
     return join(' · ', disconnector.name || 'Seccionador', disconnector.track ? `maniobra ${disconnector.track}` : null)
 }
 
-/** El lado de la vía de un poste: 'top' si está a la izquierda (railPoleDistance negativo), 'bottom' si no. */
-export function sideOf(profile) {
-    const distance = number(profile.railPoleDistance)
-    return distance !== null && distance < 0 ? 'top' : 'bottom'
+/**
+ * El lado de la vía de un poste: abajo, todos. El maestro no dice a qué lado está cada uno: railPoleDistance es el
+ * desnivel de la cabeza del carril a la base del soporte, negativo en un túnel (README_API.md §4 bis de
+ * mto-configuration), y repartir por su signo ponía arriba los soportes de túnel. El reparto sabe poner postes a los
+ * dos lados; arriba quedan los rótulos de los aisladores.
+ */
+export function sideOf() {
+    return 'bottom'
 }
 
-/** Lo que se aparta el hilo del eje en una ménsula, en px: hacia arriba con descentramiento negativo. */
+/**
+ * Lo que se aparta el hilo del eje en una ménsula, en px, hacia el poste: el descentramiento va en cm, negativo
+ * hacia el poste (una ménsula atirantada) y positivo hacia el otro lado (una empujada).
+ */
 export function staggerOffset(arm) {
     const stagger = number(arm?.stagger)
-    return stagger === null ? 0 : Math.max(-STAGGER_MAX, Math.min(STAGGER_MAX, stagger / STAGGER_MM_PER_PX))
+    return stagger === null ? 0 : Math.max(-STAGGER_MAX, Math.min(STAGGER_MAX, -stagger / STAGGER_CM_PER_PX))
 }
 
 /** Dónde va la ménsula k de n de un poste, respecto a su eje: en paralelo, centradas. */
@@ -260,10 +270,13 @@ function cellsOf(profile, rows) {
  * El reparto entero del dibujo: la x de cada poste (xs) y su lado, la altura de la vía, el ancho y el alto, y de cada
  * cosa dónde va: los postes con sus ménsulas, sus seccionadores y las filas de su bloque, el hilo, los vanos, los
  * aisladores con su rótulo y su línea de llamada, y las estaciones con su banda y su nombre.
+ *
+ * @param {object} schematic la proyección normalizada
+ * @param {{sideOf?: Function}} [options] de qué lado va cada poste: sideOf, abajo todos, mientras el maestro no lo diga
  */
-export function schematicLayout(schematic) {
+export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
     const {profiles, sectionInsulators: insulators, trackName} = schematic
-    const sides = profiles.map(sideOf)
+    const sides = profiles.map(sideOfPole)
     const count = {top: sides.filter((side) => side === 'top').length, bottom: sides.filter((side) => side === 'bottom').length}
     // Los rótulos de los aisladores, del lado con menos postes; los vanos, del otro.
     const labelSide = insulators.length === 0 ? null : count.top <= count.bottom ? 'top' : 'bottom'
@@ -397,7 +410,7 @@ export function schematicLayout(schematic) {
             poleY: at(side, where.pole),
             // La ménsula sale del cuadrado hacia la vía y acaba en el hilo.
             arms: profile.cantilevers.map((arm, k) => ({arm, x: x + armOffset(k, n), fromY: at(side, where.pole - POLE_HALF),
-                wireY: trackY + staggerOffset(arm)})),
+                wireY: at(side, staggerOffset(arm))})),
             disconnectors: profile.disconnectors.map((disconnector, k) => ({disconnector,
                 y: at(side, where.pole + POLE_HALF + 4 + k * DISCONNECTOR_STEP + DISCONNECTOR_STEP / 2)})),
             rows: cells[i].filter((cell) => cell.text).map((cell) => ({
@@ -496,7 +509,7 @@ export function poleTitle(profile) {
     addIf(parts, 'poste ', profile.poleType)
     addIf(parts, 'apoyo ', profile.supportType)
     addIf(parts, 'estado ', profile.profileStatus)
-    addIf(parts, 'distancia carril-poste ', profile.railPoleDistance)
+    addIf(parts, 'desnivel carril-base ', profile.railPoleDistance, ' mm')
     if (profile.sectionings.length > 0) {
         parts.push(`seccionamiento ${profile.sectionings.join(', ')}`)
     }
@@ -505,9 +518,9 @@ export function poleTitle(profile) {
 
 export function armTitle(arm) {
     const parts = [arm.type ? `Ménsula ${arm.type}` : 'Ménsula']
-    addIf(parts, 'descentramiento ', arm.stagger)
-    addIf(parts, 'altura hilo ', arm.cwHeight)
-    addIf(parts, 'altura catenaria ', arm.catenaryHeight)
+    addIf(parts, 'descentramiento ', arm.stagger, ' cm')
+    addIf(parts, 'altura hilo ', arm.cwHeight, ' m')
+    addIf(parts, 'altura del sistema ', arm.catenaryHeight, ' m')
     const hasLength = arm.steadyArmLength !== null && arm.steadyArmLength !== undefined
     if (arm.steadyArmType || hasLength) {
         parts.push(join(' ', 'brazo', arm.steadyArmType, hasLength ? `${arm.steadyArmLength} mm` : null))
@@ -592,9 +605,9 @@ function opposite(side) {
     return side === 'top' ? 'bottom' : 'top'
 }
 
-function addIf(parts, prefix, value) {
+function addIf(parts, prefix, value, unit = '') {
     if (value !== null && value !== undefined && String(value).trim() !== '') {
-        parts.push(`${prefix}${value}`)
+        parts.push(`${prefix}${value}${unit}`)
     }
 }
 

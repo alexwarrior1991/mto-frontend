@@ -43,9 +43,10 @@ const MULTI_LOVS = Object.freeze([
 const MEASURES = Object.freeze([
     {field: 'span', label: 'Vano hasta el siguiente (m)', validate: optionalNumber()},
     {field: 'heightCantileverSupport', label: 'Altura del soporte de ménsula (mm)', validate: optionalNumber({integer: true})},
-    {field: 'poleGaugeLocation', label: 'Separación del poste al gálibo (mm)', validate: optionalNumber({integer: true})},
+    {field: 'poleGaugeLocation', label: 'Distancia del eje de la vía al poste (mm)', validate: optionalNumber({integer: true})},
     {
-        field: 'railPoleDistance', label: 'Distancia carril-poste (mm, con signo)',
+        // El desnivel de la cabeza del carril a la base del soporte: negativo con la base por encima (un túnel).
+        field: 'railPoleDistance', label: 'Desnivel del carril a la base del soporte (mm, con signo)',
         validate: optionalNumber({integer: true, signed: true}),
     },
 ])
@@ -160,8 +161,8 @@ export default function ProfileEditor({row, references, onClose}) {
 const CANTILEVER_COLUMNS = Object.freeze([
     {key: 'type', label: 'Tipo', render: (child) => codeOf(child.cantileverType)},
     {key: 'cwHeight', label: 'Altura del hilo (m)', render: (child) => formatQuantity(child.cwHeight)},
-    {key: 'stagger', label: 'Descentramiento (mm)', render: (child) => formatQuantity(child.stagger)},
-    {key: 'catenaryHeight', label: 'Altura del sustentador (m)', render: (child) => formatQuantity(child.catenaryHeight)},
+    {key: 'stagger', label: 'Descentramiento (cm)', render: (child) => formatQuantity(child.stagger)},
+    {key: 'catenaryHeight', label: 'Altura del sistema (m)', render: (child) => formatQuantity(child.catenaryHeight)},
     {key: 'steadyArm', label: 'Brazo de atirantado', render: (child) => armOf(child)},
 ])
 
