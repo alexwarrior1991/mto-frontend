@@ -892,6 +892,9 @@ describe('los perfiles', () => {
             ['17-1.20', '17+525', 'VIA 1 (EP4)', 'PT1', 'CT1, CT2', 'A/S', '47.97', 'OK'],
             ['0-0.01', '-0+077.96', 'TRACK 5 (EP6)', '', '', '', '', 'OK'],
         ])
+        // La columna de acciones, fija a la derecha: con tantas columnas la tabla se desplaza, y «Ficha» se ve sin desplazarla.
+        const actionCells = within(screen.getByRole('table', {name: 'Perfiles'})).getAllByRole('row').map((row) => row.lastElementChild)
+        expect(actionCells.map((cell) => cell.classList.contains('mto-sticky-actions'))).toEqual([true, true, true])
         expect(listRequests(requests.profiles)[0].url.searchParams.has('sort')).toBe(false)
 
         await choose(user, document.body, 'Paquete', 'EP6')
