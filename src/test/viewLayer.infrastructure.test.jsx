@@ -982,8 +982,9 @@ describe('los perfiles', () => {
         await user.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Perfil anterior: 17-1.19 (kp 17+473.5)'}))
         const first = await screen.findByRole('dialog', {name: 'Perfil 17-1.19 · KP 17+473.5'})
         expect(within(first).getByRole('button', {name: 'Perfil anterior'})).toBeDisabled()
-        expect(sheets.slice(0, 2)).toEqual([7, 8])
-        expect(sheets).toContain(6)
+        // Una petición por paso; en el primero, ← no pide nada.
+        await user.keyboard('{ArrowLeft}')
+        expect(sheets).toEqual([7, 8, 7, 6])
 
         await user.click(within(first).getAllByRole('button', {name: 'Cerrar'}).at(-1))
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -998,6 +999,26 @@ describe('los perfiles', () => {
         const dialog = await screen.findByRole('dialog', {name: 'Ficha del perfil'})
         expect(await within(dialog).findByText('No se ha podido leer la ficha del perfil.')).toBeInTheDocument()
         expect(await screen.findByText('Ese perfil ya no existe.')).toBeInTheDocument()
+    })
+
+    it('un vecino que desapareció entre medias se avisa y se sigue viendo la ficha de antes', async () => {
+        const profile = profileWithOneCantilever()
+        serveGateway({profiles: [profile]})
+        server.use(
+            http.get(`${BASE}/profiles/7/sheet`, () => HttpResponse.json({profile, position: 1, count: 2, previous: null,
+                next: {id: 8, profileId: 'P-008', kp: '13.000'}})),
+            http.get(`${BASE}/profiles/8/sheet`, () => problem(404, {title: 'No encontrado', status: 404, code: 'NOT-001'})),
+        )
+        const {user} = await open('/infraestructura/perfiles', loginAs('config.lector'), 'Perfiles', 1)
+
+        await user.click(screen.getByRole('button', {name: 'Ficha de P-007 (kp 0+012.345)'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Perfil P-007 · KP 0+012.345'})
+        await user.click(within(dialog).getByRole('button', {name: 'Perfil siguiente: P-008 (kp 0+013)'}))
+        expect(await screen.findByText('Ese perfil ya no existe.')).toBeInTheDocument()
+        const still = screen.getByRole('dialog', {name: 'Perfil P-007 · KP 0+012.345'})
+        expect(within(still).getByText('1 / 2')).toBeInTheDocument()
+        expect(within(still).queryByText('No se ha podido leer la ficha del perfil.')).not.toBeInTheDocument()
+        expect(within(still).getByRole('button', {name: 'Perfil siguiente: P-008 (kp 0+013)'})).toBeEnabled()
     })
 
     it('el dibujo de un perfil: a escala, con lo que falta a trazos y sin cota, y ningún texto pisa a otro', () => {

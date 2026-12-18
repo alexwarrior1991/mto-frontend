@@ -591,8 +591,9 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     sus seccionamientos, el vano y el estado, y ofrece «Ficha de …» también a quien solo lee.
   - **La ficha de un perfil es la de `GET /profiles/{id}/sheet`** (`ProfileSheetModal`): el perfil con la forma
     de su detalle, su puesto en el orden físico de su vía y su anterior y su siguiente. Las flechas (y ← y → del
-    teclado, `useHotkeys`) piden la ficha del vecino, y mientras llega se sigue viendo la de antes; en el primero
-    no hay anterior y en el último, siguiente. Enseña su sección dibujada (`ProfileDrawing`), sus datos con sus
+    teclado, `useHotkeys`) piden la ficha del vecino (`fetchQuery`) y pasan a él cuando llega: mientras tanto, y si no
+    llega (un vecino que ya no existe: «Ese perfil ya no existe.»), se sigue viendo la de antes, como en el backoffice;
+    en el primero no hay anterior y en el último, siguiente. Enseña su sección dibujada (`ProfileDrawing`), sus datos con sus
     catálogos, sus medidas y una fila por ménsula. Un 404 se avisa («Ese perfil ya no existe.») y lo dice la
     ventana. En un móvil ocupa la pantalla entera, el dibujo va encima de los datos y no se encoge por debajo de
     lo que se lee: se desplaza.
@@ -1216,7 +1217,8 @@ imagen de este commit construida desde el checkout, la publicada de cada hermano
 necesita y no recorre en pantalla (un token del password grant local, y `/api` por el origen de la
 SPA): así valen en una plataforma recién levantada. `coexistence.spec.js` salta al backoffice y vuelve,
 con la misma ruta, su filtro y el mismo SSO (también el organigrama), e `infrastructure.spec.js` dibuja
-el esquema de su vía con un perfil y su ménsula en las dos aplicaciones, y da de alta en pantalla un
+el esquema de su vía con un perfil y su ménsula en las dos aplicaciones, abre la ficha de ese perfil (elegidos su paquete y
+su vía en la SPA) en las dos, y da de alta en pantalla un
 punto de acceso en una vía de usar y tirar que sale en la lista de las dos aplicaciones. También pone por la API una vía con
 un perfil y un punto de acceso: «Borrar» no la borra y avisa de qué cuelga, y «Borrar la vía entera», con su nombre
 escrito, se la lleva con todo lo suyo (solo en la SPA). `resources.spec.js` crea un

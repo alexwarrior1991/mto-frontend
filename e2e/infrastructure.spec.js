@@ -13,7 +13,8 @@ import {signIn} from './keycloak.js'
  * config.responsable pone por la API (el editor de perfiles es largo y lo prueban sus tests de vista).
  * Con el perfil se dibuja un poste, en la SPA y en el backoffice, con lo que devuelve el servicio: el
  * código, el estado, el KP y el tipo de la ménsula. Y en Perfiles, elegidos su paquete y su vía, sale con su KP en
- * km+m y abre su ficha, con su dibujo y sin anterior ni siguiente: es el único de su vía.
+ * km+m y abre su ficha, con su dibujo y sin anterior ni siguiente: es el único de su vía; la misma ficha, en el
+ * backoffice.
  *
  * El perfil se borra al acabar. Su estado y su tipo de ménsula son entradas fijas de sus catálogos
  * (E2E-OK y E2E-PT): se crean la primera vez y se reutilizan después, porque el servicio no borra una
@@ -218,6 +219,27 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
         await expect(sheet.getByRole('table', {name: 'Ménsulas'})).toContainText(PROFILE.armType)
         await sheet.getByRole('button', {name: 'Cerrar'}).last().click()
         await expect(sheet).toBeHidden()
+
+        // La misma ficha en el backoffice, desde su lista de perfiles (buscado por su código, que es único).
+        const [profiles] = await Promise.all([
+            context.waitForEvent('page'),
+            page.getByRole('link', {name: 'Abrir en el backoffice'}).click(),
+        ])
+        await expect(profiles.getByRole('heading', {name: 'Perfiles', level: 2})).toBeVisible(FIRST_VISIT)
+        const profileSearch = profiles.locator('input[placeholder="Buscar"]')
+        await profileSearch.fill(`${PROFILE.code}-NADA`)
+        await expect(profiles.getByText('0 perfiles', {exact: true})).toBeVisible()
+        await profileSearch.fill(PROFILE.code)
+        await expect(profiles.getByText('1 perfil', {exact: true})).toBeVisible()
+        await expect(profiles.getByText('0+012.345', {exact: true})).toBeVisible()
+        await profiles.locator(`#sheet-${profile.id}`).click()
+        await expect(profiles.getByText(`Perfil ${PROFILE.code} · KP 0+012.345`, {exact: true})).toBeVisible()
+        await expect(profiles.locator('#profile-sheet-position')).toHaveText('1 / 1')
+        await expect(profiles.locator('#profile-sheet-previous')).toBeDisabled()
+        await expect(profiles.locator('#profile-sheet-next')).toBeDisabled()
+        await expect(profiles.locator('#profile-sheet-drawing svg')).toHaveAttribute('aria-label', `Seccion del perfil ${PROFILE.code}`)
+        await expect(profiles.locator('#profile-sheet-cantilevers')).toContainText(PROFILE.armType)
+        await profiles.close()
         await openMaster(page, 'Vías')
     } finally {
         if (profile) {

@@ -3,7 +3,7 @@ import {
 } from '@mantine/core'
 import {useHotkeys, useMediaQuery} from '@mantine/hooks'
 import {IconChevronLeft, IconChevronRight} from '@tabler/icons-react'
-import {keepPreviousData, useQuery} from '@tanstack/react-query'
+import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {useState} from 'react'
 import {profileSheet} from '../../api/configuration/masters.js'
 import {ARM_COLORS, DRAWING_LEGEND} from './profileDrawing.js'
@@ -16,29 +16,31 @@ import {
  * La ficha de un perfil (el port de ProfileSheetDialog del backoffice): su sección dibujada a escala con sus
  * cotas, sus datos, sus medidas y sus ménsulas. Con las flechas (o con ← y → del teclado) se pasa al perfil
  * anterior o al siguiente de su vía, en el orden físico: cada paso pide la ficha de ese perfil, y mientras llega
- * se sigue viendo la de antes. En el primero no hay anterior, y en el último, siguiente. En una pantalla estrecha
- * ocupa la pantalla entera y el dibujo va encima de los datos.
+ * se sigue viendo la de antes; si no llega (un perfil que ya no existe), se avisa y se sigue viendo la de antes.
+ * En el primero no hay anterior, y en el último, siguiente. En una pantalla estrecha ocupa la pantalla entera y el
+ * dibujo va encima de los datos.
  *
  * @param {number} profileId el perfil con el que se abre
  * @param {object} references los nombres de las vías (useReferenceCatalog)
  */
 export default function ProfileSheetModal({profileId, references, onClose}) {
     const narrow = useMediaQuery('(max-width: 48em)')
+    const queryClient = useQueryClient()
     const [id, setId] = useState(profileId)
-    const sheet = useQuery({
-        queryKey: profileSheetKey(id),
-        queryFn: ({signal}) => profileSheet(id, {signal}),
-        placeholderData: keepPreviousData,
-        staleTime: 0,
-        meta: {notFoundMessage: 'Ese perfil ya no existe.'},
-    })
+    const [moving, setMoving] = useState(false)
+    // Al abrirse se lee siempre; la de un vecino, al pasar a él (go), y la que ya llegó no se vuelve a pedir.
+    const sheet = useQuery({...sheetQuery(id), staleTime: 10_000, refetchOnMount: 'always'})
     const data = sheet.data
     const profile = data?.profile
-    const moving = sheet.isFetching && sheet.isPlaceholderData
+    // Se pasa al vecino cuando su ficha ha llegado: si no llega, el aviso lo da la caché y se sigue viendo esta.
     const go = (neighbour) => {
-        if (neighbour && !moving) {
-            setId(neighbour.id)
+        if (!neighbour || moving) {
+            return
         }
+        setMoving(true)
+        queryClient.fetchQuery(sheetQuery(neighbour.id))
+            .then(() => setId(neighbour.id), () => undefined)
+            .finally(() => setMoving(false))
     }
     useHotkeys([
         ['ArrowLeft', () => go(data?.previous)],
@@ -90,6 +92,16 @@ export default function ProfileSheetModal({profileId, references, onClose}) {
             </Group>
         </Modal>
     )
+}
+
+/** La ficha de un perfil, pedida siempre al servicio (staleTime 0); un 404 se avisa con su texto. */
+function sheetQuery(id) {
+    return {
+        queryKey: profileSheetKey(id),
+        queryFn: ({signal}) => profileSheet(id, {signal}),
+        staleTime: 0,
+        meta: {notFoundMessage: 'Ese perfil ya no existe.'},
+    }
 }
 
 function Neighbour({direction, neighbour, disabled, onClick}) {
