@@ -8,8 +8,8 @@ import {deleteWarning, MASTERS} from '../features/infrastructure/masterResources
 import {buildReferenceCatalog} from '../features/infrastructure/references.js'
 import SchematicSvg from '../features/infrastructure/SchematicSvg.jsx'
 import {
-    ARM_LENGTH, armDirection, BASE_HALF, CHAR_EM, DISCONNECTOR_STEP, DISCONNECTOR_Y, disconnectorY, GAP, gapBetween, insulatorX, kpLabel,
-    MARGIN, normalizeSchematic, schematicLayout, schematicSummary, spreadLabels, STEP,
+    CHAR_EM, DISCONNECTOR_HALF, DISCONNECTOR_STEP, GAP, insulatorX, kpLabel, LANE, MARGIN, normalizeSchematic, POLE_HALF, schematicLayout,
+    schematicSummary, sideOf, spreadLabels, staggerOffset, STEP, textWidth, TOP, ZONE_HALF,
 } from '../features/infrastructure/schematicLayout.js'
 import {formatDateTime} from '../ui/format.js'
 import {renderRoute} from './render.jsx'
@@ -1517,6 +1517,11 @@ describe('el esquema de una vía', () => {
                 id: 50, name: 'AIS-50', kp: '15.000', installationType: 'TRACK_CONNECTION', enabled: true, station: 'ATOCHA',
                 track: 'VIA 1', connectedTrack: 'VIA 2', switches: [{id: 60, code: 'W31', kp: '15.500', turnoutDenominator: 9, track: 'VIA 1'}],
             }],
+            // Dónde está cada estación en la vía, como lo sitúa el servicio; la que no puede situar va sin KP.
+            stationZones: [
+                {name: 'ATOCHA', fullName: 'Madrid Puerta de Atocha', fromKp: '15.000', toKp: '20.000'},
+                {name: 'CHAMARTIN'},
+            ],
         }
     }
 
@@ -1529,7 +1534,7 @@ describe('el esquema de una vía', () => {
         return calls
     }
 
-    it('se abre desde su fila en una llamada y dibuja lo que mandó el servicio, en su orden', async () => {
+    it('se abre desde su fila en una llamada y dibuja en planta lo que mandó el servicio, en su orden', async () => {
         serveGateway()
         const calls = serveSchematic(3, () => HttpResponse.json(schematicOfVia1()))
         const {user} = await open('/infraestructura/vias', loginAs('config.lector'), 'Vías', 3)
@@ -1537,32 +1542,74 @@ describe('el esquema de una vía', () => {
         await user.click(screen.getByRole('button', {name: 'Esquema VIA 1'}))
         const dialog = await screen.findByRole('dialog', {name: 'Esquema · VIA 1 (EP4)'})
         expect(calls.count).toBe(1)
-        expect(dialog).toHaveTextContent('2 perfiles · 1 ménsula · 2 seccionadores · 1 aislador · Estaciones: ATOCHA, CHAMARTIN')
+        expect(dialog).toHaveTextContent(
+            '2 perfiles · 1 ménsula · 2 seccionadores · 1 aislador · Estaciones: ATOCHA (Madrid Puerta de Atocha), CHAMARTIN')
         const drawing = within(dialog).getByRole('img', {name: 'Esquema de la vía VIA 1'})
-        expect([...drawing.querySelectorAll('[data-kind="pole"]')].map((pole) => pole.dataset.id)).toEqual(['1', '2'])
-        // El bloque de cada poste, una fila por dato; el vano hasta el siguiente; el rótulo del aislador, una línea por dato.
-        for (const text of ['P-001', '0+010', 'HEB', 'OK', 'PT1', 'S1', '(55)', 'P-002', '0+020', 'SEC-40', 'ATOCHA · maniobra VIA 3',
-            'AIS-50', 'conexión de vías', '↔ VIA 2 · ATOCHA', 'W31 1:9']) {
+        const poles = [...drawing.querySelectorAll('[data-kind="pole"]')]
+        expect(poles.map((pole) => pole.dataset.id)).toEqual(['1', '2'])
+        // En planta: el poste de la izquierda según crece el KP (railPoleDistance negativo) va arriba de la vía; el otro, abajo.
+        expect(poles.map((pole) => pole.dataset.side)).toEqual(['top', 'bottom'])
+        // El bloque de cada poste, una fila por dato; el vano hasta el siguiente; el rótulo del aislador, una línea por dato;
+        // el nombre de la estación sobre su tramo.
+        for (const text of ['P-001', '0+010', 'HEB', 'OK', 'PT1', 'S1', '(55)', 'P-002', '0+020', 'SEC-40 · maniobra VIA 3', 'SEC-41',
+            'AIS-50', 'conexión de vías', '↔ VIA 2 · ATOCHA', 'W31 1:9', 'ATOCHA · Madrid Puerta de Atocha']) {
             expect(within(drawing).getByText(text)).toBeInTheDocument()
         }
         expect(drawing.querySelector('[data-kind="arm"] title')).toHaveTextContent(
             'Ménsula PT1 · descentramiento -200 · altura hilo 5.300 · altura catenaria 1.400 · brazo SA1 1200 mm')
-        // Los dos del poste, cada uno con su detalle, uno encima de otro y en el orden del servicio.
+        // La estación que se sitúa lleva su banda; la otra solo sale en el resumen.
+        expect([...drawing.querySelectorAll('[data-kind="station"] title')].map((title) => title.textContent)).toEqual([
+            'Estación ATOCHA · Madrid Puerta de Atocha · KP 15.000 a 20.000'])
+        // Los dos del poste, cada uno con su detalle, uno tras otro hacia fuera y en el orden del servicio.
         const marks = [...drawing.querySelectorAll('[data-kind="pole"][data-id="2"] [data-kind="disconnector"]')]
         expect(marks.map((mark) => mark.dataset.id)).toEqual(['40', '41'])
         expect(marks.map((mark) => mark.querySelector('title').textContent)).toEqual([
             'Seccionador SEC-40 · en carga · función FEED · estación ATOCHA · maniobra la vía VIA 3 · en paralelo con VIA 2',
             'Seccionador SEC-41 · sin carga · función Disc · estación ATOCHA',
         ])
-        expect(within(drawing).getByText('SEC-41')).toBeInTheDocument()
-        expect(within(drawing).getByText('ATOCHA')).toBeInTheDocument()
-        const heights = marks.map((mark) => Number(mark.querySelector('text').getAttribute('y')))
-        expect(heights[0] - heights[1]).toBe(DISCONNECTOR_STEP)
-        expect(within(dialog).getByText(/Un poste por perfil/)).toBeInTheDocument()
+        const heights = marks.map((mark) => Number(mark.querySelector('line').getAttribute('y1')))
+        expect(heights[1] - heights[0]).toBe(DISCONNECTOR_STEP)
+        expect(within(dialog).getByText(/En planta, como el layout/)).toBeInTheDocument()
+
+        // La escala: a su tamaño real, más grande, ajustado al ancho de la ventana y de vuelta.
+        const svg = () => within(dialog).getByRole('img', {name: 'Esquema de la vía VIA 1'})
+        const real = Number(svg().getAttribute('data-width'))
+        expect(svg().getAttribute('width')).toBe(String(real))
+        expect(within(dialog).getByRole('button', {name: 'Tamaño real'})).toBeDisabled()
+        await user.click(within(dialog).getByRole('button', {name: 'Acercar'}))
+        expect(svg().getAttribute('width')).toBe(String(Math.round(real * 1.25)))
+        expect(within(dialog).getByText('125 %')).toBeInTheDocument()
+        await user.click(within(dialog).getByRole('button', {name: 'Ajustar al ancho'}))
+        expect(svg().getAttribute('width')).toBe('100%')
+        expect(svg().getAttribute('viewBox')).toBe(`0 0 ${real} ${svg().getAttribute('viewBox').split(' ')[3]}`)
+        await user.click(within(dialog).getByRole('button', {name: 'Tamaño real'}))
+        expect(svg().getAttribute('width')).toBe(String(real))
+        const zoomOut = within(dialog).getByRole('button', {name: 'Alejar'})
+        await user.click(zoomOut)
+        await user.click(zoomOut)
+        expect(within(dialog).getByText('50 %')).toBeInTheDocument()
+        expect(zoomOut).toBeDisabled()
 
         // La X de la ventana también se llama «Cerrar»; el del pie es el segundo.
         await user.click(within(dialog).getAllByRole('button', {name: 'Cerrar'}).at(-1))
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('en una pantalla estrecha la ventana ocupa la pantalla entera', async () => {
+        const matchMedia = window.matchMedia
+        window.matchMedia = (query) => ({...matchMedia(query), matches: query === '(max-width: 48em)'})
+        try {
+            serveGateway()
+            serveSchematic(3, () => HttpResponse.json(schematicOfVia1()))
+            const {user} = await open('/infraestructura/vias', loginAs('config.lector'), 'Vías', 3)
+
+            await user.click(screen.getByRole('button', {name: 'Esquema VIA 1'}))
+            const dialog = await screen.findByRole('dialog', {name: 'Esquema · VIA 1 (EP4)'})
+            await waitFor(() => expect(dialog).toHaveAttribute('data-full-screen', 'true'))
+            expect(within(dialog).getByRole('toolbar', {name: 'Escala del esquema'})).toBeInTheDocument()
+        } finally {
+            window.matchMedia = matchMedia
+        }
     })
 
     it('lo que manda el servicio se pinta como texto, nunca como HTML', async () => {
@@ -1573,6 +1620,7 @@ describe('el esquema de una vía', () => {
             profiles: [{id: 9, code: '<script>P</script>', kp: '1.000', sectionings: ['<b>'], cantilevers: [],
                 disconnector: {id: 1, name: '"SEC" & co', track: '<i>'}}],
             sectionInsulators: [],
+            stationZones: [{name: '<u>', fullName: '<script>x</script>', fromKp: '1.000', toKp: '1.000'}],
         }))
         const {user} = await open('/infraestructura/vias', loginAs('config.lector'), 'Vías', 3)
 
@@ -1580,11 +1628,12 @@ describe('el esquema de una vía', () => {
         const dialog = await screen.findByRole('dialog', {name: 'Esquema · VIA "1" & <b>'})
         const drawing = within(dialog).getByRole('img', {name: 'Esquema de la vía VIA "1" & <b>'})
         expect(within(drawing).getByText('<script>P</script>')).toBeInTheDocument()
-        expect(within(drawing).getByText('"SEC" & co')).toBeInTheDocument()
-        expect(within(drawing).getByText('maniobra <i>')).toBeInTheDocument()
+        expect(within(drawing).getByText('"SEC" & co · maniobra <i>')).toBeInTheDocument()
+        expect(within(drawing).getByText('<u> · <script>x</script>')).toBeInTheDocument()
         expect(drawing.querySelector('script')).toBeNull()
         expect(drawing.querySelector('b')).toBeNull()
         expect(drawing.querySelector('i')).toBeNull()
+        expect(drawing.querySelector('u')).toBeNull()
     })
 
     it('si el esquema falla se avisa con su referencia y no se abre ninguna ventana', async () => {
@@ -1601,61 +1650,106 @@ describe('el esquema de una vía', () => {
     it('una vía sin perfiles lo dice en vez de dibujar', async () => {
         serveGateway()
         serveSchematic(4, () => HttpResponse.json({trackId: 4, trackName: 'VIA 2', enabled: false, executionPackageName: 'EP4',
-            stations: null, profiles: null, sectionInsulators: null}))
+            stations: null, profiles: null, sectionInsulators: null, stationZones: null}))
         const {user} = await open('/infraestructura/vias', loginAs('config.lector'), 'Vías', 3)
 
         await user.click(screen.getByRole('button', {name: 'Esquema VIA 2'}))
         const dialog = await screen.findByRole('dialog', {name: 'Esquema · VIA 2 (EP4)'})
         expect(within(dialog).getByText('Esta vía no tiene perfiles: no hay nada que dibujar.')).toBeInTheDocument()
         expect(within(dialog).queryByRole('img', {name: 'Esquema de la vía VIA 2'})).not.toBeInTheDocument()
+        expect(within(dialog).queryByRole('button', {name: 'Acercar'})).not.toBeInTheDocument()
         expect(dialog).toHaveTextContent('0 perfiles · 0 ménsulas · 0 seccionadores · 0 aisladores · sin estaciones · vía inactiva')
     })
 
-    it('el reparto del dibujo: el paso de siempre si caben sus rótulos, cada aislador entre sus vecinos por KP y los brazos al lado del poste', () => {
+    it('el reparto en planta: cada poste a su lado, el paso de siempre si caben sus rótulos y cada cosa entre sus vecinos por KP', () => {
         const schematic = normalizeSchematic(schematicOfVia1())
         const {profiles} = schematic
-        const {xs} = schematicLayout(schematic)
+        const layout = schematicLayout(schematic)
+        const {xs, trackY} = layout
 
         expect(xs[0]).toBeGreaterThanOrEqual(MARGIN)
         expect(xs[1] - xs[0]).toBeGreaterThanOrEqual(STEP)
         expect(insulatorX(profiles, '15.000', xs)).toBeCloseTo((xs[0] + xs[1]) / 2)
         expect(insulatorX(profiles, '12.500', xs)).toBeCloseTo(xs[0] + (xs[1] - xs[0]) * 0.25)
         expect(insulatorX(profiles, '99.000', xs)).toBeCloseTo(xs[1] + STEP / 2)
-        expect(insulatorX(profiles, '1.000', xs)).toBeCloseTo(Math.max(MARGIN / 3, xs[0] - STEP / 2))
+        expect(insulatorX(profiles, '1.000', xs)).toBeCloseTo(Math.max(12, xs[0] - STEP / 2))
         expect(insulatorX(profiles, null, xs)).toBeCloseTo(xs[1] + STEP / 2)
         expect(insulatorX(profiles, 'diez', xs)).toBeCloseTo(xs[1] + STEP / 2)
-        expect(armDirection(profiles[0])).toBe(-1)
-        expect(armDirection(profiles[1])).toBe(1)
 
-        // Dos postes con rótulos cortos y nada que se mire: el paso de siempre y el margen de siempre.
+        // A la izquierda según crece el KP (railPoleDistance negativo), arriba; si no, abajo. El código, junto a la vía.
+        expect(profiles.map(sideOf)).toEqual(['top', 'bottom'])
+        expect(sideOf({railPoleDistance: null})).toBe('bottom')
+        const [top, bottom] = layout.poles
+        expect(top.poleY).toBeLessThan(trackY)
+        expect(bottom.poleY).toBeGreaterThan(trackY)
+        const rowY = (pole, key) => pole.rows.find((row) => row.key === key).y
+        expect(rowY(top, 'code')).toBeGreaterThan(rowY(top, 'kp'))
+        expect(rowY(top, 'code')).toBeLessThan(top.poleY)
+        expect(rowY(bottom, 'code')).toBeLessThan(rowY(bottom, 'disconnector'))
+        expect(rowY(bottom, 'code')).toBeGreaterThan(bottom.poleY)
+        // Los rótulos de los aisladores van del lado con menos postes (con empate, arriba) y los vanos, del otro.
+        expect([layout.labelSide, layout.spanSide]).toEqual(['top', 'bottom'])
+        expect(layout.insulators[0].lines[0].y).toBeLessThan(trackY)
+        expect(layout.spans).toEqual([{text: '(55)', x: (xs[0] + xs[1]) / 2, y: expect.any(Number)}])
+        expect(layout.spans[0].y).toBeGreaterThan(trackY)
+
+        // La ménsula acaba en el hilo, apartado del eje lo que dice su descentramiento (25 mm por px, hasta 12).
+        expect([staggerOffset({stagger: '-200'}), staggerOffset({stagger: '250'}), staggerOffset({stagger: '1000'}), staggerOffset({}),
+            staggerOffset({stagger: 'x'})]).toEqual([-8, 10, 12, 0, 0])
+        expect(top.arms[0].wireY).toBe(trackY - 8)
+        // El hilo, por la primera ménsula de cada poste que la tiene; la segunda, de poste a poste si los dos la llevan.
+        const zigzag = schematicLayout(normalizeSchematic({profiles: [
+            {id: 1, kp: '1', cantilevers: [{id: 1, stagger: '-200'}, {id: 2, stagger: '200'}]},
+            {id: 2, kp: '2', cantilevers: [{id: 3, stagger: '200'}, {id: 4, stagger: '-200'}]},
+            {id: 3, kp: '3', cantilevers: []},
+            {id: 4, kp: '4', cantilevers: [{id: 5, stagger: '-200'}]},
+        ], sectionInsulators: []}))
+        expect(zigzag.wires.map((wire) => [wire.main, wire.points.map(([, y]) => y - zigzag.trackY)])).toEqual([
+            [true, [-8, 8, -8]], [false, [8, -8]]])
+
+        // Dos postes con rótulos cortos: el paso de siempre y el margen de siempre.
         const plain = normalizeSchematic({profiles: [{id: 1, code: 'A', kp: '1'}, {id: 2, code: 'B', kp: '2'}], sectionInsulators: []})
         expect(schematicLayout(plain).xs).toEqual([MARGIN, MARGIN + STEP])
-        // Dos postes cuyas ménsulas se miran con tipos largos: el hueco es lo que llegan las dos, y el blanco entre ellas.
+        // Del mismo lado, sus bloques no se pisan: el hueco es lo que piden los dos, fila a fila. A los dos lados de la
+        // vía no se estorban, pero el siguiente del mismo lado se aparta del anterior de su lado.
+        const long = 'HEB-320PL (CP) PROVISIONAL DEFINITIVO 2026'
+        const sameSide = normalizeSchematic({profiles: [{id: 1, code: 'A', kp: '1', poleType: long}, {id: 2, code: 'B', kp: '2', poleType: long}],
+            sectionInsulators: []})
+        const sameXs = schematicLayout(sameSide).xs
+        expect(sameXs[1] - sameXs[0]).toBeCloseTo(textWidth(long, 10) + GAP)
         const facing = normalizeSchematic({profiles: [
-            {id: 1, code: 'A', kp: '1', railPoleDistance: '2500', cantilevers: [{id: 1, type: 'C12R_L 2PR1-D(XX.Xm)'}]},
-            {id: 2, code: 'B', kp: '2', railPoleDistance: '-2500', cantilevers: [{id: 2, type: 'C12R_L 2PR1-D(XX.Xm)'}]},
+            {id: 1, code: 'A', kp: '1', poleType: long},
+            {id: 2, code: 'B', kp: '2', poleType: long, railPoleDistance: '-2500'},
+            {id: 3, code: 'C', kp: '3', poleType: long},
         ], sectionInsulators: []})
-        const reach = ARM_LENGTH + 3 + 20 * 10 * CHAR_EM + 4
-        expect(gapBetween(facing.profiles[0], facing.profiles[1])).toBeCloseTo(2 * reach + GAP)
-        // Un seccionador con su rótulo largo no llega al poste anterior: su hueco crece, el de los demás no.
-        const wide = normalizeSchematic({profiles: [
-            {id: 1, code: 'A', kp: '1'}, {id: 2, code: 'B', kp: '2', disconnectors: [{id: 9, name: 'RHT-01', station: 'PSGL',
-                track: 'TRACK 1 EASTERN LINE'}]}, {id: 3, code: 'C', kp: '3'},
-        ], sectionInsulators: []})
-        const wideXs = schematicLayout(wide).xs
-        expect(wideXs[1] - wideXs[0]).toBeCloseTo(28 + 'PSGL · maniobra TRACK 1 EASTERN LINE'.length * 10 * CHAR_EM + BASE_HALF + GAP)
-        expect(wideXs[2] - wideXs[1]).toBe(STEP)
+        const facingXs = schematicLayout(facing).xs
+        expect(facingXs[1] - facingXs[0]).toBe(STEP)
+        expect(facingXs[2] - facingXs[0]).toBeCloseTo(textWidth(long, 10) + GAP)
 
-        // Los seccionadores de un poste, uno encima de otro; sin la lista, el de un servicio anterior.
-        expect(disconnectorY(0)).toBe(DISCONNECTOR_Y)
-        expect(disconnectorY(1)).toBe(DISCONNECTOR_Y - DISCONNECTOR_STEP)
+        // Los seccionadores de un poste, uno tras otro hacia fuera, y sus filas al final del bloque; sin la lista, el de un
+        // servicio anterior.
+        expect(bottom.disconnectors.map((placed) => placed.y - bottom.poleY)).toEqual([
+            POLE_HALF + 4 + DISCONNECTOR_STEP / 2, POLE_HALF + 4 + DISCONNECTOR_STEP * 1.5])
+        expect(bottom.rows.filter((row) => row.key === 'disconnector').map((row) => row.text)).toEqual(['SEC-40 · maniobra VIA 3', 'SEC-41'])
         expect(profiles[0].disconnectors).toEqual([])
-        expect(profiles[1].disconnectors.map((disconnector) => disconnector.id)).toEqual([40, 41])
         const older = normalizeSchematic({profiles: [{id: 1, disconnector: {id: 7}}, {id: 2, disconnector: null}], sectionInsulators: []})
         expect(older.profiles.map((profile) => profile.disconnectors.map((disconnector) => disconnector.id))).toEqual([[7], []])
         expect(schematicSummary(older)).toBe('2 perfiles · 0 ménsulas · 1 seccionador · 0 aisladores · sin estaciones')
 
-        // Dos tramos con la kilometración reiniciada: el aislador cae en el primer tramo que lo contiene.
+        // Cada estación, en su tramo entre sus vecinos por KP; la de un solo KP, con un ancho mínimo; la que no se sitúa, sin
+        // banda. Dos que se pisan van en dos filas, y la vía baja una fila.
+        expect(layout.stations.map((station) => [station.zone.name, station.lane])).toEqual([['ATOCHA', 0]])
+        expect(layout.stations[0].x1).toBeCloseTo((xs[0] + xs[1]) / 2)
+        expect(layout.stations[0].x2).toBeCloseTo(xs[1])
+        expect(layout.stations[0].labelY).toBe(TOP + 10)
+        const lanes = schematicLayout(normalizeSchematic({...schematicOfVia1(), stationZones: [
+            {name: 'A', fromKp: '11.000', toKp: '19.000'}, {name: 'B', fromKp: '15.000', toKp: '15.000'},
+            {name: 'C', fromKp: '30.000', toKp: '30.000'}, {name: 'D'}]}))
+        expect(lanes.stations.map((station) => [station.zone.name, station.lane])).toEqual([['A', 0], ['B', 1], ['C', 0]])
+        expect(lanes.stations[1].x2 - lanes.stations[1].x1).toBe(2 * ZONE_HALF)
+        expect(lanes.trackY - layout.trackY).toBe(LANE)
+
+        // Dos tramos con la kilometración reiniciada: lo de un KP cae en el primer tramo que lo contiene.
         const restart = {id: 3, code: 'P-003', kp: '5.000', sectionings: [], cantilevers: [], disconnectors: []}
         const twoSections = [...profiles, restart]
         const threeXs = [MARGIN, MARGIN + STEP, MARGIN + 2 * STEP]
@@ -1671,13 +1765,18 @@ describe('el esquema de una vía', () => {
         expect(spreadLabels([{x: 5, width: 80}], 0, 1000)).toEqual([40])
     })
 
-    it('ningún texto pisa a otro, ni en una vía con los aisladores, las ménsulas y los seccionadores apretados', () => {
-        const arms = (...types) => types.map((type, index) => ({id: index + 1, type}))
+    it('ningún texto pisa a otro ni a un poste o un seccionador, ni en una vía apretada con postes a los dos lados y estaciones', () => {
+        const arms = (...types) => types.map((type, index) => ({id: index + 1, type, stagger: index % 2 ? '200' : '-200'}))
         const insulator = (id, name, kp, extra = {}) => ({id, name, kp, installationType: 'TRACK_CONNECTION', track: 'TRACK 2',
             connectedTrack: 'TRACK 4', station: 'ASK', switches: [{id: id * 10, code: 'W12', turnoutDenominator: 12},
                 {id: id * 10 + 1, code: 'W10', turnoutDenominator: 12}], ...extra})
         const schematic = normalizeSchematic({
             trackId: 9, trackName: 'TRACK 2', stations: ['ASK'],
+            stationZones: [
+                {name: 'ASK', fullName: 'Ashkelon Station', fromKp: '153974.600', toKp: '154080.900'},
+                {name: 'ASK-D', fullName: 'Ashkelon Depot', fromKp: '154080.000', toKp: '154080.000'},
+                {name: 'PSGL', fullName: 'Rosh Ha-ayin Ma\'arav', fromKp: '153900.000', toKp: '153900.000'},
+            ],
             profiles: [
                 {id: 1, code: '153-2.21', kp: '153948.600', span: '26.000', poleType: 'HEB-260', profileStatus: 'DEFINITIVE',
                     sectionings: ['P50(CS)'], cantilevers: arms('EMT-2P', 'EMT-1P')},
@@ -1686,11 +1785,13 @@ describe('el esquema de una vía', () => {
                     disconnectors: [{id: 21, name: 'RHT-01', station: 'PSGL', track: 'TRACK 1 EASTERN LINE'},
                         {id: 22, name: 'RHT-02', station: 'PSGL'}]},
                 {id: 3, code: '154-2.01', kp: '154004.200', span: '45.000', poleType: '2HEB-260', profileStatus: 'PROVISIONAL',
-                    sectionings: ['P40(CS)', 'S/A'], railPoleDistance: '-2500', cantilevers: arms('C12R_L 2PR1-D(XX.Xm)', 'EMT-TP', 'EMT-2P')},
+                    sectionings: ['P40(CS)', 'S/A'], railPoleDistance: '-2500', cantilevers: arms('C12R_L 2PR1-D(XX.Xm)', 'EMT-TP', 'EMT-2P'),
+                    disconnectors: [{id: 23, name: 'RHT-03'}]},
                 {id: 4, code: '154-2.02', kp: '154049.200', span: '31.700', poleType: 'HEB-260', profileStatus: 'DEFINITIVE',
                     sectionings: ['P40(CS)', 'S/A'], cantilevers: arms('EMT-1P', 'EMT-2P', 'EMT-TP')},
                 {id: 5, code: '154-2.03', kp: '154080.900', span: '25.800', poleType: 'HEB-260', profileStatus: 'DEFINITIVE',
-                    sectionings: ['MP'], cantilevers: arms('EMT-1P')},
+                    sectionings: ['MP'], railPoleDistance: '-2500', cantilevers: arms('EMT-1P')},
+                {id: 6, code: '154-2.04', kp: '154106.700', poleType: 'HEB-260', profileStatus: 'DEFINITIVE', cantilevers: arms('EMT-1P')},
             ],
             sectionInsulators: [
                 insulator(31, 'SI W22-W20', '153974.600'),
@@ -1704,6 +1805,7 @@ describe('el esquema de una vía', () => {
         const {container} = render(<SchematicSvg schematic={schematic}/>)
         const svg = container.querySelector('svg')
         const width = Number(svg.getAttribute('width'))
+        const height = Number(svg.getAttribute('height'))
 
         const boxes = [...svg.querySelectorAll('text')].map((text) => {
             const font = Number(text.getAttribute('font-size'))
@@ -1712,21 +1814,30 @@ describe('el esquema de una vía', () => {
             const anchor = text.getAttribute('text-anchor') ?? 'start'
             const left = anchor === 'middle' ? x - length / 2 : anchor === 'end' ? x - length : x
             const y = Number(text.getAttribute('y'))
-            return {text: text.textContent, left, right: left + length, top: y - 0.75 * font, bottom: y + 0.2 * font}
+            return {what: `«${text.textContent}»`, left, right: left + length, top: y - 0.75 * font, bottom: y + 0.2 * font}
         })
+        const layout = schematicLayout(schematic)
+        const glyphs = layout.poles.flatMap((pole) => [
+            {what: `el poste ${pole.profile.code}`, left: pole.x - POLE_HALF, right: pole.x + POLE_HALF, top: pole.poleY - POLE_HALF,
+                bottom: pole.poleY + POLE_HALF},
+            ...pole.disconnectors.map((placed) => ({what: `el seccionador ${placed.disconnector.name}`, left: pole.x - DISCONNECTOR_HALF,
+                right: pole.x + DISCONNECTOR_HALF, top: placed.y - 7, bottom: placed.y + 3})),
+        ])
+        const touches = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
         const overlaps = []
-        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
-            if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) {
-                overlaps.push(`«${a.text}» pisa «${b.text}»`)
-            }
-        }))
+        boxes.forEach((a, i) => {
+            boxes.slice(i + 1).filter((b) => touches(a, b)).forEach((b) => overlaps.push(`${a.what} pisa ${b.what}`))
+            glyphs.filter((b) => touches(a, b)).forEach((b) => overlaps.push(`${a.what} pisa ${b.what}`))
+        })
         expect(overlaps).toEqual([])
         for (const box of boxes) {
             expect(box.left).toBeGreaterThanOrEqual(0)
             expect(box.right).toBeLessThanOrEqual(width)
+            expect(box.top).toBeGreaterThanOrEqual(0)
+            expect(box.bottom).toBeLessThanOrEqual(height)
         }
 
-        // Cada aislador con su doble barra en su KP, su línea de llamada y su rótulo, en el orden de sus marcas.
+        // Cada aislador con su doble barra en su KP, su línea de llamada y su rótulo, en el orden de sus marcas y dentro de su vano.
         const marks = [...svg.querySelectorAll('[data-kind="insulator"]')]
         expect(marks).toHaveLength(6)
         expect(svg.querySelectorAll('[data-kind="leader"]')).toHaveLength(6)
@@ -1735,10 +1846,19 @@ describe('el esquema de una vía', () => {
             label: Number(mark.querySelector('text').getAttribute('x')),
         })).sort((a, b) => a.x - b.x)
         expect(placed.map((mark) => mark.label)).toEqual([...placed.map((mark) => mark.label)].sort((a, b) => a - b))
-        // Las filas del bloque, alineadas de un poste a otro.
-        const codeRows = [...svg.querySelectorAll('[data-row="code"]')].map((text) => text.getAttribute('y'))
-        expect(new Set(codeRows).size).toBe(1)
+        const {xs} = layout
+        const w1012 = layout.insulators.find((insulator) => insulator.mark.name === 'SI W12-W10')
+        const half = Math.max(...w1012.lines.map((line) => textWidth(line.text, 10))) / 2
+        expect(w1012.labelX - half).toBeGreaterThan(xs[3])
+        expect(w1012.labelX + half).toBeLessThan(xs[4])
+        // Las filas del bloque, alineadas de un poste a otro de su lado; el vano, una vez.
+        for (const side of ['top', 'bottom']) {
+            const codeRows = [...svg.querySelectorAll(`[data-kind="pole"][data-side="${side}"] [data-row="code"]`)]
+            expect(codeRows.length).toBeGreaterThan(1)
+            expect(new Set(codeRows.map((text) => text.getAttribute('y'))).size).toBe(1)
+        }
         expect(within(svg).getAllByText('(26)')).toHaveLength(1)
+        // Las tres estaciones, cada una con su banda y su nombre.
+        expect(svg.querySelectorAll('[data-kind="station"]')).toHaveLength(3)
     })
-
 })

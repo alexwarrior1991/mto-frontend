@@ -2,72 +2,85 @@ import {disconnectorsOf} from '../../api/configuration/masters.js'
 import {formatKp} from '../../api/production/values.js'
 
 /**
- * Las cuentas del esquema de una vía (el port de SchematicDrawing del backoffice, sin el SVG en
- * texto): dónde va cada poste, hacia qué lado salen las ménsulas, dónde cae cada aislador, dónde va
- * cada rótulo y qué dice cada elemento al pasar por encima.
+ * Las cuentas del esquema de una vía en planta (el port de SchematicDrawing del backoffice, sin el SVG en
+ * texto): la catenaria vista desde arriba, como en el layout del OCS, pero sin su detalle.
  *
- * Es esquemático a propósito, no el plano: los postes van en el orden en que los manda el servicio,
- * que es el orden físico de la vía, a la misma distancia (STEP) salvo donde sus rótulos piden más
- * sitio. Como en el layout, ningún texto pisa a otro:
- * - encima de cada poste, su bloque en filas alineadas: código, KP (km+m), tipo de poste, estado y
- *   seccionamientos, cada dato en su fila;
- * - el hueco entre dos postes crece hasta que caben sus bloques, los rótulos de las ménsulas y de los
- *   seccionadores que se miran y, debajo de la vía, los de los aisladores de ese vano;
- * - los rótulos de los aisladores van en una fila bajo la vía, en el orden de sus marcas, cada uno lo
- *   más cerca de la suya sin pisar al de al lado, con una línea que lo une a su marca.
- * La letra es monoespaciada (JetBrains Mono), así que el ancho de un texto se sabe por sus caracteres.
- * Aquí no se ordena, suma ni interpreta nada del servicio: si el dibujo necesita otro dato, se añade a
- * la proyección en mto-configuration.
+ * La vía va en horizontal, con sus dos carriles, y los postes en el orden en que los manda el servicio, que es
+ * el físico, a la misma distancia (STEP) salvo donde sus rótulos piden más sitio. Cada poste va a su lado de la
+ * vía (arriba si railPoleDistance es negativo, a la izquierda según crece el KP; abajo si no), con sus ménsulas
+ * hasta el hilo de contacto, que hace zigzag según el descentramiento de cada una. Hacia fuera, sus seccionadores
+ * y su bloque: código, KP (km+m), tipo, ménsulas, seccionamientos, estado y seccionadores, cada dato en su fila,
+ * con el código junto a la vía como en el layout y las filas alineadas de poste a poste. Ningún texto pisa a otro:
+ * - dos postes del mismo lado se separan hasta que caben sus bloques, fila a fila;
+ * - el vano va entre dos postes, en una fila junto a la vía, del lado de los postes;
+ * - los aisladores son una doble barra sobre la vía, en su KP entre sus vecinos, y su rótulo va al otro lado, en
+ *   una fila, dentro de su vano y lo más cerca de su marca sin pisar al de al lado, con una línea de llamada;
+ * - cada estación, en su tramo de KP, es una banda sobre la vía, con su nombre arriba en una fila propia.
+ * La letra es monoespaciada (JetBrains Mono), así que el ancho de un texto se sabe por sus caracteres. Aquí no se
+ * ordena, suma ni interpreta nada del servicio: si el dibujo necesita otro dato, se añade a la proyección en
+ * mto-configuration.
  */
 
 /** La distancia mínima entre dos postes, en px: la de siempre, si sus rótulos caben. */
-export const STEP = 140
+export const STEP = 120
 /** El margen mínimo a cada lado del primer y del último poste. */
-export const MARGIN = 90
+export const MARGIN = 60
 export const MIN_WIDTH = 480
 /** El blanco mínimo entre dos textos. */
-export const GAP = 12
+export const GAP = 10
 /** El ancho de un carácter de la letra del dibujo, en ems: la de JetBrains Mono, monoespaciada. */
 export const CHAR_EM = 0.6
-export const ARM_LENGTH = 38
-/** La mitad del macizo de un poste, a ras de vía. */
-export const BASE_HALF = 10
-
-/** La altura del nombre de la vía, arriba a la izquierda. */
+/** Lo que ocupa cada fila de texto, de arriba abajo. */
+export const LINE = 13
+/** La altura del nombre de la vía, arriba a la izquierda, y dónde empieza el dibujo debajo. */
 export const TITLE_Y = 16
-/** La primera línea del bloque de cada poste, y lo que baja cada una. */
-export const BLOCK_Y = 38
-export const BLOCK_LINE = 13
-/** La altura del extremo superior de cada poste: por debajo de su bloque. */
-export const POLE_TOP = 104
-/** Lo que mide un poste, de su cabeza a la vía, si no lleva más de tres seccionadores. */
-export const MAST = 150
-/** La altura de la línea de la vía en un dibujo sin más de tres seccionadores en un poste. */
-export const LINE_Y = POLE_TOP + MAST
-/** Lo que queda el primer seccionador de un poste sobre la vía; los demás del mismo poste van encima, uno por paso. */
-export const DISCONNECTOR_RISE = 60
-export const DISCONNECTOR_Y = LINE_Y - DISCONNECTOR_RISE
-export const DISCONNECTOR_STEP = 32
-/** El vano, en azul, sobre la vía y a mitad de camino entre dos postes. */
-export const SPAN_RISE = 14
-/** Dónde empieza la fila de los rótulos de los aisladores, bajo la vía, y lo que baja cada línea suya. */
-export const LABEL_DROP = 40
-export const LABEL_LINE = 13
+export const TOP = 26
+/** Lo que ocupa cada fila de estaciones: su nombre y su llave. */
+export const LANE = 28
+/** Lo que ocupa la vía a cada lado de su eje: los carriles, el zigzag del hilo y la doble barra de un aislador. */
+export const CORE = 16
+/** La mitad del ancho de vía, entre carril y carril. */
+export const RAIL = 3
+/** Cuántos mm de descentramiento son un px, y lo más que se aparta el hilo del eje. */
+export const STAGGER_MM_PER_PX = 25
+export const STAGGER_MAX = 12
+/** Lo que se separan dos ménsulas de un mismo poste, que van en paralelo. */
+export const ARM_SPACING = 5
+/** La mitad del cuadrado de un poste (su macizo). */
+export const POLE_HALF = 7
+/** Lo que ocupa cada seccionador de un poste, hacia fuera, y la mitad de su ancho. */
+export const DISCONNECTOR_STEP = 16
+export const DISCONNECTOR_HALF = 12
+/** La mitad de la doble barra de un aislador, de un lado a otro de la vía. */
+export const INSULATOR_HALF = 13
+/** Lo que deja el rótulo de un aislador a las ménsulas de su vano. */
+export const LABEL_MARGIN = 10
+/** La mitad de la banda de una estación de la que solo se sabe un KP. */
+export const ZONE_HALF = 24
 
-/** Las filas del bloque de cada poste, en su orden: cada dato en la suya, alineada con la de los demás postes. */
+/** Las filas del bloque de cada poste, de la vía hacia fuera: cada dato en la suya, alineada con la de los demás postes. */
 export const POLE_ROWS = Object.freeze([
     {key: 'code', font: 12, text: (profile) => profile.code},
     {key: 'kp', font: 11, text: (profile) => kpLabel(profile.kp)},
     {key: 'poleType', font: 10, text: (profile) => profile.poleType},
-    {key: 'status', font: 10, text: (profile) => profile.profileStatus},
+    {key: 'arms', font: 10, text: (profile) => armsLabel(profile)},
     {key: 'sectionings', font: 10, text: (profile) => profile.sectionings.join(', ')},
+    {key: 'status', font: 10, text: (profile) => profile.profileStatus},
 ])
+/** La fila de cada seccionador, detrás de las del bloque. */
+export const DISCONNECTOR_FONT = 10
+export const SPAN_FONT = 10
+export const LABEL_FONT = 10
+export const STATION_FONT = 11
+/** Las escalas del dibujo en su ventana, de menos a más; la de partida es el tamaño real (1). */
+export const ZOOMS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2])
 
-export const LEGEND = 'Un poste por perfil, en el orden físico de la vía y a la misma distancia salvo donde sus rótulos piden más '
-    + 'sitio, con su código, su KP (km+m), su tipo, su estado y sus seccionamientos encima, y entre dos postes, en azul, el vano '
-    + 'hasta el siguiente. Los brazos azules son las ménsulas (con su tipo), el rombo un seccionador (los de un mismo poste, uno '
-    + 'encima de otro) y la doble barra roja sobre la vía un aislador de sección, con su rótulo debajo. El detalle de cada '
-    + 'elemento sale al pasar por encima.'
+export const LEGEND = 'En planta, como el layout: la vía en horizontal con sus dos carriles y el hilo de contacto en azul, en zigzag '
+    + 'según el descentramiento de cada ménsula. Cada poste es un cuadrado a su lado de la vía (arriba los de la izquierda según '
+    + 'crece el KP, abajo los de la derecha), con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor '
+    + 'naranja) y su bloque: código, KP (km+m), tipo, ménsulas, seccionamientos, estado y seccionadores. Entre dos postes, en azul, '
+    + 'el vano. La doble barra roja sobre la vía es un aislador de sección, con su rótulo al otro lado, y la banda rosa, el tramo '
+    + 'de una estación, con su nombre arriba. El detalle de cada elemento sale al pasar por encima.'
 
 const NUMBER = /^-?\d+(\.\d+)?$/
 
@@ -76,6 +89,7 @@ export function normalizeSchematic(schematic) {
     return {
         ...schematic,
         stations: schematic?.stations ?? [],
+        stationZones: schematic?.stationZones ?? [],
         profiles: (schematic?.profiles ?? []).map((profile) => ({
             ...profile,
             sectionings: profile.sectionings ?? [],
@@ -102,93 +116,38 @@ export function spanLabel(profile) {
     return value === null ? null : `(${value})`
 }
 
-/** Lo que cuelga el hilo de contacto bajo el sustentador, y la flecha del sustentador en mitad del vano. */
-export const WIRE_DROP = 14
-export const WIRE_SAG = 5
-
-/**
- * Por dónde pasa la catenaria en un poste que está en x: por el extremo de su primera ménsula, del lado al que
- * sale; un poste sin ménsulas, por su cabeza. Es solo dibujo: la catenaria une los postes en el orden en que llegan.
- */
-export function wirePoint(profile, x) {
-    return (profile.cantilevers ?? []).length > 0
-        ? {x: x + armDirection(profile) * ARM_LENGTH, y: POLE_TOP + 18}
-        : {x, y: POLE_TOP + 18}
+/** Los tipos de las ménsulas de un poste, «PT1, PT2»; null si ninguna dice el suyo. */
+export function armsLabel(profile) {
+    const types = profile.cantilevers.map((arm) => arm.type).filter((type) => type && String(type).trim() !== '')
+    return types.length === 0 ? null : types.join(', ')
 }
 
-/** -1 si el poste está a la izquierda de la vía (railPoleDistance negativo); 1 si no. */
-export function armDirection(profile) {
+/** La fila de un seccionador en el bloque: su nombre y, si no es la del poste, la vía que maniobra. */
+export function disconnectorLabel(disconnector) {
+    return join(' · ', disconnector.name || 'Seccionador', disconnector.track ? `maniobra ${disconnector.track}` : null)
+}
+
+/** El lado de la vía de un poste: 'top' si está a la izquierda (railPoleDistance negativo), 'bottom' si no. */
+export function sideOf(profile) {
     const distance = number(profile.railPoleDistance)
-    return distance !== null && distance < 0 ? -1 : 1
+    return distance !== null && distance < 0 ? 'top' : 'bottom'
 }
 
-/** La altura del seccionador que ocupa esa posición en su poste: el primero abajo, los demás encima. */
-export function disconnectorY(index, lineY = LINE_Y) {
-    return lineY - DISCONNECTOR_RISE - index * DISCONNECTOR_STEP
+/** Lo que se aparta el hilo del eje en una ménsula, en px: hacia arriba con descentramiento negativo. */
+export function staggerOffset(arm) {
+    const stagger = number(arm?.stagger)
+    return stagger === null ? 0 : Math.max(-STAGGER_MAX, Math.min(STAGGER_MAX, stagger / STAGGER_MM_PER_PX))
 }
 
-/** La altura de la vía: la de siempre, o más baja si un poste lleva tantos seccionadores o ménsulas que no caben. */
-export function lineYOf(profiles) {
-    const disconnectors = Math.max(1, ...profiles.map((profile) => profile.disconnectors.length))
-    const arms = Math.max(1, ...profiles.map((profile) => profile.cantilevers.length))
-    return POLE_TOP + Math.max(MAST, DISCONNECTOR_RISE + 13 + DISCONNECTOR_STEP * (disconnectors - 1), 54 + 16 * (arms - 1))
-}
-
-/**
- * Lo que un poste saca a cada lado, por debajo de su bloque: las ménsulas con sus tipos hacia el lado de
- * railPoleDistance, y los seccionadores con sus rótulos hacia el otro. De cada lado, hasta dónde llega desde el
- * eje del poste y entre qué alturas; null si ese lado no lleva nada.
- */
-export function sidesOf(profile, lineY = LINE_Y) {
-    const arms = profile.cantilevers.length === 0 ? null : {
-        reach: ARM_LENGTH + 3 + Math.max(0, ...profile.cantilevers.map((arm) => (arm.type ? textWidth(arm.type, 10) + 4 : 0))),
-        top: POLE_TOP + 6,
-        bottom: POLE_TOP + 8 + 16 * (profile.cantilevers.length - 1) + 16,
-    }
-    const disconnectors = profile.disconnectors.length === 0 ? null : {
-        reach: 28 + Math.max(0, ...profile.disconnectors.flatMap((disconnector) => [
-            textWidth(disconnector.name, 10), textWidth(disconnectorDetail(disconnector), 10)])),
-        top: disconnectorY(profile.disconnectors.length - 1, lineY) - 10,
-        bottom: disconnectorY(0, lineY) + 19,
-    }
-    return armDirection(profile) < 0 ? {left: arms, right: disconnectors} : {left: disconnectors, right: arms}
+/** Dónde va la ménsula k de n de un poste, respecto a su eje: en paralelo, centradas. */
+export function armOffset(k, n) {
+    return (k - (n - 1) / 2) * ARM_SPACING
 }
 
 /**
- * El hueco que necesitan dos postes seguidos para que nada de uno pise nada del otro: el paso de siempre, o lo
- * que piden sus bloques fila a fila, lo que se miran sus lados (si están a la misma altura, los dos juntos; si
- * no, cada uno sin llegar al otro poste), el vano escrito entre ellos y los rótulos de los aisladores del vano,
- * uno al lado de otro (labels, su ancho sumado).
- */
-export function gapBetween(left, right, lineY = LINE_Y, labels = 0) {
-    let need = STEP
-    for (const row of POLE_ROWS) {
-        const a = textWidth(row.text(left), row.font)
-        const b = textWidth(row.text(right), row.font)
-        if (a > 0 && b > 0) {
-            need = Math.max(need, (a + b) / 2 + GAP)
-        }
-    }
-    const facing = sidesOf(left, lineY).right
-    const facingBack = sidesOf(right, lineY).left
-    const reach = facing?.reach ?? BASE_HALF
-    const reachBack = facingBack?.reach ?? BASE_HALF
-    if (facing && facingBack && facing.top < facingBack.bottom && facingBack.top < facing.bottom) {
-        need = Math.max(need, reach + reachBack + GAP)
-    } else {
-        need = Math.max(need, reach + BASE_HALF + GAP, reachBack + BASE_HALF + GAP)
-    }
-    const span = spanLabel(left)
-    if (span) {
-        need = Math.max(need, textWidth(span, 10) + 2 * BASE_HALF + 2 * GAP)
-    }
-    return Math.max(need, labels)
-}
-
-/**
- * En qué vano cae un aislador de ese KP: {index, fraction} entre el poste index y el siguiente, a la distancia
- * proporcional; {before} antes del primero; {after} después del último o sin KP. Se compara tramo a tramo y vale
- * el primero que lo contiene, así que una vía con dos tramos y la kilometración reiniciada también lo coloca.
+ * En qué vano cae un KP: {index, fraction} entre el poste index y el siguiente, a la distancia proporcional;
+ * {before} antes del primero; {after} después del último o sin KP. Se compara tramo a tramo y vale el primero que
+ * lo contiene, así que una vía con dos tramos y la kilometración reiniciada también lo coloca.
  */
 export function insulatorSlot(profiles, kp) {
     const value = number(kp)
@@ -209,11 +168,11 @@ export function insulatorSlot(profiles, kp) {
     return first !== null && value < first ? {before: true} : {after: true}
 }
 
-/** Dónde va un aislador de ese KP, con los postes en xs: en su vano, o medio paso fuera del primero o del último. */
+/** Dónde va lo de ese KP, con los postes en xs: en su vano, o medio paso fuera del primero o del último. */
 export function insulatorX(profiles, kp, xs) {
     const slot = insulatorSlot(profiles, kp)
     if (slot.before) {
-        return Math.max(MARGIN / 3, xs[0] - STEP / 2)
+        return Math.max(12, xs[0] - STEP / 2)
     }
     if (slot.after) {
         return (xs.length > 0 ? xs[xs.length - 1] : MARGIN) + STEP / 2
@@ -230,6 +189,11 @@ export function insulatorLines(mark, trackName) {
         {text: join(' · ', other ? `↔ ${other}` : null, mark.station)},
         {text: mark.switches.map(switchLabel).join(', ')},
     ].filter((line) => line.text)
+}
+
+/** El nombre de una estación sobre su banda: «NET · Netanya». */
+export function stationLabel(zone) {
+    return join(' · ', zone.name, zone.fullName)
 }
 
 /**
@@ -273,14 +237,71 @@ export function spreadLabels(items, from, to) {
 }
 
 /**
- * El reparto entero del dibujo: la x de cada poste (xs), la altura de la vía, el ancho y el alto, y de cada aislador
- * su marca, su rótulo (sus líneas y su centro) y su vano.
+ * Lo que un poste ocupa en cada fila de su lado, con su ancho: su cuadrado (y sus ménsulas), cada seccionador y cada
+ * fila de su bloque. La clave es la fila, igual para todos los postes del lado, que es lo que las alinea.
+ */
+function cellsOf(profile, rows) {
+    const cells = [{key: 'pole', width: Math.max(2 * POLE_HALF, -2 * armOffset(0, profile.cantilevers.length) + 6)}]
+    profile.disconnectors.forEach((_, k) => cells.push({key: `switch-${k}`, width: 2 * DISCONNECTOR_HALF}))
+    for (const row of rows) {
+        const text = row.text(profile)
+        if (text) {
+            cells.push({key: row.key, width: textWidth(text, row.font), text, font: row.font})
+        }
+    }
+    profile.disconnectors.forEach((disconnector, k) => {
+        cells.push({key: `disconnector-${k}`, width: textWidth(disconnectorLabel(disconnector), DISCONNECTOR_FONT),
+            text: disconnectorLabel(disconnector), font: DISCONNECTOR_FONT, disconnector: true})
+    })
+    return cells
+}
+
+/**
+ * El reparto entero del dibujo: la x de cada poste (xs) y su lado, la altura de la vía, el ancho y el alto, y de cada
+ * cosa dónde va: los postes con sus ménsulas, sus seccionadores y las filas de su bloque, el hilo, los vanos, los
+ * aisladores con su rótulo y su línea de llamada, y las estaciones con su banda y su nombre.
  */
 export function schematicLayout(schematic) {
     const {profiles, sectionInsulators: insulators, trackName} = schematic
-    const lineY = lineYOf(profiles)
+    const sides = profiles.map(sideOf)
+    const count = {top: sides.filter((side) => side === 'top').length, bottom: sides.filter((side) => side === 'bottom').length}
+    // Los rótulos de los aisladores, del lado con menos postes; los vanos, del otro.
+    const labelSide = insulators.length === 0 ? null : count.top <= count.bottom ? 'top' : 'bottom'
+    const spanSide = labelSide ? opposite(labelSide) : count.top > count.bottom ? 'top' : 'bottom'
+    const hasSpans = profiles.slice(0, -1).some((profile) => spanLabel(profile))
     const lines = insulators.map((mark) => insulatorLines(mark, trackName))
-    const labelWidths = lines.map((rows) => Math.max(...rows.map((line) => textWidth(line.text, 10))) + GAP)
+    const labelLines = Math.max(0, ...lines.map((rows) => rows.length))
+    const labelWidths = lines.map((rows) => Math.max(...rows.map((line) => textWidth(line.text, LABEL_FONT))) + GAP)
+
+    // Lo que hay a cada lado de la vía, de dentro hacia fuera, como distancias a su eje.
+    const geometry = {}
+    for (const side of ['top', 'bottom']) {
+        const here = profiles.filter((_, i) => sides[i] === side)
+        let distance = CORE
+        const span = hasSpans && spanSide === side ? distance + 2 : null
+        if (span !== null) {
+            distance += 2 + LINE
+        }
+        const label = labelSide === side ? distance + 8 : null
+        if (label !== null) {
+            distance += 8 + labelLines * LINE + 4
+        }
+        const pole = distance + 4 + POLE_HALF
+        const switches = Math.max(0, ...here.map((profile) => profile.disconnectors.length))
+        const rows = POLE_ROWS.filter((row) => here.some((profile) => row.text(profile)))
+        const block = pole + POLE_HALF + 4 + (switches > 0 ? switches * DISCONNECTOR_STEP + 2 : 0)
+        const slots = [...rows.map((row) => row.key), ...Array.from({length: switches}, (_, k) => `disconnector-${k}`)]
+        geometry[side] = {
+            span, label, pole, rows, switches, block, slots,
+            extent: here.length > 0 ? block + slots.length * LINE + 4 : distance + 4,
+        }
+    }
+
+    // Las estaciones que se pueden situar: su nombre va arriba, en filas que se reparten después.
+    const zones = (schematic.stationZones ?? []).filter((zone) => number(zone.fromKp) !== null && number(zone.toKp) !== null)
+
+    // Dónde va cada poste: el paso de siempre, o lo que piden su vano, los rótulos de los aisladores de su vano y,
+    // fila a fila, lo que ya hay en su lado.
     const slots = insulators.map((mark) => insulatorSlot(profiles, mark.kp))
     const inSpan = new Array(Math.max(0, profiles.length - 1)).fill(0)
     let before = 0
@@ -294,24 +315,147 @@ export function schematicLayout(schematic) {
             inSpan[slot.index] += labelWidths[k]
         }
     })
-
-    const end = (profile, side, extra) => Math.max(MARGIN, (sidesOf(profile, lineY)[side]?.reach ?? BASE_HALF) + GAP,
-        ...POLE_ROWS.map((row) => textWidth(row.text(profile), row.font) / 2 + GAP), STEP / 2 + extra / 2 + GAP)
+    const cells = profiles.map((profile, i) => cellsOf(profile, geometry[sides[i]].rows))
+    const reach = {top: {}, bottom: {}}
     const xs = []
     profiles.forEach((profile, i) => {
-        xs.push(i === 0 ? end(profile, 'left', before) : xs[i - 1] + gapBetween(profiles[i - 1], profile, lineY, inSpan[i - 1]))
+        let x
+        if (i === 0) {
+            x = Math.max(MARGIN, before > 0 ? 4 + before + LABEL_MARGIN : 0)
+            for (const cell of cells[i]) {
+                x = Math.max(x, cell.width / 2 + GAP)
+            }
+        } else {
+            const previous = xs[i - 1]
+            const span = spanLabel(profiles[i - 1])
+            x = previous + STEP
+            if (span) {
+                x = Math.max(x, previous + textWidth(span, SPAN_FONT) + 2 * GAP + 10)
+            }
+            if (inSpan[i - 1] > 0) {
+                x = Math.max(x, previous + inSpan[i - 1] + 2 * LABEL_MARGIN)
+            }
+        }
+        const row = reach[sides[i]]
+        for (const cell of cells[i]) {
+            if (row[cell.key] !== undefined) {
+                x = Math.max(x, row[cell.key] + GAP + cell.width / 2)
+            }
+        }
+        for (const cell of cells[i]) {
+            row[cell.key] = x + cell.width / 2
+        }
+        xs.push(x)
     })
-    const last = profiles.length > 0 ? xs[xs.length - 1] + end(profiles[profiles.length - 1], 'right', after) : 2 * MARGIN
-    const width = Math.ceil(Math.max(MIN_WIDTH, last))
+    const lastX = xs.length > 0 ? xs[xs.length - 1] : 0
+    let width = Math.max(MIN_WIDTH, lastX + MARGIN, after > 0 ? lastX + LABEL_MARGIN + after + 4 : 0,
+        ...Object.values(reach).flatMap((row) => Object.values(row).map((right) => right + GAP)),
+        ...zones.map((zone) => textWidth(stationLabel(zone), STATION_FONT) + 8))
+    width = Math.ceil(width)
 
+    // Las estaciones: su banda de un KP a otro y su nombre arriba, en la primera fila en la que no pisa a nadie.
+    const stations = []
+    const lanes = []
+    zones.map((zone) => {
+        let x1 = Math.min(width - 8, Math.max(8, insulatorX(profiles, zone.fromKp, xs)))
+        let x2 = Math.min(width - 8, Math.max(8, insulatorX(profiles, zone.toKp, xs)))
+        if (x2 < x1) {
+            [x1, x2] = [x2, x1]
+        }
+        if (x2 - x1 < 2 * ZONE_HALF) {
+            const middle = (x1 + x2) / 2
+            x1 = Math.max(4, middle - ZONE_HALF)
+            x2 = Math.min(width - 4, middle + ZONE_HALF)
+        }
+        const text = stationLabel(zone)
+        const half = textWidth(text, STATION_FONT) / 2
+        const labelX = Math.min(width - 4 - half, Math.max(4 + half, (x1 + x2) / 2))
+        return {zone, x1, x2, text, labelX, left: Math.min(x1, labelX - half), right: Math.max(x2, labelX + half)}
+    }).sort((a, b) => a.left - b.left).forEach((station) => {
+        let lane = lanes.findIndex((end) => end + GAP <= station.left)
+        if (lane < 0) {
+            lane = lanes.length
+            lanes.push(0)
+        }
+        lanes[lane] = station.right
+        stations.push({...station, lane})
+    })
+
+    const trackY = TOP + lanes.length * LANE + geometry.top.extent
+    const height = Math.ceil(trackY + geometry.bottom.extent + 6)
+    const at = (side, distance) => (side === 'top' ? trackY - distance : trackY + distance)
+    // La línea base de un texto en la fila que empieza a esa distancia del eje.
+    const baseline = (side, distance) => (side === 'top' ? trackY - distance - 3 : trackY + distance + 10)
+
+    const poles = profiles.map((profile, i) => {
+        const side = sides[i]
+        const where = geometry[side]
+        const x = xs[i]
+        const n = profile.cantilevers.length
+        return {
+            profile, x, side,
+            poleY: at(side, where.pole),
+            // La ménsula sale del cuadrado hacia la vía y acaba en el hilo.
+            arms: profile.cantilevers.map((arm, k) => ({arm, x: x + armOffset(k, n), fromY: at(side, where.pole - POLE_HALF),
+                wireY: trackY + staggerOffset(arm)})),
+            disconnectors: profile.disconnectors.map((disconnector, k) => ({disconnector,
+                y: at(side, where.pole + POLE_HALF + 4 + k * DISCONNECTOR_STEP + DISCONNECTOR_STEP / 2)})),
+            rows: cells[i].filter((cell) => cell.text).map((cell) => ({
+                key: cell.disconnector ? 'disconnector' : cell.key, text: cell.text, font: cell.font,
+                y: baseline(side, where.block + where.slots.indexOf(cell.key) * LINE),
+            })),
+        }
+    })
+
+    // El hilo de contacto: por la primera ménsula de cada poste que la tiene; las demás, de poste a poste si los
+    // dos las llevan, como en un solape.
+    const wires = []
+    const main = poles.filter((pole) => pole.arms.length > 0).map((pole) => [pole.arms[0].x, pole.arms[0].wireY])
+    if (main.length > 1) {
+        wires.push({points: main, main: true})
+    }
+    for (let i = 0; i + 1 < poles.length; i++) {
+        for (let k = 1; k < Math.min(poles[i].arms.length, poles[i + 1].arms.length); k++) {
+            wires.push({points: [[poles[i].arms[k].x, poles[i].arms[k].wireY], [poles[i + 1].arms[k].x, poles[i + 1].arms[k].wireY]],
+                main: false})
+        }
+    }
+
+    const spans = profiles.slice(0, -1).map((profile, i) => {
+        const text = spanLabel(profile)
+        return text && {text, x: (xs[i] + xs[i + 1]) / 2, y: baseline(spanSide, geometry[spanSide].span)}
+    }).filter(Boolean)
+
+    // Los aisladores: su marca en su KP y su rótulo en su vano, del lado de los rótulos.
     const marks = insulators.map((mark) => insulatorX(profiles, mark.kp, xs))
-    const centers = spreadLabels(marks.map((x, k) => ({x, width: labelWidths[k]})), 0, width)
-    const labelTop = lineY + LABEL_DROP
-    const deepest = Math.max(0, ...lines.map((rows) => rows.length))
-    const height = Math.ceil(insulators.length > 0 ? labelTop + 10 + LABEL_LINE * (deepest - 1) + 14 : lineY + 30)
+    const centers = new Array(insulators.length)
+    const groups = new Map()
+    slots.forEach((slot, k) => {
+        const key = slot.before ? 'before' : slot.after ? 'after' : slot.index
+        groups.set(key, [...(groups.get(key) ?? []), k])
+    })
+    for (const [key, members] of groups) {
+        const from = key === 'before' ? 4 : key === 'after' ? lastX + LABEL_MARGIN : xs[key] + LABEL_MARGIN
+        const to = key === 'before' ? (xs.length > 0 ? xs[0] - LABEL_MARGIN : width - 4) : key === 'after' ? width - 4
+            : xs[key + 1] - LABEL_MARGIN
+        const placed = spreadLabels(members.map((k) => ({x: marks[k], width: labelWidths[k]})), from, to)
+        members.forEach((k, j) => {
+            centers[k] = placed[j]
+        })
+    }
+    const labelStart = labelSide ? geometry[labelSide].label : 0
+    const placedInsulators = insulators.map((mark, k) => ({
+        mark, x: marks[k], labelX: centers[k],
+        leader: {x1: marks[k], y1: at(labelSide, INSULATOR_HALF + 1), x2: centers[k], y2: at(labelSide, labelStart - 1)},
+        lines: lines[k].map((line, j) => ({...line, y: baseline(labelSide, labelStart + j * LINE)})),
+    }))
+
     return {
-        xs, lineY, width, height, labelTop,
-        insulators: insulators.map((mark, k) => ({mark, x: marks[k], labelX: centers[k], lines: lines[k]})),
+        xs, sides, trackY, width, height, labelSide, spanSide, poles, wires, spans,
+        insulators: placedInsulators,
+        stations: stations.map((station) => ({...station, labelY: TOP + station.lane * LANE + 10,
+            bracketY: TOP + station.lane * LANE + 17})),
+        band: {y1: trackY - CORE + 2, y2: trackY + CORE - 2},
     }
 }
 
@@ -322,14 +466,18 @@ export function schematicTitle(schematic) {
 }
 
 /**
- * Los recuentos y las estaciones: «2 perfiles · 1 ménsula · 1 seccionador · 1 aislador · Estaciones: …».
- * Se cuentan los seccionadores, no los postes que llevan alguno: un poste puede llevar varios.
+ * Los recuentos y las estaciones: «2 perfiles · 1 ménsula · 1 seccionador · 1 aislador · Estaciones: …». Las
+ * estaciones son las que el servicio sitúa (con su nombre completo), o las de la vía si no sitúa ninguna. Se cuentan
+ * los seccionadores, no los postes que llevan alguno: un poste puede llevar varios.
  */
 export function schematicSummary(schematic) {
     const profiles = schematic.profiles
     const cantilevers = profiles.reduce((total, profile) => total + profile.cantilevers.length, 0)
     const disconnectors = profiles.reduce((total, profile) => total + profile.disconnectors.length, 0)
-    const stations = schematic.stations.length === 0 ? 'sin estaciones' : `Estaciones: ${schematic.stations.join(', ')}`
+    const names = schematic.stationZones.length > 0
+        ? schematic.stationZones.map((zone) => (zone.fullName ? `${zone.name} (${zone.fullName})` : zone.name))
+        : schematic.stations
+    const stations = names.length === 0 ? 'sin estaciones' : `Estaciones: ${names.join(', ')}`
     return [
         count(profiles.length, 'perfil', 'perfiles'),
         count(cantilevers, 'ménsula', 'ménsulas'),
@@ -380,11 +528,6 @@ export function disconnectorTitle(disconnector) {
     return parts.join(' · ')
 }
 
-/** Lo que va bajo el nombre del seccionador: su estación y la vía que maniobra si no es la del poste. */
-export function disconnectorDetail(disconnector) {
-    return join(' · ', disconnector.station, disconnector.track ? `maniobra ${disconnector.track}` : null)
-}
-
 export function insulatorTitle(mark) {
     const parts = [mark.name ? `Aislador de sección ${mark.name}` : 'Aislador de sección', `KP ${mark.kp ?? '?'}`]
     addIf(parts, '', installation(mark.installationType))
@@ -399,6 +542,11 @@ export function insulatorTitle(mark) {
         parts.push(`agujas ${mark.switches.map((aguja) => switchLabel(aguja) + (aguja.kp ? ` KP ${aguja.kp}` : '')).join(', ')}`)
     }
     return parts.join(' · ')
+}
+
+/** «Estación NET · Netanya · KP 65.411 a 65.590». */
+export function stationTitle(zone) {
+    return `Estación ${stationLabel(zone)} · KP ${zone.fromKp} a ${zone.toKp}`
 }
 
 export function installation(installationType) {
@@ -438,6 +586,10 @@ export function join(separator, ...values) {
 export function number(value) {
     const text = String(value ?? '').trim()
     return NUMBER.test(text) ? Number(text) : null
+}
+
+function opposite(side) {
+    return side === 'top' ? 'bottom' : 'top'
 }
 
 function addIf(parts, prefix, value) {

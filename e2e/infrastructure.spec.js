@@ -149,7 +149,8 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
     await page.getByRole('button', {name: `Esquema ${trackName}`}).click()
     const schematic = page.getByRole('dialog', {name: `Esquema · ${trackName} (${packageName})`})
     await expect(schematic.getByText('Esta vía no tiene perfiles: no hay nada que dibujar.')).toBeVisible()
-    await expect(schematic).toContainText(`Estaciones: ${stationName}`)
+    // La estación se nombra con su código y su nombre completo, como en la banda del dibujo.
+    await expect(schematic).toContainText(`Estaciones: ${stationName} (Estación ${stationName})`)
     await schematic.getByRole('button', {name: 'Cerrar'}).last().click()
     await expect(schematic).toBeHidden()
 
@@ -163,7 +164,8 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
         // al guardar el perfil, así que lo que se ve ya es lo nuevo.
         await page.getByRole('button', {name: `Esquema ${trackName}`}).click()
         const drawn = page.getByRole('dialog', {name: `Esquema · ${trackName} (${packageName})`})
-        await expect(drawn).toContainText(`1 perfil · 1 ménsula · 0 seccionadores · 0 aisladores · Estaciones: ${stationName}`)
+        await expect(drawn).toContainText(
+            `1 perfil · 1 ménsula · 0 seccionadores · 0 aisladores · Estaciones: ${stationName} (Estación ${stationName})`)
         const drawing = drawn.getByRole('img', {name: `Esquema de la vía ${trackName}`})
         await expect(drawing.locator('[data-kind="pole"]')).toHaveCount(1)
         await expect(drawing.locator('[data-kind="arm"]')).toHaveCount(1)
@@ -192,7 +194,7 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
         await expect(backoffice.getByText('1 via', {exact: true})).toBeVisible()
         await backoffice.locator(`#schematic-${created.track.id}`).click()
         await expect(backoffice.locator('#schematic-summary')).toHaveText(
-            `1 perfil · 1 mensula · 0 seccionadores · 0 aisladores · Estaciones: ${stationName}`)
+            `1 perfil · 1 mensula · 0 seccionadores · 0 aisladores · Estaciones: ${stationName} (Estación ${stationName})`)
         await expect(backoffice.locator(`#pole-${profile.id}`)).toHaveCount(1)
         for (const text of DRAWN) {
             await expect(backoffice.getByText(text, {exact: true})).toBeVisible()

@@ -235,8 +235,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     las propiedades llamadas como los campos del servicio;
   - `ChildrenTable` (los hijos que el editor gestiona), `CantileverModal`, `SwitchModal` y
     `ProfilePicker` (un perfil buscado en el servidor);
-  - `TrackSchematicModal`, `SchematicSvg` y `schematicLayout.js` (las cuentas puras del dibujo: dónde va cada
-    poste y cada rótulo para que ningún texto pise a otro);
+  - `TrackSchematicModal` (a pantalla completa en un móvil, con su escala), `SchematicSvg` y `schematicLayout.js` (las
+    cuentas puras del dibujo en planta: a qué lado va cada poste y dónde va cada rótulo para que ningún texto pise a otro);
   - `masterResources.js`, `references.js` (nombres de las referencias y `#id`), `formValues.js` (de
     DTO a formulario y vuelta, y `optionalDecimal`, una cifra con su columna), `useMasters.js` (listas,
     escrituras y referencias), `useCatalogues.js` (varios catálogos para los desplegables, con la caché
@@ -556,7 +556,7 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     enseñan pero no se cambian desde el perfil, y viajan como se leyeron: no son hijos del perfil
     (`MASTER_CHILDREN`), el servicio los ignora al escribirlo, y el vínculo es de cada seccionador y se
     cambia en su editor (su `profileId`, opcional: los de los pórticos de subestación y los de puesta a
-    tierra no están en un poste). El esquema de vía dibuja los de un poste uno encima de otro, y su
+    tierra no están en un poste). El esquema de vía dibuja los de un poste uno tras otro hacia fuera, y su
     resumen cuenta seccionadores, no postes. Uno sin poste lleva su
     propio `kp` (texto, comprobado y recortado como el del perfil) y su `trackId`; con poste el KP es
     el del perfil, así que elegirlo lo vacía y viaja a `null`, como en el backoffice. La vía no: con
@@ -579,17 +579,27 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     (`hasProfiles`: con alguno sin borrar, o sin ninguno). Lo que no se elige no viaja. `MasterPage` le da a
     cada filtro los valores de todos y cómo cambiar varios a la vez (`render(valor, cambiar, valores,
     cambiarVarios)`), para que uno acote a otro.
-  - **El esquema de una vía no pisa ningún texto**, como el layout (`schematicLayout.js`, `SchematicSvg`). El
-    bloque de cada poste va encima, en filas alineadas de poste a poste (`POLE_ROWS`: código, KP en km+m como
-    `formatKp`, tipo, estado y seccionamientos); entre dos postes, en azul, el vano hasta el siguiente
-    («(52.5)», `spanLabel`); el aislador es una doble barra sobre la vía y su rótulo va debajo, una línea por
-    dato, en una fila en el orden de sus marcas, lo más cerca de la suya sin pisar al de al lado
-    (`spreadLabels`), con su línea de llamada. Los postes van a la misma distancia (`STEP`) salvo donde sus
-    rótulos piden más: cada hueco crece hasta que caben sus bloques, lo que se miran sus lados (las ménsulas
-    con su tipo y los seccionadores con su rótulo) y los rótulos de los aisladores de ese vano
-    (`gapBetween`). La letra es monoespaciada, así que el ancho de un texto sale de sus caracteres
-    (`textWidth`). El tipo de una ménsula lleva un fondo blanco y todo texto un halo: la catenaria no lo
-    tacha. Una prueba dibuja una vía apretada y comprueba que no se tocan las cajas de sus textos.
+  - **El esquema de una vía es en planta, como el layout, y no pisa ningún texto** (`schematicLayout.js`,
+    `SchematicSvg`). La catenaria vista desde arriba: la vía en horizontal con sus dos carriles y el hilo de
+    contacto en zigzag (lo que se aparta en cada ménsula sale de su `stagger`, `staggerOffset`: 25 mm por px,
+    hasta 12; la segunda ménsula de dos postes seguidos, otro hilo a trazos, como en un solape). Cada poste va a
+    su lado (`sideOf`: arriba si `railPoleDistance` es negativo, a la izquierda según crece el KP; abajo si no),
+    con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor de la leyenda, uno tras otro)
+    y su bloque, con el código junto a la vía como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en
+    km+m como `formatKp`, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada
+    con la de los demás postes de su lado. Dos postes del mismo lado se separan hasta que caben sus bloques fila
+    a fila (aunque haya otro del otro lado entre ellos); a los dos lados no se estorban. Entre dos postes, en
+    azul, el vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. El aislador es una
+    doble barra sobre la vía en su KP entre sus vecinos, y su rótulo va al otro lado (el de menos postes), una
+    línea por dato, dentro de su vano y lo más cerca de su marca sin pisar al de al lado (`spreadLabels`), con su
+    línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`, con su
+    tramo de KP) es una banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se
+    pisan; la que no se sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es
+    monoespaciada, así que el ancho de un texto sale de sus caracteres (`textWidth`), y todo texto lleva un
+    halo. Una prueba dibuja una vía apretada, con postes a los dos lados y estaciones, y comprueba que no se
+    tocan las cajas de sus textos ni las de los postes y los seccionadores. La ventana ocupa la pantalla entera
+    en un móvil, y el dibujo se ve a su tamaño real, de la mitad al doble («Alejar», «Acercar», «Tamaño real»)
+    o ajustado al ancho, con desplazamiento en las dos direcciones.
   - Un punto de acceso a la vía (`infraestructura/accesos`, `V28`) es un maestro más, sin hijos: su vía
     es obligatoria y su estación no; su tipo (`PREPARED_ACCESS`, `LEVEL_CROSSING`, `DEPOT`) y su lado
     (`LEFT`, `RIGHT`, `BOTH`) vuelven como se leyeron, también uno que esta pantalla no conoce. Sus
