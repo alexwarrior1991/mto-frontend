@@ -641,7 +641,11 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     negativos, con tres decimales como mucho, y la latitud y la longitud (`numeric(9,6)`, ±90 y ±180,
     seis decimales) van juntas, y el error cae en la que falta, como el 400 del servicio. Un nombre
     repetido en su vía es el 409 `BUS-002`, con el diálogo abierto. Se republica acotado por vía,
-    como los perfiles.
+    como los perfiles. Su lista (`TrackAccessPointsPage`) **se elige por paquete y por vía, como los
+    perfiles**: arriba, «Paquete» (`executionPackageId`), «Vía» (`trackId`; con un paquete elegido,
+    entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no), «Tipo» y
+    «Estado», todo en el servicio. Sin orden elegido salen vía a vía y por KP, el orden del servicio,
+    que también desempata un orden pedido; el KP va en km+m («110+176», `formatKp`).
   - Borrar es lógico, y la confirmación de cada maestro dice lo que pasa (`deleteWarning`, con
     `goesWith` y `blockedBy` de `masterResources.js`): un perfil se lleva sus ménsulas y los brazos de
     ellas, y un aislador, sus agujas; y un maestro del que cuelga algo vivo (un paquete con vías o

@@ -288,10 +288,14 @@ test('un punto de acceso de usar y tirar: alta en pantalla en su vía, en la lis
         await editor.getByRole('button', {name: 'Guardar'}).click()
         await expect(editor).toBeHidden()
 
-        await page.getByRole('textbox', {name: 'Buscar'}).fill(accessName)
+        // Se encuentra eligiendo su paquete y una de sus vías, y su KP va en km+m.
+        await choose(page, page, 'Paquete', packageName)
+        await choose(page, page, 'Vía', `${trackName} (${packageName})`)
+        await expect(page.getByRole('table', {name: 'Accesos a vía'}).getByRole('row')).toHaveCount(2)
         const row = page.getByRole('row').filter({hasText: accessName})
         await expect(row).toContainText(`${trackName} (${packageName})`)
         await expect(row).toContainText('Acceso preparado')
+        await expect(row.getByRole('cell', {name: '0+900.1', exact: true})).toBeVisible()
 
         // El mismo punto en la lista del backoffice, a la que lleva «Abrir en el backoffice».
         const [backoffice] = await Promise.all([
@@ -303,6 +307,7 @@ test('un punto de acceso de usar y tirar: alta en pantalla en su vía, en la lis
         expect(backoffice.url().startsWith(BACKOFFICE_URL)).toBe(true)
         await search.fill(accessName)
         await expect(backoffice.getByText(accessName, {exact: true})).toBeVisible()
+        await expect(backoffice.getByText('0+900.1', {exact: true})).toBeVisible()
         await backoffice.close()
 
         await deleteNamed(page, accessName, 'acceso a vía', 'Borrado')
