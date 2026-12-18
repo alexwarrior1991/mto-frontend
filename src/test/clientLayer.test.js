@@ -80,6 +80,7 @@ import {
     masterBody,
     masterFilter,
     masterRevisionsPath,
+    profileSheet,
     trackSchematic,
     updateMaster,
 } from '../api/configuration/masters.js'
@@ -1756,6 +1757,21 @@ describe('configuration/masters.js: los maestros de infraestructura', () => {
         expect(schematic.profiles[0].disconnectors[0].track).toBe('VIA 3')
         expect(entities[0].identificationNumber).toBe('A12345678')
         expect(companies[0].headers.get('authorization')).toBe('Bearer token-1')
+    })
+
+    it('la ficha de un perfil: GET /profiles/{id}/sheet, con el perfil, su puesto en la vía y sus dos vecinos', async () => {
+        useToken()
+        const sheets = record('get', '/api/configuration/profiles/7/sheet', () => HttpResponse.json({
+            profile: {id: 7, profileId: '17-1.20', kp: '17525.000', trackId: 3, cantilevers: [{id: 21, stagger: -30}]},
+            position: 2, count: 3, previous: {id: 6, profileId: '17-1.19', kp: '17473.500'}, next: null,
+        }))
+
+        const sheet = await profileSheet(7)
+
+        expect(sheets).toHaveLength(1)
+        expect(sheets[0].headers.get('authorization')).toBe('Bearer token-1')
+        expect(sheet).toMatchObject({position: 2, count: 3, next: null, previous: {id: 6, profileId: '17-1.19', kp: '17473.500'}})
+        expect(sheet.profile.cantilevers[0].stagger).toBe(-30)
     })
 
     it('una vía se borra entera con cascade=true, y el 409 de lo que cuelga trae su detalle y sus dependents', async () => {

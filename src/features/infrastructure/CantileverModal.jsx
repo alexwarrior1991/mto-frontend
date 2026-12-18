@@ -76,8 +76,10 @@ export default function CantileverModal({child, cantileverTypes, steadyArmTypes,
                             data={lovOptions(cantileverTypes, child?.cantileverType)} {...form.getInputProps('cantileverType')}/>
                     <SimpleGrid cols={{base: 1, sm: 2}}>
                         <TextInput label="Altura del hilo de contacto (m)" {...form.getInputProps('cwHeight')}/>
-                        <TextInput label="Descentramiento (mm)" {...form.getInputProps('stagger')}/>
-                        <TextInput label="Altura del sustentador (m)" {...form.getInputProps('catenaryHeight')}/>
+                        <TextInput label="Descentramiento (cm, con signo)" description="Negativo, hacia el poste"
+                                   {...form.getInputProps('stagger')}/>
+                        <TextInput label="Altura del sistema (m)" description="Del hilo de contacto al sustentador"
+                                   {...form.getInputProps('catenaryHeight')}/>
                         <TextInput label="Elevación del hilo (m)" {...form.getInputProps('cwElevation')}/>
                         <TextInput label="Desplazamiento por viento (m)" {...form.getInputProps('windDeflection')}/>
                         <TextInput label="Ángulo del brazo (°)" {...form.getInputProps('armAngle')}/>

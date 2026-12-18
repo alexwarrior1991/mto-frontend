@@ -1,3 +1,5 @@
+import {formatKp} from '../../api/production/values.js'
+
 /**
  * Los nombres de los maestros a los que apuntan los ids de una fila (executionPackageId, stationId,
  * trackId, companyId). Es el port de ReferenceCatalog del backoffice: el servicio devuelve ids, y una
@@ -32,9 +34,12 @@ export function buildReferenceCatalog({packages = [], stations = [], tracks = []
     }
 }
 
-/** Un perfil se nombra con su KP, porque el mismo identificador puede estar dos veces en una vía. */
+/**
+ * Un perfil se nombra con su KP, porque el mismo identificador puede estar dos veces en una vía. El KP va como en
+ * el layout, en km+m: «17-1.20 (kp 17+525)».
+ */
 export function profileLabel(profile) {
-    return profile?.profileId ? `${profile.profileId} (kp ${profile.kp})` : `#${profile?.id}`
+    return profile?.profileId ? `${profile.profileId} (kp ${formatKp(profile.kp)})` : `#${profile?.id}`
 }
 
 /**
@@ -43,7 +48,7 @@ export function profileLabel(profile) {
  */
 export function disconnectorProfileLabel(row) {
     if (row?.profileCode) {
-        return row.profileKp ? `${row.profileCode} (kp ${row.profileKp})` : row.profileCode
+        return row.profileKp ? `${row.profileCode} (kp ${formatKp(row.profileKp)})` : row.profileCode
     }
     return row?.profileId === null || row?.profileId === undefined ? '' : `#${row.profileId}`
 }

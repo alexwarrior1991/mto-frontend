@@ -5,6 +5,7 @@ import {buildMenu} from '../app/navigation.js'
 import {P} from '../auth/permissions.js'
 import {MASTER_HISTORY} from '../features/infrastructure/masterHistory.js'
 import {deleteWarning, MASTERS} from '../features/infrastructure/masterResources.js'
+import {BADGE_R, box, profileDrawing, TYPICAL} from '../features/infrastructure/profileDrawing.js'
 import {buildReferenceCatalog} from '../features/infrastructure/references.js'
 import SchematicSvg from '../features/infrastructure/SchematicSvg.jsx'
 import {
@@ -177,6 +178,12 @@ function cellsOf(name) {
         .map((row) => within(row).queryAllByRole('cell'))
         .filter((cells) => cells.length > 1)
         .map((cells) => cells.map((cell) => cell.textContent))
+}
+
+/** Una tabla de dos columnas (su encabezado de fila y su valor), como pares [etiqueta, valor]. */
+function cellsOrHeaders(element) {
+    return within(element).getAllByRole('row').map((row) => [
+        within(row).getByRole('rowheader').textContent, within(row).getByRole('cell').textContent])
 }
 
 function revision(number, operation, entity, {author = 'config.responsable', source = 'HTTP', correlationId = `corr-${number}`} = {}) {
@@ -732,7 +739,7 @@ describe('los perfiles', () => {
         const updates = recordWrites('put', `${BASE}/profiles/7`, (body) => HttpResponse.json(body))
         const {user} = await open('/infraestructura/perfiles', sessionWith(WRITER), 'Perfiles', 1)
 
-        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 12.345)'}))
+        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 0+012.345)'}))
         let dialog = await screen.findByRole('dialog', {name: 'Modificar perfil'})
         expect(within(dialog).getByRole('table', {name: 'Ménsulas'})).toHaveTextContent('SA1 1200 mm')
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
@@ -742,12 +749,12 @@ describe('los perfiles', () => {
         expect(updates[0].disconnectors).toEqual(profileWithOneCantilever().disconnectors)
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 12.345)'}))
+        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 0+012.345)'}))
         dialog = await screen.findByRole('dialog', {name: 'Modificar perfil'})
         await user.click(within(dialog).getByRole('button', {name: 'Añadir'}))
         let cantilever = await screen.findByRole('dialog', {name: 'Nueva ménsula'})
         await choose(user, cantilever, 'Tipo de ménsula', 'CT2 · Ménsula tipo 2')
-        await typeInto(user, cantilever, 'Descentramiento (mm)', '-200')
+        await typeInto(user, cantilever, 'Descentramiento (cm, con signo)', '-30')
         await typeInto(user, cantilever, 'Altura del hilo de contacto (m)', '5.300')
         await user.click(within(cantilever).getByRole('checkbox', {name: 'Lleva brazo de atirantado'}))
         await choose(user, cantilever, 'Tipo de brazo', 'SA1 · Brazo tipo 1')
@@ -769,7 +776,7 @@ describe('los perfiles', () => {
         expect(updates[1].cantilevers).toEqual([
             {...read, steadyArm: null, cwElevation: null, windDeflection: null, armAngle: null, catenaryHeight: null},
             {
-                cantileverType: {id: 8, code: 'CT2'}, cwHeight: 5.3, stagger: -200, catenaryHeight: null, cwElevation: null,
+                cantileverType: {id: 8, code: 'CT2'}, cwHeight: 5.3, stagger: -30, catenaryHeight: null, cwElevation: null,
                 windDeflection: null, armAngle: null, steadyArm: {length: 900, steadyArmType: {id: 6, code: 'SA1'}},
             },
         ])
@@ -789,7 +796,7 @@ describe('los perfiles', () => {
         }))
         const {user} = await open('/infraestructura/perfiles', sessionWith(WRITER), 'Perfiles', 1)
 
-        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 12.345)'}))
+        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 0+012.345)'}))
         const dialog = await screen.findByRole('dialog', {name: 'Modificar perfil'})
         await user.click(within(dialog).getByRole('button', {name: 'Añadir'}))
         const cantilever = await screen.findByRole('dialog', {name: 'Nueva ménsula'})
@@ -823,7 +830,7 @@ describe('los perfiles', () => {
         const updates = recordWrites('put', `${BASE}/profiles/7`, (body) => HttpResponse.json(body))
         const {user} = await open('/infraestructura/perfiles', sessionWith(WRITER), 'Perfiles', 1)
 
-        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 12.345)'}))
+        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 0+012.345)'}))
         const dialog = await screen.findByRole('dialog', {name: 'Modificar perfil'})
         const disconnectors = within(dialog).getByRole('textbox', {name: 'Seccionadores'})
         expect(disconnectors).toHaveValue('SEC-1 (Disc), SEC-2 (FEED)')
@@ -849,15 +856,213 @@ describe('los perfiles', () => {
         serveGateway({profiles: [older, empty]})
         const {user} = await open('/infraestructura/perfiles', sessionWith(WRITER), 'Perfiles', 2)
 
-        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 12.345)'}))
+        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 0+012.345)'}))
         let dialog = await screen.findByRole('dialog', {name: 'Modificar perfil'})
         expect(within(dialog).getByRole('textbox', {name: 'Seccionadores'})).toHaveValue('SEC-1 (Disc)')
         await user.click(within(dialog).getByRole('button', {name: 'Cancelar'}))
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-        await user.click(screen.getByRole('button', {name: 'Modificar P-008 (kp 13.000)'}))
+        await user.click(screen.getByRole('button', {name: 'Modificar P-008 (kp 0+013)'}))
         dialog = await screen.findByRole('dialog', {name: 'Modificar perfil'})
         expect(within(dialog).getByRole('textbox', {name: 'Seccionadores'})).toHaveValue('Ninguno')
+    })
+
+    it('se eligen por paquete y por una de sus vías, en el servicio, y cada fila dice lo principal con el KP en km+m', async () => {
+        const packages = [...PACKAGES, {id: 101, name: 'EP6', companyId: 1, startDate: '2026-01-01', endDate: '2026-12-31', length: 9000,
+            initialPackage: false, enabled: true, tracks: null, stations: null, versionNumber: 1}]
+        const tracks = [...threeTracks(),
+            {id: 6, name: 'TRACK 5', enabled: true, executionPackageId: 101, stationIds: [], profiles: null, versionNumber: 1}]
+        // executionPackageId en la fila solo es para el gateway simulado: el servicio lo mira en la vía del perfil.
+        const profiles = [
+            {
+                id: 7, profileId: '17-1.20', kp: '17525.000', trackId: 3, executionPackageId: 100, span: 47.97,
+                profileStatus: {id: 2, code: 'OK'}, poleType: {id: 5, code: 'PT1'}, sectionings: [{id: 1, code: 'A/S'}],
+                cantilevers: [{id: 21, cantileverType: {id: 4, code: 'CT1'}}, {id: 22, cantileverType: {id: 8, code: 'CT2'}}],
+                versionNumber: 1,
+            },
+            {
+                id: 8, profileId: '0-0.01', kp: '-77.960', trackId: 6, executionPackageId: 101, profileStatus: {id: 2, code: 'OK'},
+                sectionings: [], cantilevers: [], versionNumber: 1,
+            },
+        ]
+        const requests = serveGateway({packages, tracks, profiles})
+        const {user} = await open('/infraestructura/perfiles', loginAs('config.lector'), 'Perfiles', 2)
+
+        expect(cellsOf('Perfiles').map((cells) => cells.slice(0, 8))).toEqual([
+            ['17-1.20', '17+525', 'VIA 1 (EP4)', 'PT1', 'CT1, CT2', 'A/S', '47.97', 'OK'],
+            ['0-0.01', '-0+077.96', 'TRACK 5 (EP6)', '', '', '', '', 'OK'],
+        ])
+        expect(listRequests(requests.profiles)[0].url.searchParams.has('sort')).toBe(false)
+
+        await choose(user, document.body, 'Paquete', 'EP6')
+        await waitFor(() => expect(firstColumn('Perfiles')).toEqual(['0-0.01']))
+        expect(listRequests(requests.profiles).at(-1).body).toEqual({executionPackageId: 101})
+        // Con un paquete elegido, la vía se elige entre las suyas.
+        await user.click(screen.getByRole('combobox', {name: 'Vía'}))
+        expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['TRACK 5 (EP6)'])
+        await user.click(screen.getByRole('option', {name: 'TRACK 5 (EP6)'}))
+        await waitFor(() => expect(listRequests(requests.profiles).at(-1).body).toEqual({executionPackageId: 101, trackId: 6}))
+
+        // Otro paquete que no la tiene la vacía.
+        await choose(user, document.body, 'Paquete', 'EP4')
+        await waitFor(() => expect(firstColumn('Perfiles')).toEqual(['17-1.20']))
+        expect(listRequests(requests.profiles).at(-1).body).toEqual({executionPackageId: 100})
+        expect(screen.getByRole('combobox', {name: 'Vía'})).toHaveValue('')
+        await choose(user, document.body, 'Vía', 'VIA 1 (EP4)')
+        await waitFor(() => expect(listRequests(requests.profiles).at(-1).body).toEqual({executionPackageId: 100, trackId: 3}))
+    })
+
+    it('la ficha se abre desde su fila, también a quien solo lee: el perfil dibujado con sus cotas, sus datos y sus ménsulas', async () => {
+        const detail = (id, profileId, kp, extra = {}) => ({
+            id, profileId, kp, trackId: 3, orderInTrack: id, versionNumber: 1, span: '47.970',
+            poleGaugeLocation: '2500', railPoleDistance: '550', heightCantileverSupport: '6000',
+            profileStatus: {id: 2, code: 'OK', description: 'Correcto'}, poleType: {id: 5, code: 'PT1', description: 'Poste tipo 1'},
+            sectionings: [{id: 1, code: 'A/S'}], anchorages: [], sectioningFeedings: [],
+            cantilevers: [{
+                id: 21, cantileverType: {id: 4, code: 'CT1', description: 'Ménsula tipo 1'}, cwHeight: '5.300', catenaryHeight: '1.400',
+                stagger: '-30', armAngle: '-7.5', steadyArm: {id: 31, length: 1150, steadyArmType: {id: 6, code: 'SA1'}},
+            }],
+            disconnectors: [{id: 5, name: 'SEC-1'}, {id: 6, name: 'SEC-2'}],
+            ...extra,
+        })
+        const track = [detail(6, '17-1.19', '17473.500'), detail(7, '17-1.20', '17525.000'),
+            detail(8, '17-1.21', '17580.000', {cantilevers: [], disconnectors: [], poleGaugeLocation: null})]
+        serveGateway({profiles: [track[1]]})
+        const sheets = []
+        server.use(http.get(`${BASE}/profiles/:id/sheet`, ({params}) => {
+            const index = track.findIndex((profile) => profile.id === Number(params.id))
+            sheets.push(Number(params.id))
+            const neighbour = (profile) => (profile ? {id: profile.id, profileId: profile.profileId, kp: profile.kp} : null)
+            return HttpResponse.json({profile: track[index], position: index + 1, count: track.length,
+                previous: neighbour(track[index - 1]), next: neighbour(track[index + 1])})
+        }))
+        const {user} = await open('/infraestructura/perfiles', loginAs('config.lector'), 'Perfiles', 1)
+
+        expect(actionsOf(rowOf('Perfiles', '17-1.20'))).toEqual(['Ficha de 17-1.20 (kp 17+525)'])
+        await user.click(screen.getByRole('button', {name: 'Ficha de 17-1.20 (kp 17+525)'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Perfil 17-1.20 · KP 17+525'})
+        expect(sheets).toEqual([7])
+        expect(dialog).toHaveTextContent('Vía VIA 1 (EP4) · Perfil 2 de 3 de la vía')
+        expect(within(dialog).getByText('2 / 3')).toBeInTheDocument()
+
+        // El dibujo, con las cotas del poste y de su ménsula en sus unidades.
+        const drawing = within(dialog).getByRole('img', {name: 'Sección del perfil 17-1.20'})
+        const dims = Object.fromEntries([...drawing.querySelectorAll('[data-kind="dimension"]')]
+            .map((dim) => [dim.dataset.dim, dim.querySelector('text').textContent]))
+        expect(dims).toEqual({railToBase: '550 mm', supportHeight: '6000 mm', 'cwHeight-0': '5.3 m', 'systemHeight-0': '1.4 m',
+            gauge: '2500 mm', 'stagger-0': '-30 cm'})
+        expect(drawing.querySelector('[data-kind="support"]').dataset.support).toBe('mast')
+        // Atirantada (descentramiento negativo): el brazo sale del lado del poste, a la izquierda del hilo.
+        const arm = drawing.querySelector('[data-kind="steady-arm"] line')
+        expect(Number(arm.getAttribute('x1'))).toBeLessThan(Number(arm.getAttribute('x2')))
+
+        const facts = Object.fromEntries(cellsOrHeaders(within(dialog).getByRole('table', {name: 'Datos del perfil'})))
+        expect(facts).toMatchObject({'Identificador': '17-1.20', 'KP': '17+525', 'Vía': 'VIA 1 (EP4)', 'Orden en la vía': '7',
+            'Estado': 'OK · Correcto', 'Tipo de poste': 'PT1 · Poste tipo 1', 'Pórtico': '—', 'Seccionamientos': 'A/S',
+            'Seccionadores en el poste': 'SEC-1, SEC-2'})
+        expect(Object.fromEntries(cellsOrHeaders(within(dialog).getByRole('table', {name: 'Medidas'})))).toEqual({
+            'Vano hasta el siguiente': '47.97 m', 'Distancia del eje de la vía al poste': '2500 mm',
+            'Desnivel del carril a la base del soporte': '550 mm', 'Altura del soporte de la ménsula': '6000 mm'})
+        const cantilevers = within(within(dialog).getByRole('table', {name: 'Ménsulas'})).getAllByRole('row').slice(1)
+            .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
+        expect(cantilevers).toEqual([['1', 'CT1 · Ménsula tipo 1', '5.3 m', '1.4 m', '—', '—', '-30 cm', '-7.5 °', 'SA1 · 1150 mm']])
+
+        // Al siguiente de la vía: el último, sin siguiente; y de vuelta con la flecha del teclado.
+        await user.click(within(dialog).getByRole('button', {name: 'Perfil siguiente: 17-1.21 (kp 17+580)'}))
+        expect(await screen.findByRole('dialog', {name: 'Perfil 17-1.21 · KP 17+580'})).toBeInTheDocument()
+        expect(sheets).toEqual([7, 8])
+        const last = screen.getByRole('dialog', {name: 'Perfil 17-1.21 · KP 17+580'})
+        expect(last).toHaveTextContent('Perfil 3 de 3 de la vía')
+        expect(within(last).getByRole('button', {name: 'Perfil siguiente'})).toBeDisabled()
+        expect(within(last).getByText('Este perfil no tiene ménsulas.')).toBeInTheDocument()
+        // Sin la distancia al poste, se dibuja con la típica y sin su cota.
+        expect(within(last).getByRole('img').querySelector('[data-dim="gauge"]')).toBeNull()
+        await user.keyboard('{ArrowLeft}')
+        expect(await screen.findByRole('dialog', {name: 'Perfil 17-1.20 · KP 17+525'})).toBeInTheDocument()
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Perfil anterior: 17-1.19 (kp 17+473.5)'}))
+        const first = await screen.findByRole('dialog', {name: 'Perfil 17-1.19 · KP 17+473.5'})
+        expect(within(first).getByRole('button', {name: 'Perfil anterior'})).toBeDisabled()
+        expect(sheets.slice(0, 2)).toEqual([7, 8])
+        expect(sheets).toContain(6)
+
+        await user.click(within(first).getAllByRole('button', {name: 'Cerrar'}).at(-1))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('una ficha que ya no existe se avisa y lo dice en su ventana', async () => {
+        serveGateway({profiles: [profileWithOneCantilever()]})
+        server.use(http.get(`${BASE}/profiles/7/sheet`, () => problem(404, {title: 'No encontrado', status: 404, code: 'NOT-001'})))
+        const {user} = await open('/infraestructura/perfiles', loginAs('config.lector'), 'Perfiles', 1)
+
+        await user.click(screen.getByRole('button', {name: 'Ficha de P-007 (kp 0+012.345)'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Ficha del perfil'})
+        expect(await within(dialog).findByText('No se ha podido leer la ficha del perfil.')).toBeInTheDocument()
+        expect(await screen.findByText('Ese perfil ya no existe.')).toBeInTheDocument()
+    })
+
+    it('el dibujo de un perfil: a escala, con lo que falta a trazos y sin cota, y ningún texto pisa a otro', () => {
+        const arm = (code, stagger, extra = {}) => ({cantileverType: {code}, cwHeight: '5.500', catenaryHeight: '1.400', stagger,
+            armAngle: String(Number(stagger) < 0 ? -7.5 : 7.5), steadyArm: {length: 1150, steadyArmType: {code: 'PH'}}, ...extra})
+        const mast = {profileId: 'M', poleGaugeLocation: '2300', railPoleDistance: '650', heightCantileverSupport: '6000',
+            cantilevers: [arm('EMT-1', '-20'), arm('EMT-2', '25', {cwHeight: '5.800', catenaryHeight: '1.300'}),
+                arm('EMT-1', '-20', {steadyArm: null})]}
+        const tunnel = {profileId: 'T', poleGaugeLocation: '1475', railPoleDistance: '-4960', heightCantileverSupport: '200',
+            cantilevers: [arm('TUN', '30', {cwHeight: '5.000', catenaryHeight: '0.400'})]}
+        const empty = {profileId: 'X', cantilevers: [{cantileverType: {code: 'EMT-1'}}]}
+        const wild = {profileId: 'W', poleGaugeLocation: '99999', railPoleDistance: '9125', heightCantileverSupport: '1',
+            cantilevers: [arm('EMT-1', '-999', {cwHeight: '9.999', catenaryHeight: '0.001'})]}
+
+        for (const profile of [mast, tunnel, empty, wild, {profileId: 'sin ménsulas'}]) {
+            const layout = profileDrawing(profile)
+            const boxes = layout.texts.map(box)
+            const overlaps = []
+            boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, j) => {
+                if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) {
+                    overlaps.push(`${layout.texts[i].text} pisa ${layout.texts[i + 1 + j].text}`)
+                }
+            }))
+            expect(overlaps, profile.profileId).toEqual([])
+            for (const b of boxes) {
+                expect(b.left).toBeGreaterThanOrEqual(0)
+                expect(b.right).toBeLessThanOrEqual(layout.width)
+                expect(b.top).toBeGreaterThanOrEqual(0)
+                expect(b.bottom).toBeLessThanOrEqual(layout.height)
+            }
+            for (const badge of layout.badges) {
+                expect(badge.x - BADGE_R).toBeGreaterThanOrEqual(0)
+                expect(badge.x + BADGE_R).toBeLessThanOrEqual(layout.width)
+            }
+        }
+
+        // Atirantada, el brazo sale del lado del poste; empujada, del otro. Sin brazo, la ménsula llega al hilo sin él.
+        const [pull, push, bare] = profileDrawing(mast).arms
+        expect(pull.root.x).toBeLessThan(pull.contact.x)
+        expect(push.root.x).toBeGreaterThan(push.contact.x)
+        expect(push.registration.to.x).toBeGreaterThan(push.contact.x)
+        expect(bare.root.x).toBe(bare.contact.x)
+        // Las tres ménsulas llevan su número, sin tocarse.
+        const badges = profileDrawing(mast).badges.map((badge) => badge.x).sort((a, b) => a - b)
+        expect(badges[1] - badges[0]).toBeGreaterThanOrEqual(2 * BADGE_R)
+        expect(badges[2] - badges[1]).toBeGreaterThanOrEqual(2 * BADGE_R)
+
+        // Un soporte de túnel: la base por encima del carril.
+        const inTunnel = profileDrawing(tunnel)
+        expect(inTunnel.tunnel).toBe(true)
+        expect(inTunnel.baseY).toBe(4960)
+        expect(inTunnel.dimensions.find((dim) => dim.key === 'railToBase').text).toBe('-4960 mm')
+
+        // Lo que falta se supone, a trazos, y no lleva cota.
+        const missing = profileDrawing(empty)
+        expect(missing.dimensions).toEqual([])
+        expect([missing.gauge.assumed, missing.arms[0].cw.assumed, missing.arms[0].stagger.assumed]).toEqual([true, true, true])
+        expect(missing.gauge.drawn).toBe(TYPICAL.gauge)
+
+        // Lo que se sale de lo razonable se dibuja en el tope, y su cota dice el valor de verdad.
+        const outOfScale = profileDrawing(wild)
+        expect([outOfScale.gauge.outOfScale, outOfScale.gauge.drawn]).toEqual([true, 7000])
+        expect(outOfScale.dimensions.find((dim) => dim.key === 'gauge').text).toBe('99999 mm')
+        expect(outOfScale.dimensions.find((dim) => dim.key === 'stagger-0').text).toBe('-999 cm')
+        expect(outOfScale.arms[0].stagger.drawn).toBe(-800)
     })
 })
 
@@ -873,7 +1078,7 @@ describe('los seccionadores', () => {
         serveGateway({disconnectors: [known, bare]})
         await open('/infraestructura/seccionadores', loginAs('config.lector'), 'Seccionadores', 2)
 
-        expect(within(rowOf('Seccionadores', 'SEC-1')).getByText('P-007 (kp 12.345)')).toBeInTheDocument()
+        expect(within(rowOf('Seccionadores', 'SEC-1')).getByText('P-007 (kp 0+012.345)')).toBeInTheDocument()
         expect(within(rowOf('Seccionadores', 'SEC-1')).getByText('Disc')).toBeInTheDocument()
         expect(within(rowOf('Seccionadores', 'SEC-2')).getByText('#8')).toBeInTheDocument()
     })
@@ -889,10 +1094,10 @@ describe('los seccionadores', () => {
         await user.click(screen.getByRole('button', {name: 'Modificar SEC-1'}))
         const dialog = await screen.findByRole('dialog', {name: 'Modificar seccionador'})
         const profile = within(dialog).getByRole('combobox', {name: 'Perfil'})
-        expect(profile).toHaveValue('P-007 (kp 12.345)')
+        expect(profile).toHaveValue('P-007 (kp 0+012.345)')
         await user.clear(profile)
         await user.type(profile, 'P-02')
-        await user.click(await screen.findByRole('option', {name: 'P-020 (kp 30.000)'}))
+        await user.click(await screen.findByRole('option', {name: 'P-020 (kp 0+030)'}))
         const search = requests.profiles.at(-1)
         expect(search.url.search).toBe('?page=0&size=50&sort=profileId%2Casc')
         expect(search.body).toEqual({searchText: 'P-02'})
@@ -910,7 +1115,7 @@ describe('los seccionadores', () => {
         await user.click(screen.getByRole('button', {name: 'Modificar SEC-1'}))
         const dialog = await screen.findByRole('dialog', {name: 'Modificar seccionador'})
         // Elegir otra vez el perfil que tiene lo quita, también con el teclado.
-        await choose(user, dialog, 'Perfil', 'P-007 (kp 12.345)')
+        await choose(user, dialog, 'Perfil', 'P-007 (kp 0+012.345)')
         await choose(user, dialog, 'Estado normal', 'Normalmente abierto')
         await choose(user, dialog, 'Accionamiento', 'Motor')
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
@@ -987,7 +1192,7 @@ describe('los seccionadores', () => {
         const dialog = await screen.findByRole('dialog', {name: 'Modificar seccionador'})
         const profile = within(dialog).getByRole('combobox', {name: 'Perfil'})
         await user.type(profile, 'P-02')
-        await user.click(await screen.findByRole('option', {name: 'P-020 (kp 30.000)'}))
+        await user.click(await screen.findByRole('option', {name: 'P-020 (kp 0+030)'}))
         const kp = within(dialog).getByRole('textbox', {name: 'KP propio (m)'})
         expect(kp).toHaveValue('')
         expect(kp).toBeDisabled()
@@ -1431,7 +1636,7 @@ describe('el historial de una fila', () => {
         expect(line('disconnectors', {name: 'SEC-40', stationId: 12, disconnectorFunction: {id: 9, code: 'Disc'}, profileId: 7,
             profileCode: 'P-007', profileKp: '12.345', onLoad: true, normallyOpen: false, driveType: 'MOTOR', trackId: null,
             connectedTrackId: 4}))
-            .toBe('SEC-40 · ATOCHA (EP4) · Disc · perfil P-007 (kp 12.345) · en carga · normalmente cerrado · accionamiento motor · vía conectada VIA 2 (EP4)')
+            .toBe('SEC-40 · ATOCHA (EP4) · Disc · perfil P-007 (kp 0+012.345) · en carga · normalmente cerrado · accionamiento motor · vía conectada VIA 2 (EP4)')
         expect(line('disconnectors', {name: 'SEC-40', stationId: null, disconnectorFunction: null, profileId: null, kp: '110176.000',
             onLoad: false, normallyOpen: null, driveType: null, trackId: 3, connectedTrackId: null}))
             .toBe('SEC-40 · sin poste, KP 110176.000 · sin carga · vía propia VIA 1 (EP4)')
@@ -1480,8 +1685,8 @@ describe('el historial de una fila', () => {
         serveRevisions('profiles', () => [revision(2, 'UPDATED', {...profile, span: '55.000', cantilevers: [{id: 1}], versionNumber: null})])
         const {user} = await open('/infraestructura/perfiles', sessionWith(AUDITOR), 'Perfiles', 1)
 
-        await user.click(screen.getByRole('button', {name: 'Historial de P-007 (kp 12.345)'}))
-        const dialog = await screen.findByRole('dialog', {name: 'Historial de P-007 (kp 12.345)'})
+        await user.click(screen.getByRole('button', {name: 'Historial de P-007 (kp 0+012.345)'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Historial de P-007 (kp 0+012.345)'})
         expect(await within(dialog).findByText('P-007 · KP 12.345 · VIA 1 (EP4) · estado OK · vano 55.000 m · 1 ménsula')).toBeInTheDocument()
     })
 })
@@ -1494,7 +1699,7 @@ describe('el esquema de una vía', () => {
                 {
                     id: 1, code: 'P-001', kp: '10.000', orderInTrack: 1, span: '55.000', poleType: 'HEB', profileStatus: 'OK',
                     railPoleDistance: '-2500', sectionings: ['S1'],
-                    cantilevers: [{id: 21, type: 'PT1', stagger: '-200', cwHeight: '5.300', catenaryHeight: '1.400',
+                    cantilevers: [{id: 21, type: 'PT1', stagger: '-30', cwHeight: '5.300', catenaryHeight: '1.400',
                         steadyArmType: 'SA1', steadyArmLength: 1200}],
                 },
                 {
@@ -1547,8 +1752,9 @@ describe('el esquema de una vía', () => {
         const drawing = within(dialog).getByRole('img', {name: 'Esquema de la vía VIA 1'})
         const poles = [...drawing.querySelectorAll('[data-kind="pole"]')]
         expect(poles.map((pole) => pole.dataset.id)).toEqual(['1', '2'])
-        // En planta: el poste de la izquierda según crece el KP (railPoleDistance negativo) va arriba de la vía; el otro, abajo.
-        expect(poles.map((pole) => pole.dataset.side)).toEqual(['top', 'bottom'])
+        // En planta, los postes debajo de la vía: el maestro no dice a qué lado está cada uno, y el desnivel negativo del primero
+        // (un soporte de túnel) no es un lado.
+        expect(poles.map((pole) => pole.dataset.side)).toEqual(['bottom', 'bottom'])
         // El bloque de cada poste, una fila por dato; el vano hasta el siguiente; el rótulo del aislador, una línea por dato;
         // el nombre de la estación sobre su tramo.
         for (const text of ['P-001', '0+010', 'HEB', 'OK', 'PT1', 'S1', '(55)', 'P-002', '0+020', 'SEC-40 · maniobra VIA 3', 'SEC-41',
@@ -1556,7 +1762,7 @@ describe('el esquema de una vía', () => {
             expect(within(drawing).getByText(text)).toBeInTheDocument()
         }
         expect(drawing.querySelector('[data-kind="arm"] title')).toHaveTextContent(
-            'Ménsula PT1 · descentramiento -200 · altura hilo 5.300 · altura catenaria 1.400 · brazo SA1 1200 mm')
+            'Ménsula PT1 · descentramiento -30 cm · altura hilo 5.300 m · altura del sistema 1.400 m · brazo SA1 1200 mm')
         // La estación que se sitúa lleva su banda; la otra solo sale en el resumen.
         expect([...drawing.querySelectorAll('[data-kind="station"] title')].map((title) => title.textContent)).toEqual([
             'Estación ATOCHA · Madrid Puerta de Atocha · KP 15.000 a 20.000'])
@@ -1664,7 +1870,11 @@ describe('el esquema de una vía', () => {
     it('el reparto en planta: cada poste a su lado, el paso de siempre si caben sus rótulos y cada cosa entre sus vecinos por KP', () => {
         const schematic = normalizeSchematic(schematicOfVia1())
         const {profiles} = schematic
-        const layout = schematicLayout(schematic)
+        // El maestro no dice el lado de un poste y todos van abajo; el reparto sabe ponerlos a los dos lados, y aquí se prueba
+        // con uno arriba.
+        expect(profiles.map(sideOf)).toEqual(['bottom', 'bottom'])
+        const twoSides = {sideOf: (profile) => (['P-001', 'B'].includes(profile.code) ? 'top' : 'bottom')}
+        const layout = schematicLayout(schematic, twoSides)
         const {xs, trackY} = layout
 
         expect(xs[0]).toBeGreaterThanOrEqual(MARGIN)
@@ -1676,9 +1886,7 @@ describe('el esquema de una vía', () => {
         expect(insulatorX(profiles, null, xs)).toBeCloseTo(xs[1] + STEP / 2)
         expect(insulatorX(profiles, 'diez', xs)).toBeCloseTo(xs[1] + STEP / 2)
 
-        // A la izquierda según crece el KP (railPoleDistance negativo), arriba; si no, abajo. El código, junto a la vía.
-        expect(profiles.map(sideOf)).toEqual(['top', 'bottom'])
-        expect(sideOf({railPoleDistance: null})).toBe('bottom')
+        // Arriba o abajo de la vía, con el código junto a ella.
         const [top, bottom] = layout.poles
         expect(top.poleY).toBeLessThan(trackY)
         expect(bottom.poleY).toBeGreaterThan(trackY)
@@ -1693,19 +1901,22 @@ describe('el esquema de una vía', () => {
         expect(layout.spans).toEqual([{text: '(55)', x: (xs[0] + xs[1]) / 2, y: expect.any(Number)}])
         expect(layout.spans[0].y).toBeGreaterThan(trackY)
 
-        // La ménsula acaba en el hilo, apartado del eje lo que dice su descentramiento (25 mm por px, hasta 12).
-        expect([staggerOffset({stagger: '-200'}), staggerOffset({stagger: '250'}), staggerOffset({stagger: '1000'}), staggerOffset({}),
-            staggerOffset({stagger: 'x'})]).toEqual([-8, 10, 12, 0, 0])
-        expect(top.arms[0].wireY).toBe(trackY - 8)
+        // La ménsula acaba en el hilo, apartado del eje lo que dice su descentramiento: en cm, 3 por px y hasta 12, hacia el
+        // poste el negativo.
+        expect([staggerOffset({stagger: '-30'}), staggerOffset({stagger: '24'}), staggerOffset({stagger: '100'}), staggerOffset({}),
+            staggerOffset({stagger: 'x'})]).toEqual([10, -8, -12, 0, 0])
+        expect(top.arms[0].wireY).toBe(trackY - 10)
+        const bottomOnly = schematicLayout(schematic)
+        expect(bottomOnly.poles[0].arms[0].wireY).toBe(bottomOnly.trackY + 10)
         // El hilo, por la primera ménsula de cada poste que la tiene; la segunda, de poste a poste si los dos la llevan.
         const zigzag = schematicLayout(normalizeSchematic({profiles: [
-            {id: 1, kp: '1', cantilevers: [{id: 1, stagger: '-200'}, {id: 2, stagger: '200'}]},
-            {id: 2, kp: '2', cantilevers: [{id: 3, stagger: '200'}, {id: 4, stagger: '-200'}]},
+            {id: 1, kp: '1', cantilevers: [{id: 1, stagger: '-24'}, {id: 2, stagger: '24'}]},
+            {id: 2, kp: '2', cantilevers: [{id: 3, stagger: '24'}, {id: 4, stagger: '-24'}]},
             {id: 3, kp: '3', cantilevers: []},
-            {id: 4, kp: '4', cantilevers: [{id: 5, stagger: '-200'}]},
+            {id: 4, kp: '4', cantilevers: [{id: 5, stagger: '-24'}]},
         ], sectionInsulators: []}))
         expect(zigzag.wires.map((wire) => [wire.main, wire.points.map(([, y]) => y - zigzag.trackY)])).toEqual([
-            [true, [-8, 8, -8]], [false, [8, -8]]])
+            [true, [8, -8, 8]], [false, [-8, 8]]])
 
         // Dos postes con rótulos cortos: el paso de siempre y el margen de siempre.
         const plain = normalizeSchematic({profiles: [{id: 1, code: 'A', kp: '1'}, {id: 2, code: 'B', kp: '2'}], sectionInsulators: []})
@@ -1719,10 +1930,10 @@ describe('el esquema de una vía', () => {
         expect(sameXs[1] - sameXs[0]).toBeCloseTo(textWidth(long, 10) + GAP)
         const facing = normalizeSchematic({profiles: [
             {id: 1, code: 'A', kp: '1', poleType: long},
-            {id: 2, code: 'B', kp: '2', poleType: long, railPoleDistance: '-2500'},
+            {id: 2, code: 'B', kp: '2', poleType: long},
             {id: 3, code: 'C', kp: '3', poleType: long},
         ], sectionInsulators: []})
-        const facingXs = schematicLayout(facing).xs
+        const facingXs = schematicLayout(facing, twoSides).xs
         expect(facingXs[1] - facingXs[0]).toBe(STEP)
         expect(facingXs[2] - facingXs[0]).toBeCloseTo(textWidth(long, 10) + GAP)
 
@@ -1744,7 +1955,7 @@ describe('el esquema de una vía', () => {
         expect(layout.stations[0].labelY).toBe(TOP + 10)
         const lanes = schematicLayout(normalizeSchematic({...schematicOfVia1(), stationZones: [
             {name: 'A', fromKp: '11.000', toKp: '19.000'}, {name: 'B', fromKp: '15.000', toKp: '15.000'},
-            {name: 'C', fromKp: '30.000', toKp: '30.000'}, {name: 'D'}]}))
+            {name: 'C', fromKp: '30.000', toKp: '30.000'}, {name: 'D'}]}), twoSides)
         expect(lanes.stations.map((station) => [station.zone.name, station.lane])).toEqual([['A', 0], ['B', 1], ['C', 0]])
         expect(lanes.stations[1].x2 - lanes.stations[1].x1).toBe(2 * ZONE_HALF)
         expect(lanes.trackY - layout.trackY).toBe(LANE)
@@ -1765,8 +1976,8 @@ describe('el esquema de una vía', () => {
         expect(spreadLabels([{x: 5, width: 80}], 0, 1000)).toEqual([40])
     })
 
-    it('ningún texto pisa a otro ni a un poste o un seccionador, ni en una vía apretada con postes a los dos lados y estaciones', () => {
-        const arms = (...types) => types.map((type, index) => ({id: index + 1, type, stagger: index % 2 ? '200' : '-200'}))
+    it('ningún texto pisa a otro ni a un poste o un seccionador, ni en una vía apretada con sus estaciones', () => {
+        const arms = (...types) => types.map((type, index) => ({id: index + 1, type, stagger: index % 2 ? '30' : '-30'}))
         const insulator = (id, name, kp, extra = {}) => ({id, name, kp, installationType: 'TRACK_CONNECTION', track: 'TRACK 2',
             connectedTrack: 'TRACK 4', station: 'ASK', switches: [{id: id * 10, code: 'W12', turnoutDenominator: 12},
                 {id: id * 10 + 1, code: 'W10', turnoutDenominator: 12}], ...extra})
@@ -1851,12 +2062,10 @@ describe('el esquema de una vía', () => {
         const half = Math.max(...w1012.lines.map((line) => textWidth(line.text, 10))) / 2
         expect(w1012.labelX - half).toBeGreaterThan(xs[3])
         expect(w1012.labelX + half).toBeLessThan(xs[4])
-        // Las filas del bloque, alineadas de un poste a otro de su lado; el vano, una vez.
-        for (const side of ['top', 'bottom']) {
-            const codeRows = [...svg.querySelectorAll(`[data-kind="pole"][data-side="${side}"] [data-row="code"]`)]
-            expect(codeRows.length).toBeGreaterThan(1)
-            expect(new Set(codeRows.map((text) => text.getAttribute('y'))).size).toBe(1)
-        }
+        // Las filas del bloque, alineadas de un poste a otro; el vano, una vez.
+        const codeRows = [...svg.querySelectorAll('[data-kind="pole"] [data-row="code"]')]
+        expect(codeRows).toHaveLength(6)
+        expect(new Set(codeRows.map((text) => text.getAttribute('y'))).size).toBe(1)
         expect(within(svg).getAllByText('(26)')).toHaveLength(1)
         // Las tres estaciones, cada una con su banda y su nombre.
         expect(svg.querySelectorAll('[data-kind="station"]')).toHaveLength(3)

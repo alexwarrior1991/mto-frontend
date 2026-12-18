@@ -12,7 +12,8 @@ import {signIn} from './keycloak.js'
  * El esquema se mira dos veces. Primero vacío, y después con un perfil y su ménsula que
  * config.responsable pone por la API (el editor de perfiles es largo y lo prueban sus tests de vista).
  * Con el perfil se dibuja un poste, en la SPA y en el backoffice, con lo que devuelve el servicio: el
- * código, el estado, el KP y el tipo de la ménsula.
+ * código, el estado, el KP y el tipo de la ménsula. Y en Perfiles, elegidos su paquete y su vía, sale con su KP en
+ * km+m y abre su ficha, con su dibujo y sin anterior ni siguiente: es el único de su vía.
  *
  * El perfil se borra al acabar. Su estado y su tipo de ménsula son entradas fijas de sus catálogos
  * (E2E-OK y E2E-PT): se crean la primera vez y se reutilizan después, porque el servicio no borra una
@@ -200,6 +201,24 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
             await expect(backoffice.getByText(text, {exact: true})).toBeVisible()
         }
         await backoffice.close()
+
+        // En Perfiles, por su paquete y su vía: el perfil con su KP en km+m, y su ficha, con su dibujo; es el único de su vía.
+        await openMaster(page, 'Perfiles')
+        await choose(page, page, 'Paquete', packageName)
+        await choose(page, page, 'Vía', `${trackName} (${packageName})`)
+        await expect(page.getByRole('table', {name: 'Perfiles'}).getByRole('row')).toHaveCount(2)
+        await expect(page.getByRole('cell', {name: '0+012.345', exact: true})).toBeVisible()
+        await page.getByRole('button', {name: `Ficha de ${PROFILE.code} (kp 0+012.345)`}).click()
+        const sheet = page.getByRole('dialog', {name: `Perfil ${PROFILE.code} · KP 0+012.345`})
+        await expect(sheet).toContainText('Perfil 1 de 1 de la vía')
+        await expect(sheet.getByRole('img', {name: `Sección del perfil ${PROFILE.code}`})).toBeVisible()
+        await expect(sheet.getByRole('button', {name: 'Perfil anterior'})).toBeDisabled()
+        await expect(sheet.getByRole('button', {name: 'Perfil siguiente'})).toBeDisabled()
+        await expect(sheet.getByRole('table', {name: 'Datos del perfil'})).toContainText(PROFILE.status)
+        await expect(sheet.getByRole('table', {name: 'Ménsulas'})).toContainText(PROFILE.armType)
+        await sheet.getByRole('button', {name: 'Cerrar'}).last().click()
+        await expect(sheet).toBeHidden()
+        await openMaster(page, 'Vías')
     } finally {
         if (profile) {
             await api.delete(`/api/configuration/profiles/${profile.id}`)

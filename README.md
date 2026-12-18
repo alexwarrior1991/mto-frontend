@@ -366,11 +366,17 @@ como arriba. `apply-partials.sh` de la plataforma se sigue lanzando desde Git Ba
   - El reloj de cada fila (también con `config.auditor`, que no escribe) abre su historial: cada
     revisión dice cómo quedó la fila («VIA 1 · EP4 · estaciones: ATOCHA (EP4) · activa»).
   - En **Vías**, el icono de cada fila abre el **esquema** en planta, como el layout, también con
-    `config.lector`: la vía con su hilo en zigzag y un poste por perfil a su lado de la vía, con sus
+    `config.lector`: la vía con su hilo en zigzag y un poste por perfil debajo de ella, con sus
     ménsulas, sus seccionadores (los de un mismo poste, uno tras otro) y su bloque de datos, los
     aisladores entre sus vecinos por KP y la banda de cada estación con su nombre. El resumen cuenta los
     seccionadores, no los postes que los llevan. El detalle de cada elemento sale al pasar por encima.
     En un móvil ocupa la pantalla entera, y el dibujo se acerca, se aleja o se ajusta al ancho.
+  - En **Perfiles**, arriba se elige el paquete y después una de sus vías, y los perfiles salen en el
+    orden físico de la vía, con el KP como en el layout («17+525»). El botón de la ficha de cada fila
+    (también con `config.lector`) abre el perfil dibujado a escala, en sección por el poste, con sus
+    cotas (la distancia del eje al poste, la altura del soporte, la del hilo y la del sistema y el
+    descentramiento de cada ménsula, en cm), sus datos y sus ménsulas; con las flechas, o con ← y →, se
+    pasa al perfil anterior o al siguiente de la vía.
   - En **Perfiles**, las ménsulas (hasta tres) se añaden, modifican y quitan dentro del editor y se
     guardan con el perfil; en **Aisladores de sección**, igual con las agujas.
   - En **Seccionadores**, el perfil se busca escribiendo su identificador, y se puede quitar: los de
