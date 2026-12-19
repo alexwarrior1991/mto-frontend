@@ -1441,9 +1441,9 @@ describe('los puntos de acceso a la vía', () => {
         expect(screen.getByRole('heading', {name: 'Accesos a vía'})).toBeInTheDocument()
         expect(screen.getByText('2 accesos a vía')).toBeInTheDocument()
         const cellsOf = (name) => within(rowOf('Accesos a vía', name)).getAllByRole('cell').map((cell) => cell.textContent).slice(0, 8)
-        expect(cellsOf('Acceso km 110+176')).toEqual(['Acceso km 110+176', 'VIA 1 (EP4)', 'ATOCHA (EP4)', '110176', 'Acceso preparado',
+        expect(cellsOf('Acceso km 110+176')).toEqual(['Acceso km 110+176', 'VIA 1 (EP4)', 'ATOCHA (EP4)', '110+176', 'Acceso preparado',
             'Izquierda', 'Sí', 'Sí'])
-        expect(cellsOf('PN Rishpon')).toEqual(['PN Rishpon', 'VIA 2 (EP4)', '', '110900.5', 'Paso a nivel', 'Los dos lados', 'No', 'Sí'])
+        expect(cellsOf('PN Rishpon')).toEqual(['PN Rishpon', 'VIA 2 (EP4)', '', '110+900.5', 'Paso a nivel', 'Los dos lados', 'No', 'Sí'])
         expect(screen.queryByRole('button', {name: 'Nuevo'})).not.toBeInTheDocument()
         expect(screen.queryByRole('button', {name: 'Modificar PN Rishpon'})).not.toBeInTheDocument()
         expect(screen.queryByRole('button', {name: 'Borrar PN Rishpon'})).not.toBeInTheDocument()
@@ -1456,6 +1456,41 @@ describe('los puntos de acceso a la vía', () => {
         await waitFor(() => expect(listRequests(requests.accessPoints).at(-1).body).toEqual({trackId: 4, kind: 'LEVEL_CROSSING', enabled: true}))
         await user.click(screen.getByRole('button', {name: 'Tipo'}))
         await waitFor(() => expect(listRequests(requests.accessPoints).at(-1).url.searchParams.get('sort')).toBe('kind,asc'))
+    })
+
+    it('se eligen por paquete y por una de sus vías, en el servicio y en el orden de la vía', async () => {
+        const packages = [...PACKAGES, {id: 101, name: 'EP6', companyId: 1, startDate: '2026-01-01', endDate: '2026-12-31', length: 9000,
+            initialPackage: false, enabled: true, tracks: null, stations: null, versionNumber: 1}]
+        const tracks = [...threeTracks(),
+            {id: 6, name: 'TRACK 5', enabled: true, executionPackageId: 101, stationIds: [], profiles: null, versionNumber: 1}]
+        // executionPackageId en la fila solo es para el gateway simulado: el servicio lo mira en la vía del acceso.
+        const accessPoints = [accessPoint({executionPackageId: 100}), {...crossing(), executionPackageId: 100},
+            accessPoint({id: 79, name: 'Acceso Herzliya', trackId: 6, stationId: null, kp: -77.96, executionPackageId: 101})]
+        const requests = serveGateway({packages, tracks, accessPoints})
+        const {user} = await open('/infraestructura/accesos', loginAs('config.lector'), 'Accesos a vía', 3)
+
+        // Sin orden elegido no viaja sort: el servicio los da vía a vía y por KP.
+        expect(listRequests(requests.accessPoints)[0].url.searchParams.has('sort')).toBe(false)
+        const kpOf = (name) => within(rowOf('Accesos a vía', name)).getAllByRole('cell')[3].textContent
+        expect(kpOf('Acceso Herzliya')).toBe('-0+077.96')
+
+        await choose(user, document.body, 'Paquete', 'EP6')
+        await waitFor(() => expect(firstColumn('Accesos a vía')).toEqual(['Acceso Herzliya']))
+        expect(listRequests(requests.accessPoints).at(-1).body).toEqual({executionPackageId: 101})
+        // Con un paquete elegido, la vía se elige entre las suyas.
+        await user.click(screen.getByRole('combobox', {name: 'Vía'}))
+        expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['TRACK 5 (EP6)'])
+        await user.click(screen.getByRole('option', {name: 'TRACK 5 (EP6)'}))
+        await waitFor(() => expect(listRequests(requests.accessPoints).at(-1).body).toEqual({executionPackageId: 101, trackId: 6}))
+
+        // Otro paquete que no la tiene la vacía.
+        await choose(user, document.body, 'Paquete', 'EP4')
+        await waitFor(() => expect(firstColumn('Accesos a vía')).toEqual(['Acceso km 110+176', 'PN Rishpon']))
+        expect(listRequests(requests.accessPoints).at(-1).body).toEqual({executionPackageId: 100})
+        expect(screen.getByRole('combobox', {name: 'Vía'})).toHaveValue('')
+        await choose(user, document.body, 'Vía', 'VIA 2 (EP4)')
+        await waitFor(() => expect(firstColumn('Accesos a vía')).toEqual(['PN Rishpon']))
+        expect(listRequests(requests.accessPoints).at(-1).body).toEqual({executionPackageId: 100, trackId: 4})
     })
 
     it('el alta comprueba cada cifra con su columna antes de llamar, y viaja con las cifras como números', async () => {
