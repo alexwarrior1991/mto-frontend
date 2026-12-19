@@ -87,7 +87,9 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `lovRef`, `CLEARED_LOV_REF`) y `configuration/jobs.js` (los trabajos en segundo plano: `JOB_TYPE`
   y `JOB_STATUS` tolerantes, `JOB_FAMILIES` y `familyOf`, `isTerminal`, `isDownloadable`,
   `hasErrorReport`, los lanzadores `importProfiles`, `importLovs`, `exportProfiles` y `republish`,
-  `listJobs`, `getJob` por familia, `downloadJobFile` y `rejectedJobOf`, el trabajo de un 429).
+  `listJobs`, `getJob` por familia, `downloadJobFile` y `rejectedJobOf`, el trabajo de un 429;
+  `downloadImportTemplate`, la plantilla de cada importación, y `exportFormats`, lo que contiene cada
+  formato de exportación).
   `users/` es `mto-users`: `users/users.js` (el port de `UsersClient`, de sus DTO y de `TakeOut`: la
   búsqueda `searchUsers` con `first`/`max`, que rechaza antes de llamar lo que el servicio rechazaría;
   el alta, la modificación, `setUserEnabled`, el borrado, la contraseña, el correo de acciones, las
@@ -252,13 +254,14 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
 
   `jobs/` es el port de `ui/jobs`:
   - `JobsPage` (el port de `JobsView`): los lanzadores que permite la sesión y el historial;
-  - `LauncherCard` (el marco, una región con nombre) y `ExportCard`, `ImportCard` (las dos
-    importaciones, con `FileInput` y el tope de 20 MB) y `RepublishCard`;
+  - `LauncherCard` (el marco, una región con nombre) y `ExportCard` (con `ExportFormatPopover`, lo que
+    contiene el formato elegido), `ImportCard` (las dos importaciones, con su plantilla, `FileInput` y
+    el tope de 20 MB) y `RepublishCard`;
   - `JobHistory` (la lista del servicio con sus filtros, «Descargar» y «Errores») y `JobErrorsModal`;
   - `sessionJobs.js` (el port de `JobLog`: los trabajos de la pestaña con su etiqueta y su último
     estado, en memoria, leídos con `useSyncExternalStore`), `useJobs.js` (`useJobList`, la vuelta de
-    seguimiento con su sondeo y el aviso al terminar, y `useLaunchJob`, el 202 y el 429) y
-    `jobTexts.js` (etiquetas, progreso y recuentos).
+    seguimiento con su sondeo y el aviso al terminar, `useLaunchJob`, el 202 y el 429, y
+    `useExportFormats`) y `jobTexts.js` (etiquetas, progreso y recuentos, y las etiquetas de un formato).
 
   `users/` es el port de `ui/users`:
   - `UsersPage` (el port de `UsersView`): la lista paginada en el servidor, con la búsqueda, el
@@ -1120,6 +1123,27 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   - El fichero se pide por familia e id con el token (`downloadJobFile`); nunca el `downloadUrl` ni el
     `Location` del servicio. Una exportación se descarga `COMPLETED`; una importación también
     `COMPLETED_WITH_ERRORS`, porque su fichero es el informe. Un 410 pide relanzar el trabajo.
+- **Cómo se prepara una importación y qué trae una exportación lo dice el servicio**, como en el
+  backoffice, con la misma definición con la que lee o escribe; aquí no se copia ninguna columna.
+  - Cada tarjeta de importación ofrece su plantilla («¿Cómo se prepara el fichero?», «Plantilla
+    (.xlsx)»; `downloadImportTemplate`, `GET /{familia}/jobs/import/template`, con `config-read`): un
+    libro con una hoja de instrucciones (los pasos, las reglas, las hojas en el orden en que se cargan y
+    sus columnas con su formato y un ejemplo) y las hojas que lee el importador con su cabecera. Se
+    descarga con el token, como cualquier fichero, y su fallo se avisa.
+  - El formato de exportar se elige por su título, con lo que es debajo de cada opción y del campo, y
+    «Qué contiene «…»» abre su detalle (`ExportFormatPopover`, `GET /profiles/jobs/export/formats`, una
+    vez por pantalla): la cabecera en el verde de la barra, el fichero en etiquetas (CSV, el separador,
+    la codificación, la cabecera, el `N/A`), las columnas en orden en una tabla (qué es y un ejemplo), el
+    orden de las filas, cómo empieza el fichero en un recuadro oscuro que se desplaza en horizontal, y
+    sus notas.
+  - Se abre al pasar el ratón por el botón (y se cierra al salir, con un momento para llegar al
+    recuadro), al enfocarlo con el teclado (y se cierra al salir de él) y al tocarlo, que lo deja fijo
+    hasta tocarlo otra vez, tocar fuera o Escape; pulsarlo con el ratón también lo fija. Un dedo no
+    «pasa por encima» (`pointerType`). Va en un portal, por encima de todo: debajo del botón o encima si
+    no cabe, nunca más ancho que la pantalla ni más alto que lo que queda de ella (el cuerpo se
+    desplaza), y en un recuadro estrecho el ejemplo de cada columna va bajo su nombre (una consulta de
+    contenedor, `styles/app.css`). Si el servicio no dice los formatos, se eligen por su nombre de
+    siempre, se dice en la tarjeta sin aviso y se exporta igual.
 - **Un usuario se modifica con lo que cambió, y la lista se pide como la pide Keycloak.**
   - El `PUT` de `mto-users` es parcial: `null` no toca, `''` vacía, y los atributos van enteros o no
     van (`changedUserRequest`, contra lo leído). El nombre de usuario y `enabled` no viajan nunca

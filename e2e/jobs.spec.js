@@ -77,6 +77,13 @@ test('exportar los perfiles de una vía hasta «Terminado» y descargar el CSV',
 
     await openMenuEntry(page, 'Trabajos')
     const exporter = page.getByRole('region', {name: 'Exportar los perfiles de una vía'})
+    // Lo que contiene el formato, al pasar el ratón por su botón, tal como lo cuenta el servicio; al salir se cierra.
+    await exporter.getByRole('button', {name: 'Qué contiene el formato Básico'}).hover()
+    const format = page.getByRole('dialog', {name: 'Básico'})
+    await expect(format.getByRole('table', {name: 'Columnas del formato Básico'})).toContainText('profileId')
+    await expect(format.getByLabel('Ejemplo del formato Básico')).toContainText('profileId;kp;track')
+    await page.mouse.move(0, 0)
+    await expect(format).toBeHidden()
     const track = `${trackName} (${packageName})`
     await choose(page, exporter, 'Vía', track)
     await exporter.getByRole('button', {name: 'Exportar'}).click()
@@ -103,6 +110,9 @@ test('importar el catálogo de LOV en simulación hasta su informe', async ({pag
     await expect(page.getByRole('heading', {name: 'Trabajos', level: 2})).toBeVisible()
 
     const importer = page.getByRole('region', {name: 'Importar el catálogo de LOV'})
+    const template = page.waitForEvent('download')
+    await importer.getByRole('button', {name: 'Descargar la plantilla del catálogo de LOV'}).click()
+    expect((await template).suggestedFilename()).toBe('plantilla-catalogo-lov.xlsx')
     await importer.getByLabel('Fichero del catálogo de LOV').setInputFiles(LOV_MASTER)
     await importer.getByRole('checkbox', {name: 'Simulación: no escribe nada, solo el informe'}).check()
     await importer.getByRole('button', {name: 'Importar'}).click()

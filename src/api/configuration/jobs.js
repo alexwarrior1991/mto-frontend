@@ -177,6 +177,59 @@ async function importFile(family, file, dryRun) {
     return toJob(job)
 }
 
+/** Los nombres con los que se guarda cada plantilla si el servicio no manda el suyo. */
+const TEMPLATE_FILE_NAMES = Object.freeze({
+    profiles: 'plantilla-maestro-perfiles.xlsx',
+    lovs: 'plantilla-catalogo-lov.xlsx',
+})
+
+/**
+ * Descarga con el token la plantilla de una importación (profiles o lovs): un .xlsx con una hoja de
+ * instrucciones delante (los pasos, las reglas y, de cada hoja, sus columnas con su formato y un
+ * ejemplo) y una hoja por cada una de las que lee el importador, con su cabecera. Lo genera el
+ * servicio con la misma definición con la que lee, y pide solo config-read. Devuelve el nombre con el
+ * que se guardó.
+ */
+export async function downloadImportTemplate(kind, {signal} = {}) {
+    const family = JOB_FAMILIES[kind]
+    if (!family || !TEMPLATE_FILE_NAMES[kind]) {
+        throw new Error(`No hay plantilla de importación para ${kind}`)
+    }
+    return downloadFile(`${base()}/${family.path}/import/template`, {fallbackName: TEMPLATE_FILE_NAMES[kind], signal})
+}
+
+/**
+ * Lo que contiene cada formato de exportación, tal como lo describe el servicio con la misma lista con
+ * la que escribe la cabecera del CSV: su nombre (el mapperType), su título y qué es, si es el de por
+ * defecto, sus columnas en el orden del fichero (con qué es y un ejemplo), el tipo de fichero, el
+ * separador, la codificación, si lleva cabecera, cómo sale lo que falta, el orden de las filas, dos
+ * líneas de ejemplo y unas notas. Lo que falte se completa para que la pantalla no tenga que preguntar.
+ */
+export async function exportFormats({signal} = {}) {
+    const body = await apiFetch(`${base()}/profiles/jobs/export/formats`, {signal})
+    return (Array.isArray(body) ? body : [])
+        .filter((format) => typeof format?.name === 'string' && format.name)
+        .map(toExportFormat)
+}
+
+function toExportFormat(raw) {
+    return {
+        ...raw,
+        title: textOr(raw.title, raw.name),
+        summary: textOr(raw.summary, ''),
+        defaultFormat: raw.defaultFormat === true,
+        columns: (Array.isArray(raw.columns) ? raw.columns : [])
+            .filter((column) => typeof column?.name === 'string' && column.name)
+            .map((column) => ({name: column.name, description: textOr(column.description, ''), example: textOr(column.example, '')})),
+        headerRow: raw.headerRow !== false,
+        notes: (Array.isArray(raw.notes) ? raw.notes : []).filter((note) => typeof note === 'string' && note),
+    }
+}
+
+function textOr(value, fallback) {
+    return typeof value === 'string' && value ? value : fallback
+}
+
 /** Exporta en CSV los perfiles de una vía, en el formato elegido. */
 export async function exportProfiles({trackId, mapperType = MAPPER_TYPES[0]}) {
     const job = await apiFetch(`${base()}/profiles/jobs/export`, {method: 'POST', query: {trackId, mapperType}})

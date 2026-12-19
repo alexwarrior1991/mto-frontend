@@ -1,8 +1,9 @@
-import {act, screen, waitFor, within} from '@testing-library/react'
+import {act, fireEvent, screen, waitFor, within} from '@testing-library/react'
 import {http, HttpResponse} from 'msw'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {buildMenu} from '../app/navigation.js'
 import {P} from '../auth/permissions.js'
+import {FORMAT_CLOSE_DELAY_MS as CLOSE_DELAY_MS} from '../features/jobs/jobTexts.js'
 import {sessionJobs} from '../features/jobs/sessionJobs.js'
 import {POLL_INTERVAL_MS} from '../features/jobs/useJobs.js'
 import {renderRoute} from './render.jsx'
@@ -38,13 +39,44 @@ function job(overrides = {}) {
     }
 }
 
-/** Los desplegables de vías y estaciones: las referencias de infraestructura (POST /filter, 1000 filas). */
+/** Lo que el servicio dice de cada formato de exportación (GET /profiles/jobs/export/formats). */
+const FORMATS = [
+    {
+        name: 'basic', title: 'Básico', summary: 'El perfil, su KP y su vía: lo justo para localizar cada poste.', defaultFormat: true,
+        columns: [
+            {name: 'profileId', description: 'El identificador del perfil.', example: '17-1.20'},
+            {name: 'kp', description: 'El punto kilométrico, en metros.', example: '17858.000'},
+            {name: 'track', description: 'El nombre de su vía.', example: 'TRACK 1'},
+        ],
+        fileType: 'CSV (.csv)', separator: ';', encoding: 'UTF-8, sin BOM', headerRow: true, missingValue: 'N/A',
+        rowOrder: 'Un perfil por línea, en el orden de la vía: por KP, de menor a mayor.',
+        sample: 'profileId;kp;track\n17-1.20;17858.000;TRACK 1',
+        notes: ['Ningún valor va entre comillas.', 'Lo que el perfil no tiene sale como N/A.'],
+    },
+    {
+        name: 'technical', title: 'Técnico', summary: 'Cimentación y poste de cada perfil.', defaultFormat: false,
+        columns: [
+            {name: 'profileId', description: 'El identificador del perfil.', example: '17-1.20'},
+            {name: 'kp', description: 'El punto kilométrico, en metros.', example: '17858.000'},
+            {name: 'foundation', description: 'El código de su cimentación.', example: 'C4R'},
+            {name: 'poleType', description: 'El código de su tipo de poste.', example: 'HEB-260'},
+        ],
+        fileType: 'CSV (.csv)', separator: ';', encoding: 'UTF-8, sin BOM', headerRow: true, missingValue: 'N/A',
+        rowOrder: 'Por KP.', sample: 'profileId;kp;foundation;poleType\n17-1.20;17858.000;C4R;HEB-260', notes: [],
+    },
+]
+
+/**
+ * Los desplegables de vías y estaciones: las referencias de infraestructura (POST /filter, 1000 filas).
+ * Y lo que contiene cada formato de exportación, que la tarjeta de exportar pide al entrar.
+ */
 function serveReferences() {
     for (const [path, rows] of [['execution-packages', PACKAGES], ['tracks', TRACKS], ['stations', STATIONS]]) {
         server.use(http.post(`${BASE}/${path}/filter`, () => HttpResponse.json({
             content: rows, page: {number: 0, size: 1000, totalElements: rows.length, totalPages: 1},
         })))
     }
+    server.use(http.get(`${BASE}/profiles/jobs/export/formats`, () => HttpResponse.json(FORMATS)))
 }
 
 /**
@@ -277,7 +309,7 @@ describe('lanzar y seguir', () => {
         expect(within(exporter).getByText('Elige una vía')).toBeInTheDocument()
 
         await choose(user, exporter, 'Vía', 'TRACK 1 (EP4)')
-        await choose(user, exporter, 'Formato', 'technical')
+        await choose(user, exporter, 'Formato', /^Técnico/)
         await user.click(within(exporter).getByRole('button', {name: 'Exportar'}))
 
         expect(await screen.findByText('Trabajo encolado: Exportación de TRACK 1 (EP4)')).toBeInTheDocument()
@@ -534,5 +566,153 @@ describe('el historial', () => {
         await user.click(within(history()).getByRole('button', {name: 'Descargar Exportación de TRACK 1 (EP4) (basic)'}))
 
         expect(await screen.findByText('El fichero ya no está en el servicio: vuelve a lanzar el trabajo.')).toBeInTheDocument()
+    })
+})
+
+describe('qué contiene cada formato y la plantilla de cada importación', () => {
+    function formatButton(container, title) {
+        return within(container).getByRole('button', {name: `Qué contiene el formato ${title}`})
+    }
+
+    it('el formato se elige por su título y dice qué es; «Qué contiene» se abre al pasar el ratón y se cierra al salir', async () => {
+        serveReferences()
+        serveJobs([])
+        const {user} = renderRoute('/trabajos', {session: loginAs('config.lector')})
+        const exporter = await screen.findByRole('region', {name: 'Exportar los perfiles de una vía'})
+
+        const trigger = await waitFor(() => formatButton(exporter, 'Básico'))
+        const select = within(exporter).getByRole('combobox', {name: 'Formato'})
+        expect(select).toHaveValue('Básico')
+        expect(select).toHaveAccessibleDescription('El perfil, su KP y su vía: lo justo para localizar cada poste.')
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+        await user.hover(trigger)
+        const detail = await screen.findByRole('dialog', {name: 'Básico'})
+        expect(within(detail).getByText('Formato de exportación')).toBeInTheDocument()
+        expect(within(detail).getByText('Por defecto')).toBeInTheDocument()
+        expect(within(detail).getAllByRole('listitem').map((badge) => badge.textContent).slice(0, 5))
+            .toEqual(['CSV (.csv)', 'Separador «;»', 'UTF-8, sin BOM', 'Con cabecera', 'Vacío: N/A'])
+        const columns = within(detail).getByRole('table', {name: 'Columnas del formato Básico'})
+        expect(within(columns).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[1].querySelector('code').textContent))
+            .toEqual(['profileId', 'kp', 'track'])
+        expect(within(columns).getAllByRole('row')[2]).toHaveTextContent('El punto kilométrico, en metros.')
+        expect(within(detail).getByText('3 columnas, en el orden del fichero')).toBeInTheDocument()
+        expect(within(detail).getByLabelText('Ejemplo del formato Básico').textContent).toBe('profileId;kp;track\n17-1.20;17858.000;TRACK 1')
+        expect(within(detail).getByText('Ningún valor va entre comillas.')).toBeInTheDocument()
+
+        // Pasar del botón al recuadro no lo cierra: da tiempo a llegar y a leerlo.
+        await user.unhover(trigger)
+        await user.hover(detail)
+        await act(() => vi.advanceTimersByTimeAsync(CLOSE_DELAY_MS * 2))
+        expect(screen.getByRole('dialog', {name: 'Básico'})).toBeInTheDocument()
+        await user.unhover(detail)
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('pulsarlo lo deja fijo hasta pulsarlo otra vez o Escape, y cambia con el formato elegido', async () => {
+        serveReferences()
+        serveJobs([])
+        const {user} = renderRoute('/trabajos', {session: loginAs('config.lector')})
+        const exporter = await screen.findByRole('region', {name: 'Exportar los perfiles de una vía'})
+        await waitFor(() => formatButton(exporter, 'Básico'))
+
+        await user.click(within(exporter).getByRole('combobox', {name: 'Formato'}))
+        const technical = await screen.findByRole('option', {name: /^Técnico/})
+        expect(technical).toHaveTextContent('Cimentación y poste de cada perfil.')
+        expect(technical).toHaveTextContent('4 columnas')
+        expect(screen.getByRole('option', {name: /^Básico/})).toHaveTextContent('por defecto')
+        await user.click(technical)
+
+        const trigger = formatButton(exporter, 'Técnico')
+        await user.click(trigger)
+        const detail = await screen.findByRole('dialog', {name: 'Técnico'})
+        expect(within(detail).queryByText('Por defecto')).not.toBeInTheDocument()
+        expect(within(detail).getByText('4 columnas, en el orden del fichero')).toBeInTheDocument()
+        expect(within(detail).getByText('foundation')).toBeInTheDocument()
+
+        await user.unhover(trigger)
+        await act(() => vi.advanceTimersByTimeAsync(CLOSE_DELAY_MS * 2))
+        expect(screen.getByRole('dialog', {name: 'Técnico'})).toBeInTheDocument()
+        await user.click(trigger)
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        await user.click(trigger)
+        expect(await screen.findByRole('dialog', {name: 'Técnico'})).toBeInTheDocument()
+        await user.keyboard('{Escape}')
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('con el teclado se abre al llegar al botón y se cierra al salir; al tocarlo se abre y se queda', async () => {
+        serveReferences()
+        serveJobs([])
+        renderRoute('/trabajos', {session: loginAs('config.lector')})
+        const exporter = await screen.findByRole('region', {name: 'Exportar los perfiles de una vía'})
+        const trigger = await waitFor(() => formatButton(exporter, 'Básico'))
+
+        act(() => trigger.focus())
+        expect(await screen.findByRole('dialog', {name: 'Básico'})).toBeInTheDocument()
+        act(() => trigger.blur())
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        // Un dedo no «pasa por encima»: entrar y salir con él no abre ni cierra nada; tocar sí.
+        fireEvent.pointerOver(trigger, {pointerType: 'touch'})
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        fireEvent.click(trigger)
+        expect(await screen.findByRole('dialog', {name: 'Básico'})).toBeInTheDocument()
+        fireEvent.pointerOut(trigger, {pointerType: 'touch'})
+        await act(() => vi.advanceTimersByTimeAsync(CLOSE_DELAY_MS * 2))
+        expect(screen.getByRole('dialog', {name: 'Básico'})).toBeInTheDocument()
+    })
+
+    it('si el servicio no dice qué contiene cada formato, se elige por el nombre de siempre y se exporta igual, sin aviso', async () => {
+        serveReferences()
+        const jobs = []
+        serveJobs(jobs)
+        server.use(http.get(`${BASE}/profiles/jobs/export/formats`, () => HttpResponse.json({status: 500}, {status: 500})))
+        const exports = []
+        server.use(http.post(`${BASE}/profiles/jobs/export`, ({request}) => {
+            exports.push(new URL(request.url).search)
+            const accepted = job({type: 'PROFILE_EXPORT', trackId: 3, mapperType: 'default'})
+            jobs.unshift(accepted)
+            return HttpResponse.json(accepted, {status: 202})
+        }))
+        const {user} = renderRoute('/trabajos', {session: loginAs('config.lector')})
+        const exporter = await screen.findByRole('region', {name: 'Exportar los perfiles de una vía'})
+
+        expect(await within(exporter).findByText('No se ha podido leer qué contiene cada formato; se exporta igual.')).toBeInTheDocument()
+        expect(within(exporter).queryByRole('button', {name: /^Qué contiene/})).not.toBeInTheDocument()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+        await choose(user, exporter, 'Vía', 'TRACK 1 (EP4)')
+        await choose(user, exporter, 'Formato', 'default')
+        await user.click(within(exporter).getByRole('button', {name: 'Exportar'}))
+        await waitFor(() => expect(exports).toEqual(['?trackId=3&mapperType=default']))
+        await waitFor(() => expect(dataRows()).toHaveLength(1))
+    })
+
+    it('cada importación ofrece su plantilla con sus instrucciones: se descarga con el token y su nombre', async () => {
+        serveReferences()
+        serveJobs([])
+        const templates = []
+        for (const family of ['profiles', 'lovs']) {
+            server.use(http.get(`${BASE}/${family}/jobs/import/template`, ({request}) => {
+                templates.push([family, request.headers.get('authorization')])
+                const name = family === 'profiles' ? 'plantilla-maestro-perfiles.xlsx' : 'plantilla-catalogo-lov.xlsx'
+                return new HttpResponse('PK', {headers: {'Content-Type': XLSX, 'Content-Disposition': `attachment; filename="${name}"`}})
+            }))
+        }
+        const saved = captureDownloads()
+        const {user} = renderRoute('/trabajos', {session: loginAs('config.responsable')})
+
+        const profiles = await screen.findByRole('region', {name: 'Importar el maestro de perfiles'})
+        const lovs = screen.getByRole('region', {name: 'Importar el catálogo de LOV'})
+        expect(within(profiles).getByText('¿Cómo se prepara el fichero?')).toBeInTheDocument()
+
+        await user.click(within(profiles).getByRole('button', {name: 'Descargar la plantilla del maestro de perfiles'}))
+        await user.click(within(lovs).getByRole('button', {name: 'Descargar la plantilla del catálogo de LOV'}))
+
+        await waitFor(() => expect(saved).toEqual(['plantilla-maestro-perfiles.xlsx', 'plantilla-catalogo-lov.xlsx']))
+        expect(templates.map(([family]) => family)).toEqual(['profiles', 'lovs'])
+        expect(templates.every(([, authorization]) => authorization?.startsWith('Bearer '))).toBe(true)
     })
 })

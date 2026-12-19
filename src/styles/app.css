@@ -87,4 +87,232 @@
         background: rgba(255, 255, 255, 0.14);
         box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
     }
+
+    /*
+     * Lo que contiene un formato de exportacion (ExportFormatPopover), como el Popover de JobsView del
+     * backoffice: la cabecera en el verde de la barra, el cuerpo blanco que se desplaza si no cabe, y la
+     * tabla de columnas, que deja el ejemplo en su propia columna si hay sitio y debajo del nombre si no.
+     */
+    .mto-format-trigger {
+        align-self: flex-start;
+        padding-inline: 6px;
+    }
+
+    .mto-format-pop {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        container-type: inline-size;
+        border-color: var(--mantine-color-brand-2);
+    }
+
+    .mto-format-pop[data-position^='bottom'] .mto-format-pop__arrow {
+        background: #0b4a2d;
+        border-color: #0b4a2d;
+    }
+
+    .mto-format-pop__head {
+        flex: none;
+        padding: 14px 16px 12px;
+        background: var(--mto-header-bg);
+        border-bottom: 3px solid var(--mto-header-accent);
+        color: #fff;
+    }
+
+    .mto-format-pop__eyebrow {
+        font-size: var(--mantine-font-size-xs);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.72);
+    }
+
+    .mto-format-pop__title {
+        margin: 2px 0 0;
+        font-size: var(--mantine-font-size-lg);
+        font-weight: 700;
+        line-height: 1.25;
+        color: #fff;
+    }
+
+    .mto-format-pop__summary {
+        margin-top: 6px;
+        font-size: var(--mantine-font-size-sm);
+        line-height: 1.45;
+        color: rgba(255, 255, 255, 0.9);
+    }
+
+    .mto-format-pop__default {
+        flex: none;
+        color: var(--mantine-color-brand-9);
+    }
+
+    .mto-format-pop__body {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-height: 0;
+        max-height: min(62vh, 34rem);
+        padding: 14px 16px 16px;
+        overflow: auto;
+        overscroll-behavior: contain;
+    }
+
+    .mto-format-pop__fact {
+        background: var(--mantine-color-brand-0);
+        color: var(--mantine-color-brand-9);
+        box-shadow: inset 0 0 0 1px var(--mantine-color-brand-2);
+        font-weight: 600;
+    }
+
+    .mto-format-pop__section {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .mto-format-pop__label {
+        margin: 0;
+        font-size: var(--mantine-font-size-xs);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--mantine-color-brand-8);
+    }
+
+    .mto-format-pop__table-wrap {
+        border: 1px solid var(--mto-line);
+        border-radius: var(--mantine-radius-sm);
+        overflow: hidden;
+    }
+
+    .mto-format-pop__table {
+        font-size: var(--mantine-font-size-xs);
+        table-layout: auto;
+    }
+
+    .mto-format-pop__table thead th {
+        background: var(--mantine-color-brand-0);
+        color: var(--mantine-color-brand-9);
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .mto-format-pop__table tbody tr:nth-of-type(even) {
+        background: #f8fbf9;
+    }
+
+    .mto-format-pop__table td {
+        vertical-align: top;
+    }
+
+    .mto-format-pop__index {
+        width: 2ch;
+        color: var(--mantine-color-dimmed);
+        text-align: right;
+    }
+
+    .mto-format-pop__column {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: var(--mantine-radius-xs);
+        background: var(--mantine-color-brand-0);
+        color: var(--mantine-color-brand-9);
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .mto-format-pop__description {
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+    }
+
+    /* Un ejemplo no se parte por en medio de un numero: si es largo, la columna de la descripcion cede. */
+    .mto-format-pop__example-col {
+        overflow-wrap: normal;
+    }
+
+    .mto-format-pop__example {
+        color: var(--mantine-color-gray-7);
+    }
+
+    .mto-format-pop__example-inline {
+        display: none;
+        margin-top: 3px;
+        color: var(--mantine-color-gray-6);
+        overflow-wrap: anywhere;
+    }
+
+    @container (max-width: 26rem) {
+        .mto-format-pop__example-col {
+            display: none;
+        }
+
+        .mto-format-pop__example-inline {
+            display: block;
+        }
+    }
+
+    .mto-format-pop__order {
+        color: var(--mantine-color-gray-7);
+    }
+
+    .mto-format-pop__order svg {
+        flex: none;
+        margin-top: 1px;
+        color: var(--mantine-color-brand-7);
+    }
+
+    .mto-format-pop__sample {
+        margin: 0;
+        padding: 10px 12px;
+        border-radius: var(--mantine-radius-sm);
+        border-left: 3px solid var(--mantine-color-brand-5);
+        background: #0f2a1d;
+        color: #d9f3e3;
+        font-family: var(--mantine-font-family-monospace);
+        font-size: var(--mantine-font-size-xs);
+        line-height: 1.6;
+        white-space: pre;
+        overflow-x: auto;
+    }
+
+    .mto-format-pop__sample:focus-visible {
+        outline: 2px solid var(--mantine-color-brand-5);
+        outline-offset: 2px;
+    }
+
+    .mto-format-pop__notes {
+        padding: 10px 12px;
+        border-radius: var(--mantine-radius-sm);
+        background: var(--mto-page-bg);
+        color: var(--mantine-color-gray-7);
+    }
+
+    .mto-format-pop__bullet {
+        color: var(--mantine-color-brand-6);
+    }
+
+    /* La plantilla de una importacion: un recuadro verde claro dentro de su tarjeta, que se parte en linea
+       en una tarjeta estrecha. */
+    .mto-template-box {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        padding: 10px 12px;
+        border-radius: var(--mantine-radius-md);
+        background: var(--mantine-color-brand-0);
+        box-shadow: inset 0 0 0 1px var(--mantine-color-brand-1);
+    }
+
+    .mto-template-box__text {
+        flex: 1 1 12rem;
+        min-width: 0;
+    }
+
+    .mto-template-box__icon {
+        flex: none;
+        color: var(--mantine-color-brand-7);
+    }
 }
