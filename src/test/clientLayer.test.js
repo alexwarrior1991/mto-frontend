@@ -99,6 +99,7 @@ import {
     SessionExpiredError,
     TokenRejectedError,
     TooManyRequestsError,
+    UnansweredError,
     UnavailableError,
     ValidationError,
 } from '../api/errors.js'
@@ -547,7 +548,7 @@ import {
 } from '../api/users/users.js'
 import {createQueryClient} from '../app/queryClient.js'
 import {buildSession} from '../auth/session.js'
-import {errorMessage} from '../ui/errors/messages.js'
+import {errorMessage, OUTCOME_UNKNOWN} from '../ui/errors/messages.js'
 import {applyServerErrors, childErrorText, toFormPath} from '../ui/errors/serverValidation.js'
 import {formatDate, formatDateTime, formatDayTime, formatPercent, formatQuantity} from '../ui/format.js'
 import {parseTypedDate, parseTypedDateTime} from '../ui/typedDates.js'
@@ -698,7 +699,7 @@ describe('http.js: el plazo de una llamada', () => {
         vi.useRealTimers()
     })
 
-    it('sin respuesta en 20 s es un fallo de red con la referencia que se mando', async () => {
+    it('sin respuesta en 20 s no es un fallo de red: salio, y no se sabe si se hizo, con la referencia que se mando', async () => {
         useToken()
         const requests = record('post', '/api/stock/movements/outputs', silent)
         fakeDeadlines()
@@ -715,14 +716,32 @@ describe('http.js: el plazo de una llamada', () => {
 
         await vi.advanceTimersByTimeAsync(1)
         const error = await pending
-        expect(error).toBeInstanceOf(NetworkError)
+        expect(error).toBeInstanceOf(UnansweredError)
+        expect(error).not.toBeInstanceOf(NetworkError)
         expect(error.status).toBe(0)
         expect(error.reference).toBe(requests[0].headers.get('x-correlation-id'))
         expect(error.operation).toBe('POST /api/stock/movements/outputs')
-        expect(errorMessage(error)).toContain('No se ha podido contactar con el servidor')
+        // Como el 504 del gateway: no invita a reintentar.
+        expect(errorMessage(error)).toBe(OUTCOME_UNKNOWN)
+        expect(errorMessage(error)).not.toContain('vuelve a intentarlo')
+        expect(requests).toHaveLength(1)
     })
 
-    it('el plazo cubre tambien el cuerpo: una respuesta que se queda a medias es el mismo fallo', async () => {
+    it('lo que no llega a salir sigue siendo un fallo de red, que invita a reintentar', async () => {
+        useToken()
+        const requests = record('post', '/api/stock/movements/outputs', () => HttpResponse.error())
+        fakeDeadlines()
+
+        const error = await failure(apiFetch('/api/stock/movements/outputs', {method: 'POST', json: {}}))
+
+        expect(error).toBeInstanceOf(NetworkError)
+        expect(error).not.toBeInstanceOf(UnansweredError)
+        expect(error.reference).toBe(requests[0].headers.get('x-correlation-id'))
+        expect(errorMessage(error)).toBe('No se ha podido contactar con el servidor. Comprueba la conexión y vuelve a intentarlo.')
+        expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('el plazo cubre tambien el cuerpo: una respuesta que se queda a medias, por el plazo o cortada, tampoco se sabe si se hizo', async () => {
         useToken()
         // Las cabeceras llegan y el cuerpo no acaba. Con fetch simulado: cortar un cuerpo a medias a traves
         // de MSW deja en undici un error sin dueño.
@@ -739,9 +758,30 @@ describe('http.js: el plazo de una llamada', () => {
 
         const error = await failure(apiFetch('/api/stock/materials', {timeoutMs: 100}))
 
-        expect(error).toBeInstanceOf(NetworkError)
+        expect(error).toBeInstanceOf(UnansweredError)
         expect(error.reference).toBe(sent[0])
         expect(sent).toHaveLength(1)
+
+        // Sin que venza ningun plazo: las cabeceras llegaron y la conexion se corta con el cuerpo a medias.
+        const broken = (body) => vi.stubGlobal('fetch', async (_url, {headers}) => {
+            sent.push(headers.get('x-correlation-id'))
+            return new Response(new ReadableStream({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode(body))
+                    controller.error(new TypeError('terminated'))
+                },
+            }), {headers: {'Content-Type': 'application/json'}})
+        })
+        broken('{"content":[')
+        const cut = await failure(apiFetch('/api/stock/movements/outputs', {method: 'POST', json: {}}))
+        expect(cut).toBeInstanceOf(UnansweredError)
+        expect(cut.reference).toBe(sent[1])
+        expect(cut.cause).toBeInstanceOf(TypeError)
+        expect(errorMessage(cut)).toBe(OUTCOME_UNKNOWN)
+
+        const file = await failure(downloadFile('/api/maintenance/reports/progress', {query: {format: 'xlsx'}}))
+        expect(file).toBeInstanceOf(UnansweredError)
+        expect(sent).toHaveLength(3)
     })
 
     it('una llamada cancelada por su propia señal no es un fallo de red, ya hubiera salido o no', async () => {
@@ -799,8 +839,9 @@ describe('http.js: el plazo de una llamada', () => {
         await vi.advanceTimersByTimeAsync(FILE_TIMEOUT_MS - 1)
         expect(settled).toEqual([])
         await vi.advanceTimersByTimeAsync(1)
-        expect(await download).toBeInstanceOf(NetworkError)
-        expect(await upload).toBeInstanceOf(NetworkError)
+        expect(await download).toBeInstanceOf(UnansweredError)
+        expect(await upload).toBeInstanceOf(UnansweredError)
+        expect(errorMessage(await upload)).toBe(OUTCOME_UNKNOWN)
     })
 })
 
@@ -1213,6 +1254,7 @@ describe('ui/errors/messages.js: lo que se le dice a la persona', () => {
         expect(errorMessage(new SessionExpiredError(401))).toBe('La sesión ha caducado. Hay que volver a entrar.')
         expect(errorMessage(new TokenRejectedError(401))).toContain('audiencia')
         expect(errorMessage(new NetworkError(0))).toContain('No se ha podido contactar con el servidor')
+        expect(errorMessage(new UnansweredError(0))).toBe(OUTCOME_UNKNOWN)
         expect(errorMessage(new ApiError(500, {problem: problem({detail: 'NPE'})}))).toBe('Error inesperado (500). NPE')
         expect(errorMessage(new TooManyRequestsError(429))).toBe('Error inesperado (429).')
         expect(errorMessage(new Error('otra cosa'))).toBe('Error inesperado.')
@@ -1608,6 +1650,8 @@ describe('queryClient.js: un fallo se avisa en un solo sitio', () => {
         expect(retry(0, new NetworkError(0))).toBe(true)
         expect(retry(1, new NetworkError(0))).toBe(false)
         expect(retry(0, new UnavailableError(503))).toBe(false)
+        // Un plazo vencido si salio: se avisa a la primera, sin otros 20 s de espera.
+        expect(retry(0, new UnansweredError(0))).toBe(false)
     })
 })
 

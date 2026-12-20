@@ -194,10 +194,25 @@ export class UnavailableError extends ApiError {
     }
 }
 
-/** Sin respuesta: la red, el servidor de esta aplicacion caido, o el plazo de la llamada vencido. */
+/**
+ * La peticion no llego a salir: sin red, el servidor de esta aplicacion caido o sin resolver, o Keycloak que
+ * no contesta al renovar el token (la llamada ni se mando). Nadie pudo hacer nada: vale reintentar.
+ */
 export class NetworkError extends ApiError {
     get name() {
         return 'NetworkError'
+    }
+}
+
+/**
+ * La peticion salio y no hubo respuesta: vencio el plazo de la llamada, o la respuesta se corto con el cuerpo
+ * a medias. El servicio pudo hacerla, como tras el 504 del gateway: messages.js lo dice igual («no se sabe
+ * si la operación se hizo»), con el X-Correlation-Id que se mando, y nada lo reintenta solo. Es el
+ * UnansweredApiException del backoffice.
+ */
+export class UnansweredError extends ApiError {
+    get name() {
+        return 'UnansweredError'
     }
 }
 

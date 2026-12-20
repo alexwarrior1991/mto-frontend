@@ -50,8 +50,9 @@ export default function UserSessionsPanel({userId, canRevoke}) {
                             rowLabel={(session) => `Revocar la sesión offline de ${sessionName(session)}`} rowTooltip="Revocar esta sesión offline"
                             onRevoke={(session) => revoke(() => revokeOfflineSession(userId, session.id), 'Sesión offline revocada')}/>
             <Text size="sm" c="dimmed">
-                Una sesión offline la abre un token con offline_access. Sobrevive a cerrar las sesiones normales y a desactivar al
-                usuario (volver a activarlo la recupera); solo revocándola aquí deja de valer.
+                Una sesión offline la abre un token con offline_access. Sigue abierta tras cerrar las sesiones normales (eso solo
+                deja sin renovar los tokens emitidos antes de ese momento) y tras desactivar al usuario (volver a activarlo la
+                recupera); solo revocándola aquí deja de valer del todo.
             </Text>
             {confirming === 'normal' && (
                 <ConfirmModal title="Cerrar todas las sesiones" confirmLabel="Cerrar todas" loading={revoking.isPending}
