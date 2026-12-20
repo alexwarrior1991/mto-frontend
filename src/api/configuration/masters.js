@@ -113,6 +113,15 @@ export function trackSchematic(trackId, {signal} = {}) {
     return apiFetch(`${base('tracks')}/${trackId}/schematic`, {signal})
 }
 
+/**
+ * La ficha de un perfil: {profile, position, count, previous, next}. El perfil viene con la forma de su detalle;
+ * position (desde 1) y count son su puesto en el orden físico de su vía, y previous y next, el perfil de antes y
+ * el de después ({id, profileId, kp}), o null en los extremos. Un perfil sin vía es el 1 de 1.
+ */
+export function profileSheet(id, {signal} = {}) {
+    return apiFetch(`${base('profiles')}/${id}/sheet`, {signal})
+}
+
 /** Las empresas a las que apunta el companyId de un paquete. Son de solo lectura en el servicio. */
 export function listBusinessEntities({signal} = {}) {
     return apiFetch(`${prefixOf('mto-configuration')}/business-entities`, {signal})

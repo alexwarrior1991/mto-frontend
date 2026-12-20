@@ -7,6 +7,7 @@ import {
 import {ASSET_TYPE} from '../../api/maintenance/enums.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
+import {BRAND} from '../../ui/brand.js'
 import ConfirmModal from '../../ui/ConfirmModal.jsx'
 import DataTable from '../../ui/DataTable.jsx'
 import {formatDateTime, formatQuantity, yesNo} from '../../ui/format.js'
@@ -133,7 +134,7 @@ export default function InspectionTemplatesPage({title}) {
             {switching && (
                 <ConfirmModal title={`${switching.active ? 'Activar' : 'Desactivar'} ${versionLabel(switching.template)}`}
                               confirmLabel={switching.active ? 'Activar' : 'Desactivar'} cancelLabel="Volver"
-                              confirmColor={switching.active ? 'blue' : 'red'} onConfirm={confirmSwitch} onClose={() => setSwitching(null)}>
+                              confirmColor={switching.active ? BRAND : 'red'} onConfirm={confirmSwitch} onClose={() => setSwitching(null)}>
                     {switchWarning(switching, activeTemplateOf(rows, switching.template.assetType))}
                 </ConfirmModal>
             )}

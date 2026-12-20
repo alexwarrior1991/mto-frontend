@@ -12,7 +12,9 @@ import {signIn} from './keycloak.js'
  * El esquema se mira dos veces. Primero vacío, y después con un perfil y su ménsula que
  * config.responsable pone por la API (el editor de perfiles es largo y lo prueban sus tests de vista).
  * Con el perfil se dibuja un poste, en la SPA y en el backoffice, con lo que devuelve el servicio: el
- * código, el estado, el KP y el tipo de la ménsula.
+ * código, el estado, el KP y el tipo de la ménsula. Y en Perfiles, elegidos su paquete y su vía, sale con su KP en
+ * km+m y abre su ficha, con su dibujo y sin anterior ni siguiente: es el único de su vía; la misma ficha, en el
+ * backoffice.
  *
  * El perfil se borra al acabar. Su estado y su tipo de ménsula son entradas fijas de sus catálogos
  * (E2E-OK y E2E-PT): se crean la primera vez y se reutilizan después, porque el servicio no borra una
@@ -34,7 +36,8 @@ const BACKOFFICE_URL = process.env.E2E_BACKOFFICE_URL ?? 'http://localhost:8085'
 const FIRST_VISIT = {timeout: 60_000}
 /** El perfil del esquema, con lo que el dibujo escribe de él. */
 const PROFILE = {code: `E2E-P-${SUFFIX}`, kp: '12.345', status: 'E2E-OK', armType: 'E2E-PT'}
-const DRAWN = [PROFILE.code, PROFILE.status, `KP ${PROFILE.kp}`, PROFILE.armType]
+// El KP, como en el layout: kilómetro y metros.
+const DRAWN = [PROFILE.code, PROFILE.status, '0+012.345', PROFILE.armType]
 
 function menu(page) {
     return page.getByRole('navigation', {name: 'Menú principal'})
@@ -112,10 +115,15 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
     await openMaster(page, 'Estaciones')
     await page.getByRole('button', {name: 'Nuevo'}).click()
     const newStation = page.getByRole('dialog', {name: 'Alta de estación'})
-    await newStation.getByRole('textbox', {name: 'Nombre'}).fill(stationName)
+    await newStation.getByRole('textbox', {name: 'Código'}).fill(stationName)
+    await newStation.getByRole('textbox', {name: 'Nombre'}).fill(`Estación ${stationName}`)
     await choose(page, newStation, 'Paquete de ejecución', packageName)
     await newStation.getByRole('button', {name: 'Guardar'}).click()
     await expect(newStation).toBeHidden()
+    // Elegido su paquete, la lista trae solo la suya, con su código y su nombre completo.
+    await choose(page, page, 'Paquete', packageName)
+    await expect(page.getByRole('table', {name: 'Estaciones'}).getByRole('row')).toHaveCount(2)
+    await expect(page.getByRole('row').filter({hasText: stationName})).toContainText(`Estación ${stationName}`)
 
     await openMaster(page, 'Vías')
     await page.getByRole('button', {name: 'Nuevo'}).click()
@@ -127,13 +135,24 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
     await newTrack.getByRole('button', {name: 'Guardar'}).click()
     await expect(newTrack).toBeHidden()
 
+    // Sus filtros, en el servicio: su paquete, su estación (de las del paquete) y, todavía, sin perfiles.
+    await choose(page, page, 'Paquete', packageName)
+    await choose(page, page, 'Estación', `${stationName} (${packageName})`)
+    await page.getByRole('combobox', {name: 'Perfiles'}).click()
+    await page.getByRole('option', {name: 'Sin perfiles', exact: true}).click()
+    await expect(page.getByRole('table', {name: 'Vías'}).getByRole('row')).toHaveCount(2)
+    await expect(page.getByRole('cell', {name: trackName, exact: true})).toBeVisible()
+    await page.getByRole('combobox', {name: 'Perfiles'}).click()
+    await page.getByRole('option', {name: 'Todas', exact: true}).click()
+
     await page.getByRole('textbox', {name: 'Buscar'}).fill(trackName)
     await expect(page.getByRole('cell', {name: trackName, exact: true})).toBeVisible()
     await expect(page.getByRole('cell', {name: `${stationName} (${packageName})`})).toBeVisible()
     await page.getByRole('button', {name: `Esquema ${trackName}`}).click()
     const schematic = page.getByRole('dialog', {name: `Esquema · ${trackName} (${packageName})`})
     await expect(schematic.getByText('Esta vía no tiene perfiles: no hay nada que dibujar.')).toBeVisible()
-    await expect(schematic).toContainText(`Estaciones: ${stationName}`)
+    // La estación se nombra con su código y su nombre completo, como en la banda del dibujo.
+    await expect(schematic).toContainText(`Estaciones: ${stationName} (Estación ${stationName})`)
     await schematic.getByRole('button', {name: 'Cerrar'}).last().click()
     await expect(schematic).toBeHidden()
 
@@ -147,7 +166,8 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
         // al guardar el perfil, así que lo que se ve ya es lo nuevo.
         await page.getByRole('button', {name: `Esquema ${trackName}`}).click()
         const drawn = page.getByRole('dialog', {name: `Esquema · ${trackName} (${packageName})`})
-        await expect(drawn).toContainText(`1 perfil · 1 ménsula · 0 seccionadores · 0 aisladores · Estaciones: ${stationName}`)
+        await expect(drawn).toContainText(
+            `1 perfil · 1 ménsula · 0 seccionadores · 0 aisladores · Estaciones: ${stationName} (Estación ${stationName})`)
         const drawing = drawn.getByRole('img', {name: `Esquema de la vía ${trackName}`})
         await expect(drawing.locator('[data-kind="pole"]')).toHaveCount(1)
         await expect(drawing.locator('[data-kind="arm"]')).toHaveCount(1)
@@ -176,12 +196,51 @@ test('un paquete, una estación y una vía de usar y tirar: alta, esquema vacío
         await expect(backoffice.getByText('1 via', {exact: true})).toBeVisible()
         await backoffice.locator(`#schematic-${created.track.id}`).click()
         await expect(backoffice.locator('#schematic-summary')).toHaveText(
-            `1 perfil · 1 mensula · 0 seccionadores · 0 aisladores · Estaciones: ${stationName}`)
+            `1 perfil · 1 mensula · 0 seccionadores · 0 aisladores · Estaciones: ${stationName} (Estación ${stationName})`)
         await expect(backoffice.locator(`#pole-${profile.id}`)).toHaveCount(1)
         for (const text of DRAWN) {
             await expect(backoffice.getByText(text, {exact: true})).toBeVisible()
         }
         await backoffice.close()
+
+        // En Perfiles, por su paquete y su vía: el perfil con su KP en km+m, y su ficha, con su dibujo; es el único de su vía.
+        await openMaster(page, 'Perfiles')
+        await choose(page, page, 'Paquete', packageName)
+        await choose(page, page, 'Vía', `${trackName} (${packageName})`)
+        await expect(page.getByRole('table', {name: 'Perfiles'}).getByRole('row')).toHaveCount(2)
+        await expect(page.getByRole('cell', {name: '0+012.345', exact: true})).toBeVisible()
+        await page.getByRole('button', {name: `Ficha de ${PROFILE.code} (kp 0+012.345)`}).click()
+        const sheet = page.getByRole('dialog', {name: `Perfil ${PROFILE.code} · KP 0+012.345`})
+        await expect(sheet).toContainText('Perfil 1 de 1 de la vía')
+        await expect(sheet.getByRole('img', {name: `Sección del perfil ${PROFILE.code}`})).toBeVisible()
+        await expect(sheet.getByRole('button', {name: 'Perfil anterior'})).toBeDisabled()
+        await expect(sheet.getByRole('button', {name: 'Perfil siguiente'})).toBeDisabled()
+        await expect(sheet.getByRole('table', {name: 'Datos del perfil'})).toContainText(PROFILE.status)
+        await expect(sheet.getByRole('table', {name: 'Ménsulas'})).toContainText(PROFILE.armType)
+        await sheet.getByRole('button', {name: 'Cerrar'}).last().click()
+        await expect(sheet).toBeHidden()
+
+        // La misma ficha en el backoffice, desde su lista de perfiles (buscado por su código, que es único).
+        const [profiles] = await Promise.all([
+            context.waitForEvent('page'),
+            page.getByRole('link', {name: 'Abrir en el backoffice'}).click(),
+        ])
+        await expect(profiles.getByRole('heading', {name: 'Perfiles', level: 2})).toBeVisible(FIRST_VISIT)
+        const profileSearch = profiles.locator('input[placeholder="Buscar"]')
+        await profileSearch.fill(`${PROFILE.code}-NADA`)
+        await expect(profiles.getByText('0 perfiles', {exact: true})).toBeVisible()
+        await profileSearch.fill(PROFILE.code)
+        await expect(profiles.getByText('1 perfil', {exact: true})).toBeVisible()
+        await expect(profiles.getByText('0+012.345', {exact: true})).toBeVisible()
+        await profiles.locator(`#sheet-${profile.id}`).click()
+        await expect(profiles.getByText(`Perfil ${PROFILE.code} · KP 0+012.345`, {exact: true})).toBeVisible()
+        await expect(profiles.locator('#profile-sheet-position')).toHaveText('1 / 1')
+        await expect(profiles.locator('#profile-sheet-previous')).toBeDisabled()
+        await expect(profiles.locator('#profile-sheet-next')).toBeDisabled()
+        await expect(profiles.locator('#profile-sheet-drawing svg')).toHaveAttribute('aria-label', `Seccion del perfil ${PROFILE.code}`)
+        await expect(profiles.locator('#profile-sheet-cantilevers')).toContainText(PROFILE.armType)
+        await profiles.close()
+        await openMaster(page, 'Vías')
     } finally {
         if (profile) {
             await api.delete(`/api/configuration/profiles/${profile.id}`)
@@ -229,10 +288,14 @@ test('un punto de acceso de usar y tirar: alta en pantalla en su vía, en la lis
         await editor.getByRole('button', {name: 'Guardar'}).click()
         await expect(editor).toBeHidden()
 
-        await page.getByRole('textbox', {name: 'Buscar'}).fill(accessName)
+        // Se encuentra eligiendo su paquete y una de sus vías, y su KP va en km+m.
+        await choose(page, page, 'Paquete', packageName)
+        await choose(page, page, 'Vía', `${trackName} (${packageName})`)
+        await expect(page.getByRole('table', {name: 'Accesos a vía'}).getByRole('row')).toHaveCount(2)
         const row = page.getByRole('row').filter({hasText: accessName})
         await expect(row).toContainText(`${trackName} (${packageName})`)
         await expect(row).toContainText('Acceso preparado')
+        await expect(row.getByRole('cell', {name: '0+900.1', exact: true})).toBeVisible()
 
         // El mismo punto en la lista del backoffice, a la que lleva «Abrir en el backoffice».
         const [backoffice] = await Promise.all([
@@ -244,6 +307,7 @@ test('un punto de acceso de usar y tirar: alta en pantalla en su vía, en la lis
         expect(backoffice.url().startsWith(BACKOFFICE_URL)).toBe(true)
         await search.fill(accessName)
         await expect(backoffice.getByText(accessName, {exact: true})).toBeVisible()
+        await expect(backoffice.getByText('0+900.1', {exact: true})).toBeVisible()
         await backoffice.close()
 
         await deleteNamed(page, accessName, 'acceso a vía', 'Borrado')

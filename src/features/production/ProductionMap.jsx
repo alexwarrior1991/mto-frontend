@@ -1,16 +1,17 @@
 import {useId} from 'react'
 import {MAP_STATE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
+import {FONT_FAMILY} from '../../ui/brand.js'
 import {
     bandOf, CANTILEVER_STEP, cantileversOf, colorsOf, deviceSlots, deviceTitle, deviceX, dropperXs, geometryOf, labelledPoles, LANE_HEIGHT, MAST_OFFSET,
     messengerPath, poleTitle, segmentsOf, spanShape, spanTitle, STATE_COLORS, wireRunTitle,
 } from './productionMap.js'
 import {quantityText, ratioText, ratioValue} from './productionTexts.js'
 
-const SANS = 'sans-serif'
+const SANS = FONT_FAMILY
 const TEXT = Object.freeze({
     code: {fontFamily: SANS, fontSize: 11, fontWeight: 600, fill: 'currentColor', textAnchor: 'middle'},
-    kp: {fontFamily: 'monospace', fontSize: 10, fill: 'currentColor', opacity: 0.75, textAnchor: 'middle'},
+    kp: {fontFamily: FONT_FAMILY, fontSize: 10, fill: 'currentColor', opacity: 0.75, textAnchor: 'middle'},
     span: {fontFamily: SANS, fontSize: 9, fill: 'currentColor', opacity: 0.6, textAnchor: 'middle'},
     band: {fontFamily: SANS, fontSize: 11, fontWeight: 600, fill: '#212529', textAnchor: 'middle'},
     device: {fontFamily: SANS, fontSize: 9, fontWeight: 600, fill: 'currentColor', textAnchor: 'middle'},

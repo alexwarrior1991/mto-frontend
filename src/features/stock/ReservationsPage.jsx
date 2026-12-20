@@ -5,6 +5,7 @@ import {isActiveReservation, RESERVATION_STATUS, reservationRevisionsPath} from 
 import {referenceLabel} from '../../api/stock/values.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
+import {BRAND} from '../../ui/brand.js'
 import ConfirmModal from '../../ui/ConfirmModal.jsx'
 import {formatDateTime, formatQuantity} from '../../ui/format.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
@@ -31,12 +32,12 @@ const COLUMNS = Object.freeze([
 /** Los tres cambios de una reserva activa que se confirman, cada uno su llamada. */
 const ACTIONS = Object.freeze({
     consume: Object.freeze({
-        verb: 'Consumir', confirm: 'Consumir', color: 'blue', done: 'Reserva consumida',
+        verb: 'Consumir', confirm: 'Consumir', color: BRAND, done: 'Reserva consumida',
         text: 'El material sale del almacén: baja el físico además del reservado, y queda una salida en el libro, sin referencia '
             + 'ni notas. Para dejarlas, «Salida con esta reserva».',
     }),
     release: Object.freeze({
-        verb: 'Liberar', confirm: 'Liberar', color: 'blue', done: 'Reserva liberada',
+        verb: 'Liberar', confirm: 'Liberar', color: BRAND, done: 'Reserva liberada',
         text: 'El material vuelve al disponible sin ningún movimiento.',
     }),
     cancel: Object.freeze({

@@ -23,8 +23,8 @@ independientes**; la infraestructura local (Keycloak, el gateway, los servicios)
 (`keycloak/mto-realm.json` y `mto-realm-local.json`, con la misma edición en los dos), no en este
 repositorio.
 
-⚠️ Solo licencias libres (MIT, Apache-2.0, BSD…). Nada con versión de pago (MUI X Pro, AG Grid
-Enterprise, Highcharts…); `src/test/app.test.js` recorre el lock y falla si aparece.
+⚠️ Solo licencias libres (MIT, Apache-2.0, BSD…, y OFL-1.1 para las fuentes). Nada con versión de pago
+(MUI X Pro, AG Grid Enterprise, Highcharts…); `src/test/app.test.js` recorre el lock y falla si aparece.
 
 Documentación y comentarios en castellano, código en inglés, commits en castellano. Estilo: el de
 `.editorconfig` (4 espacios, sin punto y coma, comillas simples, `{x}` sin espacios), que es el que
@@ -87,7 +87,9 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `lovRef`, `CLEARED_LOV_REF`) y `configuration/jobs.js` (los trabajos en segundo plano: `JOB_TYPE`
   y `JOB_STATUS` tolerantes, `JOB_FAMILIES` y `familyOf`, `isTerminal`, `isDownloadable`,
   `hasErrorReport`, los lanzadores `importProfiles`, `importLovs`, `exportProfiles` y `republish`,
-  `listJobs`, `getJob` por familia, `downloadJobFile` y `rejectedJobOf`, el trabajo de un 429).
+  `listJobs`, `getJob` por familia, `downloadJobFile` y `rejectedJobOf`, el trabajo de un 429;
+  `downloadImportTemplate`, la plantilla de cada importación, y `exportFormats`, lo que contiene cada
+  formato de exportación).
   `users/` es `mto-users`: `users/users.js` (el port de `UsersClient`, de sus DTO y de `TakeOut`: la
   búsqueda `searchUsers` con `first`/`max`, que rechaza antes de llamar lo que el servicio rechazaría;
   el alta, la modificación, `setUserEnabled`, el borrado, la contraseña, el correo de acciones, las
@@ -186,19 +188,24 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   dentro), `RequirePermission.jsx`, `sessionExpired.js` y `SessionExpiredModal.jsx`.
 - `app/` — la composición: `AppProviders.jsx` (Mantine → configuración → OIDC → `AuthGate` → React
   Query → sesión → router), `runtimeConfig.js` (`/config.json`), `queryClient.js` (el aviso de error
-  global), `theme.js`, **`routeTable.js`** (todas las rutas del backoffice, con su título, sus
+  global), `theme.js` (el tema de Mantine: el verde de la marca como `primaryColor`, JetBrains Mono, las
+  esquinas y las sombras, y las clases de la barra, el menú y los títulos, que pinta `src/styles/app.css`),
+  **`routeTable.js`** (todas las rutas del backoffice, con su título, sus
   permisos y su entrada de menú), `pages.js` (la pantalla de cada ruta: todas tienen la suya),
   `routes.js`, `router.js`, `RouteScreen.jsx`, `navigation.js` (el menú: un grupo con una sola entrada
   visible es esa entrada, como enlace), `layout/` (`RootLayout`,
   `AppHeader` con «Abrir en el backoffice» y la campana, `MainMenu`) y `pages/` (Inicio con el
   diagnóstico y las sondas, sin permiso, no existe, error de ruta, error fatal).
-- `ui/` — lo compartido, que no conoce los módulos: `errors/` (`messages.js`, la tabla de `UiErrors`;
+- `ui/` — lo compartido, que no conoce los módulos: `brand.js` (la marca: `FONT_FAMILY`, `BRAND_GREENS` y
+  `BRAND`, el nombre del verde en el tema; la usan el tema y los dibujos en SVG, que no heredan la letra),
+  `errors/` (`messages.js`, la tabla de `UiErrors`;
   `notifyError.js`; `serverValidation.js`, el port de `ServerValidation`; `saveErrors.js`, lo que hace un
   editor cuando el servicio dice que no: cada error en su campo y el diálogo abierto; `ErrorNotice.jsx`),
   `format.js` (también `shortId`, el `#id` de lo que no se sabe nombrar), `usePageTitle.js`, `FullPageMessage.jsx`, `ForbiddenNotice.jsx`, `notifySuccess.js`
   (el aviso verde de tres segundos), `ConfirmModal.jsx` (confirmar lo que no se deshace),
   `ServerDataTable.jsx` (la lista paginada en el servidor: orden de una columna asc → desc → sin
-  orden, `Pagination` y acciones por fila; si la página pedida ya no existe, vuelve a la última que hay), `DataTable.jsx` (una lista que ya está entera en la
+  orden, `Pagination` y acciones por fila; si la página pedida ya no existe, vuelve a la última que hay; con
+  `stickyActions`, la de los maestros, la columna de acciones va fija a la derecha, como en el backoffice), `DataTable.jsx` (una lista que ya está entera en la
   pantalla, sin paginar), `RowActionButton.jsx` (una acción de fila con su nombre completo,
   «Modificar VIA 1»), `TriStateFilter.jsx` (todo, sí o no; «todo» no viaja), `LazyTabs.jsx` (el port
   de `LazyPanel`: pestañas que piden sus datos la primera vez que se abren y no al reelegirlas),
@@ -231,7 +238,11 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     las propiedades llamadas como los campos del servicio;
   - `ChildrenTable` (los hijos que el editor gestiona), `CantileverModal`, `SwitchModal` y
     `ProfilePicker` (un perfil buscado en el servidor);
-  - `TrackSchematicModal`, `SchematicSvg` y `schematicLayout.js` (las cuentas puras del dibujo);
+  - `TrackSchematicModal` (a pantalla completa en un móvil, con su escala), `SchematicSvg` y `schematicLayout.js` (las
+    cuentas puras del dibujo en planta: a qué lado va cada poste y dónde va cada rótulo para que ningún texto pise a otro);
+  - `ProfileSheetModal` (la ficha de un perfil, con sus flechas a los vecinos de su vía), `ProfileDrawing` y
+    `profileDrawing.js` (las cuentas puras de su sección a escala y de sus cotas) y `profileSheet.js` (lo que dice la
+    ficha fuera del dibujo);
   - `masterResources.js`, `references.js` (nombres de las referencias y `#id`), `formValues.js` (de
     DTO a formulario y vuelta, y `optionalDecimal`, una cifra con su columna), `useMasters.js` (listas,
     escrituras y referencias), `useCatalogues.js` (varios catálogos para los desplegables, con la caché
@@ -243,13 +254,14 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
 
   `jobs/` es el port de `ui/jobs`:
   - `JobsPage` (el port de `JobsView`): los lanzadores que permite la sesión y el historial;
-  - `LauncherCard` (el marco, una región con nombre) y `ExportCard`, `ImportCard` (las dos
-    importaciones, con `FileInput` y el tope de 20 MB) y `RepublishCard`;
+  - `LauncherCard` (el marco, una región con nombre) y `ExportCard` (con `ExportFormatPopover`, lo que
+    contiene el formato elegido), `ImportCard` (las dos importaciones, con su plantilla, `FileInput` y
+    el tope de 20 MB) y `RepublishCard`;
   - `JobHistory` (la lista del servicio con sus filtros, «Descargar» y «Errores») y `JobErrorsModal`;
   - `sessionJobs.js` (el port de `JobLog`: los trabajos de la pestaña con su etiqueta y su último
     estado, en memoria, leídos con `useSyncExternalStore`), `useJobs.js` (`useJobList`, la vuelta de
-    seguimiento con su sondeo y el aviso al terminar, y `useLaunchJob`, el 202 y el 429) y
-    `jobTexts.js` (etiquetas, progreso y recuentos).
+    seguimiento con su sondeo y el aviso al terminar, `useLaunchJob`, el 202 y el 429, y
+    `useExportFormats`) y `jobTexts.js` (etiquetas, progreso y recuentos, y las etiquetas de un formato).
 
   `users/` es el port de `ui/users`:
   - `UsersPage` (el port de `UsersView`): la lista paginada en el servidor, con la búsqueda, el
@@ -478,6 +490,15 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   `insertAdjacentHTML` y `document.write`. El esquema de vía es SVG de React y el `payload` de la
   actividad, texto. Un enlace que llega de un servicio: si es interno empieza por una sola `/`; si es
   `http(s)` se abre en otra pestaña con `noopener`; cualquier otro esquema se descarta.
+- **El estilo es uno en las dos aplicaciones: verde y blanco, con JetBrains Mono.** La barra, verde oscuro
+  con la letra blanca y su raya verde clara, va a todo lo ancho; el menú, blanco, y lo elegido, verde claro
+  con su raya a la izquierda; el fondo, casi blanco, y los títulos, verde oscuro. La letra (OFL-1.1) se sirve
+  desde la aplicación (`@fontsource-variable/jetbrains-mono`, importada en `main.jsx`): la CSP solo admite
+  fuentes del mismo origen, y `app.test.js` vigila que ninguna hoja pida nada fuera. El verde y la letra
+  viven en `ui/brand.js` y nada más: lo que no tiene color propio (confirmar algo que no se borra, una barra
+  de avance) usa `BRAND`, y los estados siguen con el suyo. El backoffice lleva los mismos valores en su
+  `styles.css`, y la página de login de Keycloak, en el tema `mto` de `mto-platform`
+  (`keycloak/themes/mto/login/resources/css/mto.css`): un cambio aquí se lleva a los dos.
 - **Una fila se abre con doble clic o con su botón; un clic no abre nada**, como en el backoffice:
   el clic sirve para seleccionar o copiar, y el botón de la fila, con su nombre completo, es lo que
   llega con el teclado. En los catálogos y los maestros, el doble clic abre el editor si se puede
@@ -542,7 +563,7 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     enseñan pero no se cambian desde el perfil, y viajan como se leyeron: no son hijos del perfil
     (`MASTER_CHILDREN`), el servicio los ignora al escribirlo, y el vínculo es de cada seccionador y se
     cambia en su editor (su `profileId`, opcional: los de los pórticos de subestación y los de puesta a
-    tierra no están en un poste). El esquema de vía dibuja los de un poste uno encima de otro, y su
+    tierra no están en un poste). El esquema de vía dibuja los de un poste uno tras otro hacia fuera, y su
     resumen cuenta seccionadores, no postes. Uno sin poste lleva su
     propio `kp` (texto, comprobado y recortado como el del perfil) y su `trackId`; con poste el KP es
     el del perfil, así que elegirlo lo vacía y viaja a `null`, como en el backoffice. La vía no: con
@@ -553,6 +574,68 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     que no sea la suya lo dice el servicio, en ese campo. Su `stationId` es opcional (uno en plena vía, en una zona
     neutra o en una subestación no es de ninguna); que sin estación esté en un poste o con su vía
     propia lo dice el servicio, con un 400 sobre la estación.
+  - Una estación tiene su código (`name`: MOM, el que nombran las vías, los seccionadores y el maestro) y
+    su nombre completo (`fullName`, `V34` de `mto-configuration`: Modi'n Merkaz, opcional; vacío viaja a
+    `null`). Su lista (`StationsPage`) los enseña en «Código» y «Nombre», ordenables, y su búsqueda mira
+    los dos. «Paquete», junto a «Recargar», filtra en el servicio por el id del paquete
+    (`executionPackageId`): las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería
+    las del EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
+  - **Las vías se filtran arriba, todo en el servicio** (`TracksPage`): el texto, «Paquete»
+    (`executionPackageId`), «Estación» (`stationId`; con un paquete elegido, entre las suyas, y cambiar de
+    paquete la conserva si el nuevo la tiene y la vacía si no), «Estado» (`enabled`) y «Perfiles»
+    (`hasProfiles`: con alguno sin borrar, o sin ninguno). Lo que no se elige no viaja. `MasterPage` le da a
+    cada filtro los valores de todos y cómo cambiar varios a la vez (`render(valor, cambiar, valores,
+    cambiarVarios)`), para que uno acote a otro.
+  - **Los perfiles se eligen por paquete y por vía, y cada uno abre su ficha** (`ProfilesPage`). Arriba,
+    «Paquete» (`executionPackageId`), «Vía» (`trackId`; con un paquete elegido, entre las suyas, y cambiar de
+    paquete la conserva si el nuevo la tiene y la vacía si no) y «Estado», todo en el servicio. Sin orden
+    elegido la lista sale en el **orden físico** de cada vía, el del servicio (`orderInTrack`, `kp`, `id`), que
+    también desempata un orden pedido. Cada fila dice lo principal: identificador, KP en km+m («17+525»,
+    `formatKp`; también en el nombre de un perfil, `profileLabel`), vía, tipo de poste, los tipos de sus ménsulas,
+    sus seccionamientos, el vano y el estado, y ofrece «Ficha de …» también a quien solo lee.
+  - **La ficha de un perfil es la de `GET /profiles/{id}/sheet`** (`ProfileSheetModal`): el perfil con la forma
+    de su detalle, su puesto en el orden físico de su vía y su anterior y su siguiente. Las flechas (y ← y → del
+    teclado, `useHotkeys`) piden la ficha del vecino (`fetchQuery`) y pasan a él cuando llega: mientras tanto, y si no
+    llega (un vecino que ya no existe: «Ese perfil ya no existe.»), se sigue viendo la de antes, como en el backoffice;
+    en el primero no hay anterior y en el último, siguiente. Enseña su sección dibujada (`ProfileDrawing`), sus datos con sus
+    catálogos, sus medidas y una fila por ménsula. Un 404 se avisa («Ese perfil ya no existe.») y lo dice la
+    ventana. En un móvil ocupa la pantalla entera, el dibujo va encima de los datos y no se encoge por debajo de
+    lo que se lee: se desplaza.
+  - **La sección de un perfil es a escala y con las unidades del maestro** (`profileDrawing.js`, README_API.md
+    §4 bis de `mto-configuration`): la vía (carriles a 1.435), el poste con su cara a `poleGaugeLocation` mm del
+    eje, su base `railPoleDistance` mm por debajo del carril (un mástil, con su macizo) o, con el desnivel
+    negativo, por encima (un soporte de túnel o de muro), y la ménsula a `heightCantileverSupport` mm de la base;
+    cada ménsula (hasta tres, cada una con su color y su número) con su tubo, su tirante, su tubo de atirantado y
+    su brazo hasta el hilo, a `cwHeight` m, con el sustentador `catenaryHeight` m más arriba y el descentramiento
+    (`stagger`, **en cm**) respecto al eje: negativo hacia el poste (atirantada, el brazo sale del lado del poste)
+    y positivo hacia el otro (empujada, el tubo pasa el hilo y el brazo vuelve). Las cotas van en columnas (las
+    del poste a la izquierda, una por ménsula a la derecha) y en filas abajo (la distancia al poste y cada
+    descentramiento), así que ningún texto pisa a otro (lo comprueba una prueba con tres ménsulas, un túnel, lo
+    que falta y lo que se sale). Lo que el perfil no trae se dibuja con un valor típico, a trazos y sin cota; lo
+    que se sale de lo razonable, en el tope y con su valor de verdad en la cota. El maestro no dice a qué lado
+    está el poste: se dibuja a la izquierda.
+  - **El esquema de una vía es en planta, como el layout, y no pisa ningún texto** (`schematicLayout.js`,
+    `SchematicSvg`). La catenaria vista desde arriba: la vía en horizontal con sus dos carriles y el hilo de
+    contacto en zigzag (lo que se aparta en cada ménsula sale de su `stagger`, en cm, `staggerOffset`: 3 cm por
+    px, hasta 12, hacia el poste el negativo; la segunda ménsula de dos postes seguidos, otro hilo a trazos, como
+    en un solape). Los postes van debajo de la vía (`sideOf`): el maestro no dice a qué lado está cada uno, y
+    `railPoleDistance` es un desnivel, no un lado; el reparto sabe ponerlos a los dos (`schematicLayout(…,
+    {sideOf})`). Cada poste, con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor de la leyenda, uno tras otro)
+    y su bloque, con el código junto a la vía como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en
+    km+m como `formatKp`, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada
+    con la de los demás postes de su lado. Dos postes del mismo lado se separan hasta que caben sus bloques fila
+    a fila (aunque haya otro del otro lado entre ellos); a los dos lados no se estorban. Entre dos postes, en
+    azul, el vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. El aislador es una
+    doble barra sobre la vía en su KP entre sus vecinos, y su rótulo va al otro lado (el de menos postes), una
+    línea por dato, dentro de su vano y lo más cerca de su marca sin pisar al de al lado (`spreadLabels`), con su
+    línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`, con su
+    tramo de KP) es una banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se
+    pisan; la que no se sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es
+    monoespaciada, así que el ancho de un texto sale de sus caracteres (`textWidth`), y todo texto lleva un
+    halo. Una prueba dibuja una vía apretada, con sus estaciones, y comprueba que no se
+    tocan las cajas de sus textos ni las de los postes y los seccionadores. La ventana ocupa la pantalla entera
+    en un móvil, y el dibujo se ve a su tamaño real, de la mitad al doble («Alejar», «Acercar», «Tamaño real»)
+    o ajustado al ancho, con desplazamiento en las dos direcciones.
   - Un punto de acceso a la vía (`infraestructura/accesos`, `V28`) es un maestro más, sin hijos: su vía
     es obligatoria y su estación no; su tipo (`PREPARED_ACCESS`, `LEVEL_CROSSING`, `DEPOT`) y su lado
     (`LEFT`, `RIGHT`, `BOTH`) vuelven como se leyeron, también uno que esta pantalla no conoce. Sus
@@ -561,7 +644,11 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     negativos, con tres decimales como mucho, y la latitud y la longitud (`numeric(9,6)`, ±90 y ±180,
     seis decimales) van juntas, y el error cae en la que falta, como el 400 del servicio. Un nombre
     repetido en su vía es el 409 `BUS-002`, con el diálogo abierto. Se republica acotado por vía,
-    como los perfiles.
+    como los perfiles. Su lista (`TrackAccessPointsPage`) **se elige por paquete y por vía, como los
+    perfiles**: arriba, «Paquete» (`executionPackageId`), «Vía» (`trackId`; con un paquete elegido,
+    entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no), «Tipo» y
+    «Estado», todo en el servicio. Sin orden elegido salen vía a vía y por KP, el orden del servicio,
+    que también desempata un orden pedido; el KP va en km+m («110+176», `formatKp`).
   - Borrar es lógico, y la confirmación de cada maestro dice lo que pasa (`deleteWarning`, con
     `goesWith` y `blockedBy` de `masterResources.js`): un perfil se lleva sus ménsulas y los brazos de
     ellas, y un aislador, sus agujas; y un maestro del que cuelga algo vivo (un paquete con vías o
@@ -1036,6 +1123,27 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   - El fichero se pide por familia e id con el token (`downloadJobFile`); nunca el `downloadUrl` ni el
     `Location` del servicio. Una exportación se descarga `COMPLETED`; una importación también
     `COMPLETED_WITH_ERRORS`, porque su fichero es el informe. Un 410 pide relanzar el trabajo.
+- **Cómo se prepara una importación y qué trae una exportación lo dice el servicio**, como en el
+  backoffice, con la misma definición con la que lee o escribe; aquí no se copia ninguna columna.
+  - Cada tarjeta de importación ofrece su plantilla («¿Cómo se prepara el fichero?», «Plantilla
+    (.xlsx)»; `downloadImportTemplate`, `GET /{familia}/jobs/import/template`, con `config-read`): un
+    libro con una hoja de instrucciones (los pasos, las reglas, las hojas en el orden en que se cargan y
+    sus columnas con su formato y un ejemplo) y las hojas que lee el importador con su cabecera. Se
+    descarga con el token, como cualquier fichero, y su fallo se avisa.
+  - El formato de exportar se elige por su título, con lo que es debajo de cada opción y del campo, y
+    «Qué contiene «…»» abre su detalle (`ExportFormatPopover`, `GET /profiles/jobs/export/formats`, una
+    vez por pantalla): la cabecera en el verde de la barra, el fichero en etiquetas (CSV, el separador,
+    la codificación, la cabecera, el `N/A`), las columnas en orden en una tabla (qué es y un ejemplo), el
+    orden de las filas, cómo empieza el fichero en un recuadro oscuro que se desplaza en horizontal, y
+    sus notas.
+  - Se abre al pasar el ratón por el botón (y se cierra al salir, con un momento para llegar al
+    recuadro), al enfocarlo con el teclado (y se cierra al salir de él) y al tocarlo, que lo deja fijo
+    hasta tocarlo otra vez, tocar fuera o Escape; pulsarlo con el ratón también lo fija. Un dedo no
+    «pasa por encima» (`pointerType`). Va en un portal, por encima de todo: debajo del botón o encima si
+    no cabe, nunca más ancho que la pantalla ni más alto que lo que queda de ella (el cuerpo se
+    desplaza), y en un recuadro estrecho el ejemplo de cada columna va bajo su nombre (una consulta de
+    contenedor, `styles/app.css`). Si el servicio no dice los formatos, se eligen por su nombre de
+    siempre, se dice en la tarjeta sin aviso y se exporta igual.
 - **Un usuario se modifica con lo que cambió, y la lista se pide como la pide Keycloak.**
   - El `PUT` de `mto-users` es parcial: `null` no toca, `''` vacía, y los atributos van enteros o no
     van (`changedUserRequest`, contra lo leído). El nombre de usuario y `enabled` no viajan nunca
@@ -1138,7 +1246,8 @@ imagen de este commit construida desde el checkout, la publicada de cada hermano
 necesita y no recorre en pantalla (un token del password grant local, y `/api` por el origen de la
 SPA): así valen en una plataforma recién levantada. `coexistence.spec.js` salta al backoffice y vuelve,
 con la misma ruta, su filtro y el mismo SSO (también el organigrama), e `infrastructure.spec.js` dibuja
-el esquema de su vía con un perfil y su ménsula en las dos aplicaciones, y da de alta en pantalla un
+el esquema de su vía con un perfil y su ménsula en las dos aplicaciones, abre la ficha de ese perfil (elegidos su paquete y
+su vía en la SPA) en las dos, y da de alta en pantalla un
 punto de acceso en una vía de usar y tirar que sale en la lista de las dos aplicaciones. También pone por la API una vía con
 un perfil y un punto de acceso: «Borrar» no la borra y avisa de qué cuelga, y «Borrar la vía entera», con su nombre
 escrito, se la lleva con todo lo suyo (solo en la SPA). `resources.spec.js` crea un

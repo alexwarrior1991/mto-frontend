@@ -1,3 +1,4 @@
+import {Select} from '@mantine/core'
 import {IconChartBar, IconTimeline, IconTrashX} from '@tabler/icons-react'
 import {useQueryClient} from '@tanstack/react-query'
 import {useState} from 'react'
@@ -9,6 +10,7 @@ import {yesNo} from '../../ui/format.js'
 import RowActionButton from '../../ui/RowActionButton.jsx'
 import TriStateFilter from '../../ui/TriStateFilter.jsx'
 import {trackProgressPath} from '../links.js'
+import {toId, toOption} from './formValues.js'
 import {MASTERS, nameOf} from './masterResources.js'
 import MasterPage from './MasterPage.jsx'
 import TrackEditor from './TrackEditor.jsx'
@@ -17,8 +19,11 @@ import TrackWholeDeleteModal from './TrackWholeDeleteModal.jsx'
 import {useReferenceCatalog} from './useMasters.js'
 
 /**
- * infraestructura/vias: cada vía con su paquete, las estaciones que atraviesa y si está activa. Cada
- * fila ofrece su esquema, también a quien solo lee: es una consulta. Con production-read ofrece además
+ * infraestructura/vias: cada vía con su paquete, las estaciones que atraviesa y si está activa. Arriba,
+ * sus filtros, todos en el servicio: el texto, el paquete y la estación (por su id: las del EP6 y
+ * ninguna más; con un paquete elegido, la estación se elige entre las suyas, y cambiar de paquete la
+ * conserva si el nuevo la tiene), el estado y si tiene perfiles. Cada fila ofrece su esquema, también
+ * a quien solo lee: es una consulta. Con production-read ofrece además
  * «Avance», que lleva al avance de la obra en esa vía (produccion/vias/:trackId).
  *
  * «Borrar» no borra una vía de la que cuelga algo (409 BUS-002, con qué y cuánto). Para eso está, con
@@ -59,12 +64,43 @@ export default function TracksPage() {
         },
         {key: 'enabled', label: 'Activa', sortField: 'enabled', render: (row) => yesNo(row.enabled)},
     ]
-    const filters = [{
-        key: 'enabled',
-        render: (value, onChange) => (
-            <TriStateFilter label="Estado" labels={['Todas', 'Activas', 'Inactivas']} value={value} onChange={onChange}/>
-        ),
-    }]
+    const stationsOf = (packageId) => (packageId === null ? references.stationOptions : references.stationOptionsIn(packageId))
+    const filters = [
+        {
+            key: 'executionPackageId',
+            render: (value, onChange, values, setFilters) => (
+                <Select label="Paquete" w={200} searchable clearable nothingFoundMessage="No hay ninguno"
+                        data={references.packageOptions} value={toOption(value)}
+                        onChange={(option) => {
+                            // La estación elegida se queda si el paquete nuevo la sigue ofreciendo; si no, se vacía.
+                            const packageId = toId(option)
+                            const keeps = values.stationId === null
+                                || stationsOf(packageId).some((station) => station.value === toOption(values.stationId))
+                            setFilters(keeps ? {executionPackageId: packageId} : {executionPackageId: packageId, stationId: null})
+                        }}/>
+            ),
+        },
+        {
+            key: 'stationId',
+            render: (value, onChange, values) => (
+                <Select label="Estación" w={220} searchable clearable nothingFoundMessage="No hay ninguna"
+                        data={stationsOf(values.executionPackageId)} value={toOption(value)}
+                        onChange={(option) => onChange(toId(option))}/>
+            ),
+        },
+        {
+            key: 'enabled',
+            render: (value, onChange) => (
+                <TriStateFilter label="Estado" labels={['Todas', 'Activas', 'Inactivas']} value={value} onChange={onChange}/>
+            ),
+        },
+        {
+            key: 'hasProfiles',
+            render: (value, onChange) => (
+                <TriStateFilter label="Perfiles" labels={['Todas', 'Con perfiles', 'Sin perfiles']} value={value} onChange={onChange}/>
+            ),
+        },
+    ]
 
     return (
         <>

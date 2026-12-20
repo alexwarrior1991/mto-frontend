@@ -2,7 +2,9 @@ import {MutationObserver} from '@tanstack/react-query'
 import {delay, http, HttpResponse} from 'msw'
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {
+    downloadImportTemplate,
     downloadJobFile,
+    exportFormats,
     exportProfiles,
     fallbackFileName,
     familyOf,
@@ -80,6 +82,7 @@ import {
     masterBody,
     masterFilter,
     masterRevisionsPath,
+    profileSheet,
     trackSchematic,
     updateMaster,
 } from '../api/configuration/masters.js'
@@ -1758,6 +1761,21 @@ describe('configuration/masters.js: los maestros de infraestructura', () => {
         expect(companies[0].headers.get('authorization')).toBe('Bearer token-1')
     })
 
+    it('la ficha de un perfil: GET /profiles/{id}/sheet, con el perfil, su puesto en la vía y sus dos vecinos', async () => {
+        useToken()
+        const sheets = record('get', '/api/configuration/profiles/7/sheet', () => HttpResponse.json({
+            profile: {id: 7, profileId: '17-1.20', kp: '17525.000', trackId: 3, cantilevers: [{id: 21, stagger: -30}]},
+            position: 2, count: 3, previous: {id: 6, profileId: '17-1.19', kp: '17473.500'}, next: null,
+        }))
+
+        const sheet = await profileSheet(7)
+
+        expect(sheets).toHaveLength(1)
+        expect(sheets[0].headers.get('authorization')).toBe('Bearer token-1')
+        expect(sheet).toMatchObject({position: 2, count: 3, next: null, previous: {id: 6, profileId: '17-1.19', kp: '17473.500'}})
+        expect(sheet.profile.cantilevers[0].stagger).toBe(-30)
+    })
+
     it('una vía se borra entera con cascade=true, y el 409 de lo que cuelga trae su detalle y sus dependents', async () => {
         useToken()
         const detail = 'No se puede borrar la vía: tiene 412 perfiles y 3 seccionadores. Bórralos antes, o borra la vía entera con todo lo suyo: '
@@ -2064,6 +2082,31 @@ describe('configuration/jobs.js: los trabajos en segundo plano', () => {
             expect(saved).toEqual(['perfiles-VIA-1-basic.csv', `informe-catalogo-lov-${JOB}.json`])
         })
 
+        it('la plantilla de cada importación se pide con el token, con el nombre del servicio o el de reserva', async () => {
+            useToken('token-template')
+            const profiles = record('get', '/api/configuration/profiles/jobs/import/template', () => new HttpResponse('PK', {
+                headers: {'Content-Type': XLSX_MIME, 'Content-Disposition': 'attachment; filename="plantilla-maestro-perfiles.xlsx"'},
+            }))
+            const lovs = record('get', '/api/configuration/lovs/jobs/import/template', () => new HttpResponse('PK', {
+                headers: {'Content-Type': XLSX_MIME},
+            }))
+            Object.defineProperty(URL, 'createObjectURL', {value: vi.fn(() => 'blob:mto/2'), configurable: true})
+            Object.defineProperty(URL, 'revokeObjectURL', {value: vi.fn(), configurable: true})
+            const saved = []
+            vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+                saved.push(this.download)
+            })
+
+            await expect(downloadImportTemplate('profiles')).resolves.toBe('plantilla-maestro-perfiles.xlsx')
+            await expect(downloadImportTemplate('lovs')).resolves.toBe('plantilla-catalogo-lov.xlsx')
+            await expect(downloadImportTemplate('republish')).rejects.toThrow('No hay plantilla')
+
+            expect(profiles).toHaveLength(1)
+            expect(profiles[0].headers.get('authorization')).toBe('Bearer token-template')
+            expect(lovs).toHaveLength(1)
+            expect(saved).toEqual(['plantilla-maestro-perfiles.xlsx', 'plantilla-catalogo-lov.xlsx'])
+        })
+
         it('un 410 es un fichero que ya no está: se pide relanzar el trabajo', async () => {
             useToken()
             server.use(http.get(`/api/configuration/profiles/jobs/${JOB}/file`, () => HttpResponse.json(
@@ -2077,6 +2120,30 @@ describe('configuration/jobs.js: los trabajos en segundo plano', () => {
             expect(error.status).toBe(410)
             expect(errorMessage(error)).toBe('El fichero ya no está en el servicio: vuelve a lanzar el trabajo.')
         })
+    })
+
+    it('lo que contiene cada formato de exportación se lee del servicio, y lo que le falta se completa', async () => {
+        useToken()
+        const formats = record('get', '/api/configuration/profiles/jobs/export/formats', () => HttpResponse.json([
+            {
+                name: 'basic', title: 'Básico', summary: 'El perfil, su KP y su vía.', defaultFormat: true,
+                columns: [{name: 'profileId', description: 'El identificador del perfil.', example: '17-1.20'}, {name: 'kp'}, {}],
+                fileType: 'CSV (.csv)', separator: ';', encoding: 'UTF-8, sin BOM', headerRow: true, missingValue: 'N/A',
+                rowOrder: 'Por KP.', sample: 'profileId;kp;track\n17-1.20;17858.000;VIA 1', notes: ['Sin comillas.', 7],
+            },
+            {name: 'technical'},
+            {title: 'Sin nombre'},
+        ]))
+
+        const read = await exportFormats()
+
+        expect(formats).toHaveLength(1)
+        expect(read.map((format) => format.name)).toEqual(['basic', 'technical'])
+        expect(read[0]).toMatchObject({title: 'Básico', defaultFormat: true, separator: ';', sample: 'profileId;kp;track\n17-1.20;17858.000;VIA 1',
+            notes: ['Sin comillas.']})
+        expect(read[0].columns).toEqual([{name: 'profileId', description: 'El identificador del perfil.', example: '17-1.20'},
+            {name: 'kp', description: '', example: ''}])
+        expect(read[1]).toMatchObject({title: 'technical', summary: '', defaultFormat: false, columns: [], headerRow: true, notes: []})
     })
 
     it('un 429 trae el trabajo rechazado y cuándo reintentar; un cuerpo que no es un trabajo no se convierte en uno', async () => {

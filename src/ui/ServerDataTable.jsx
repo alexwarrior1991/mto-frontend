@@ -24,15 +24,18 @@ const CONTROL_LABELS = Object.freeze({
  * @param {Array<{key: string, label: string, sortField?: string, render: Function, width?: number}>} columns
  * @param {{field: string, direction: 'asc'|'desc'}|null} sort
  * @param {Function|null} [rowActions] fila → acciones; con ella la columna de acciones existe siempre
+ * @param {boolean} [stickyActions] la columna de acciones, fija a la derecha: con muchas columnas la tabla se desplaza
+ *     en horizontal, y los botones de cada fila se ven sin desplazarla (los maestros, como MasterView del backoffice)
  */
 export default function ServerDataTable({
     ariaLabel, columns, rows, loading = false, emptyText, sort, onSortChange,
     page, pageSize, totalElements, onPageChange, rowActions = null, onRowDoubleClick = null,
-    rowKey = (row) => row.id, minWidth = 720,
+    rowKey = (row) => row.id, minWidth = 720, stickyActions = false,
 }) {
     const totalPages = Math.max(1, Math.ceil((totalElements ?? 0) / pageSize))
     const columnCount = columns.length + (rowActions ? 1 : 0)
     const changeSort = (field) => onSortChange(nextSort(sort, field))
+    const actionsClass = stickyActions ? 'mto-sticky-actions' : undefined
     // Solo con una respuesta que diga que hay filas: sin datos (cargando, o un fallo) no se sabe cuántas páginas hay.
     const outOfRange = !loading && rows.length === 0 && (totalElements ?? 0) > 0 && page > totalPages
     useEffect(() => {
@@ -50,7 +53,7 @@ export default function ServerDataTable({
                             {columns.map((column) => (column.sortField
                                 ? <SortableHeader key={column.key} column={column} sort={sort} onSort={changeSort}/>
                                 : <Table.Th key={column.key} w={column.width}>{column.label}</Table.Th>))}
-                            {rowActions && <Table.Th w={1}><VisuallyHidden>Acciones</VisuallyHidden></Table.Th>}
+                            {rowActions && <Table.Th w={1} className={actionsClass}><VisuallyHidden>Acciones</VisuallyHidden></Table.Th>}
                         </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
@@ -66,7 +69,7 @@ export default function ServerDataTable({
                         {rows.map((row) => (
                             <Table.Tr key={rowKey(row)} onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row) : undefined}>
                                 {columns.map((column) => <Table.Td key={column.key}>{column.render(row)}</Table.Td>)}
-                                {rowActions && <Table.Td><Group gap={4} wrap="nowrap">{rowActions(row)}</Group></Table.Td>}
+                                {rowActions && <Table.Td className={actionsClass}><Group gap={4} wrap="nowrap">{rowActions(row)}</Group></Table.Td>}
                             </Table.Tr>
                         ))}
                     </Table.Tbody>

@@ -1,7 +1,7 @@
 import {notifications} from '@mantine/notifications'
 import {keepPreviousData, useMutation, useQuery} from '@tanstack/react-query'
 import {useEffect, useSyncExternalStore} from 'react'
-import {getJob, isTerminal, JOB_STATUS, listJobs, rejectedJobOf} from '../../api/configuration/jobs.js'
+import {exportFormats, getJob, isTerminal, JOB_STATUS, listJobs, rejectedJobOf} from '../../api/configuration/jobs.js'
 import {TooManyRequestsError} from '../../api/errors.js'
 import {notifyApiError, notifyMessages} from '../../ui/errors/notifyError.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
@@ -126,4 +126,18 @@ export function useLaunchJob(onLaunched) {
         launch: (label, call, onAccepted) => mutation.mutate({label, call, onAccepted}),
         launching: mutation.isPending,
     }
+}
+
+/**
+ * Lo que contiene cada formato de exportación, que el servicio describe con la misma lista con la que
+ * escribe: se pide una vez por pantalla. Su fallo no se avisa: la tarjeta lo dice en su sitio y se
+ * exporta igual, con los nombres de siempre.
+ */
+export function useExportFormats() {
+    return useQuery({
+        queryKey: jobsKey('export-formats'),
+        queryFn: ({signal}) => exportFormats({signal}),
+        staleTime: Infinity,
+        meta: {notifyError: false},
+    })
 }

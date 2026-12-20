@@ -4,6 +4,7 @@ import {useState} from 'react'
 import {REPAIR_KIND, REPAIR_STATUS} from '../../api/resources/enums.js'
 import {repairActions} from '../../api/resources/repairs.js'
 import {unitLabel} from '../../api/resources/values.js'
+import {BRAND} from '../../ui/brand.js'
 import ConfirmModal from '../../ui/ConfirmModal.jsx'
 import DataTable from '../../ui/DataTable.jsx'
 import {formatDate, formatDateTime, formatQuantity, yesNo} from '../../ui/format.js'
@@ -99,7 +100,7 @@ export default function VehicleRepairsPanel({vehicle, canWrite}) {
             {confirming && (
                 <ConfirmModal title={`${TRANSITIONS[confirming.transition].verb} ${confirming.repair.code} de ${unitLabel(vehicle)}`}
                               confirmLabel={TRANSITIONS[confirming.transition].confirm} cancelLabel="Volver"
-                              confirmColor={confirming.transition === 'cancel' ? 'red' : 'blue'} loading={transition.isPending}
+                              confirmColor={confirming.transition === 'cancel' ? 'red' : BRAND} loading={transition.isPending}
                               onConfirm={run} onClose={() => setConfirming(null)}>
                     {transitionText(confirming.transition, confirming.repair)}
                 </ConfirmModal>
