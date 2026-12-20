@@ -1,6 +1,7 @@
 import {act, screen, waitFor, within} from '@testing-library/react'
-import {http, HttpResponse} from 'msw'
-import {describe, expect, it} from 'vitest'
+import {delay, http, HttpResponse} from 'msw'
+import {describe, expect, it, vi} from 'vitest'
+import {DEFAULT_TIMEOUT_MS} from '../api/http.js'
 import {P} from '../auth/permissions.js'
 import {parseBulkLines} from '../features/catalogues/bulkLines.js'
 import {renderRoute} from './render.jsx'
@@ -174,6 +175,31 @@ describe('el catalogo de la ruta', () => {
             'El servicio no ha contestado a tiempo. No se sabe si la operación se hizo: compruébalo antes de repetirla.')).toBeInTheDocument()
         expect(screen.getByText('Referencia: corr-504')).toBeInTheDocument()
         expect(screen.queryByText(/Inténtalo/)).not.toBeInTheDocument()
+    })
+
+    it('una lectura sin respuesta en su plazo se avisa una vez como «no se sabe si se hizo», con la referencia que se mando, y no se repite sola', async () => {
+        const sent = []
+        server.use(http.get(STATUSES, async ({request}) => {
+            sent.push(request.headers.get('x-correlation-id'))
+            await delay('infinite')
+        }))
+        vi.useFakeTimers({shouldAdvanceTime: true})
+        try {
+            renderRoute('/catalogos/profile-statuses', {session: loginAs('config.lector')})
+            await waitFor(() => expect(sent).toHaveLength(1))
+            await act(() => vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS))
+
+            expect(await screen.findByText(
+                'El servicio no ha contestado a tiempo. No se sabe si la operación se hizo: compruébalo antes de repetirla.')).toBeInTheDocument()
+            expect(screen.getByText(`Referencia: ${sent[0]}`)).toBeInTheDocument()
+            expect(screen.queryByText(/No se ha podido contactar/)).not.toBeInTheDocument()
+            expect(screen.getByText('No se ha podido leer el catálogo.')).toBeInTheDocument()
+            // Un plazo vencido no se reintenta: serian otros 20 s antes de avisar.
+            await act(() => vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS))
+            expect(sent).toHaveLength(1)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 
     it('cambiar de catalogo empieza de cero: su titulo, su lectura y sin el filtro del anterior', async () => {

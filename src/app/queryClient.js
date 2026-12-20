@@ -32,7 +32,10 @@ export function createQueryClient({notify = notifyApiError} = {}) {
         }),
         defaultOptions: {
             queries: {
-                // Solo se reintenta lo que no llego a ningun sitio; un 4xx o un 5xx ya es una respuesta.
+                // Solo se reintenta lo que no llego a salir (NetworkError); un 4xx o un 5xx ya es una respuesta.
+                // Un plazo vencido (UnansweredError) tampoco: repetir una lectura seria seguro, pero quien
+                // no contesto en 20 s (mas que los 15 s del gateway) rara vez contesta a la segunda, y el
+                // aviso llegaria a los 40 s. Se avisa a la primera y la pantalla ofrece volver a pedirlo.
                 retry: (failureCount, error) => error instanceof NetworkError && failureCount < 1,
                 refetchOnWindowFocus: false,
                 staleTime: 30_000,

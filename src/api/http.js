@@ -1,6 +1,6 @@
 import {CORRELATION_HEADER, newCorrelationId} from './correlation.js'
 import {parseJsonExact} from './decimals.js'
-import {decodeErrorResponse, NetworkError, SessionExpiredError, TokenRejectedError} from './errors.js'
+import {decodeErrorResponse, NetworkError, SessionExpiredError, TokenRejectedError, UnansweredError} from './errors.js'
 
 /**
  * La unica puerta hacia la API. El navegador solo llama a /api de su mismo origen: en desarrollo lo
@@ -15,7 +15,8 @@ const API_PREFIX = '/api/'
 /**
  * El plazo de una llamada, de mandarla a acabar de leer su respuesta. 20 s, el read-timeout del backoffice
  * hacia el gateway: por encima de los 15 s que el gateway espera a un servicio, para que su 503 o su 504
- * (que dicen si la peticion llego a salir) lleguen antes. Si vence, nadie ha contestado: NetworkError.
+ * (que dicen si la peticion llego a salir) lleguen antes. Si vence, la peticion salio y nadie ha contestado:
+ * UnansweredError, que se dice como ese 504 («no se sabe si la operación se hizo»), no como la red caida.
  */
 export const DEFAULT_TIMEOUT_MS = 20_000
 
@@ -86,11 +87,21 @@ export async function apiFetch(path, options = {}) {
         if (!attempt.response.ok) {
             throw await decodeErrorResponse(attempt.response, {correlationId: attempt.correlationId, operation})
         }
-        const body = await readBody(attempt.response, options.responseType ?? 'json', operation)
+        const current = attempt
+        // El plazo tambien cubre leer el cuerpo. Si vence a mitad, o la respuesta se corta sin acabar, la
+        // peticion ya se hizo y no se sabe con que resultado: no es la red caida de antes de salir.
+        const cut = (cause) => {
+            current.deadline.check(operation, current.correlationId, cause)
+            if (options.signal?.aborted || cause?.name === 'AbortError') {
+                return cause
+            }
+            return new UnansweredError(0, {correlationId: current.correlationId, operation, cause})
+        }
+        const body = await readBody(attempt.response, options.responseType ?? 'json', operation, cut)
         // Quien manda Prefer: respond-async necesita saber si le contestaron lo de siempre (200) o la operación (202).
         return options.withStatus ? {status: attempt.response.status, body} : body
     } catch (error) {
-        // El plazo tambien cubre leer el cuerpo: si vence a mitad, lo que falla es la lectura.
+        // Tambien el cuerpo de un error: si el plazo vence mientras se lee, lo que falla es la lectura.
         attempt.deadline.check(operation, attempt.correlationId, error)
         throw error
     } finally {
@@ -100,7 +111,7 @@ export async function apiFetch(path, options = {}) {
 
 /**
  * El plazo de un intento y la cancelacion de quien llama, en una sola señal para fetch. Son dos cosas
- * distintas al terminar: si vence el plazo, nadie contesto (NetworkError, que se avisa); si cancela quien
+ * distintas al terminar: si vence el plazo, nadie contesto (UnansweredError, que se avisa); si cancela quien
  * llama (React Query, al desmontarse la pantalla o cambiar la consulta), sale su AbortError, que no se avisa.
  */
 function startDeadline(options) {
@@ -122,10 +133,10 @@ function startDeadline(options) {
     }
     return {
         signal: controller.signal,
-        /** Si el plazo vencio, lanza el NetworkError de esta llamada, con la referencia que se mando. */
+        /** Si el plazo vencio, lanza el UnansweredError de esta llamada, con la referencia que se mando. */
         check(operation, correlationId, cause) {
             if (timedOut && !outer?.aborted) {
-                throw new NetworkError(0, {correlationId, operation, cause})
+                throw new UnansweredError(0, {correlationId, operation, cause})
             }
         },
         done() {
@@ -187,11 +198,13 @@ async function send(url, method, token, options) {
         return {response, correlationId, deadline}
     } catch (error) {
         deadline.done()
-        // El plazo vencido es no haber tenido respuesta, como la red caida. No se sabe si la peticion llego.
+        // El plazo vencido no es la red caida: la peticion se mando y pudo llegar. No se sabe si se hizo.
         deadline.check(operation, correlationId, error)
         if (options.signal?.aborted || error?.name === 'AbortError') {
             throw error
         }
+        // fetch falla antes del plazo y sin respuesta: no hay red, no se resuelve el nombre o el servidor de
+        // esta aplicacion rechaza la conexion. No llego a salir, y vale reintentar.
         throw new NetworkError(0, {correlationId, operation, cause: error})
     }
 }
@@ -223,14 +236,21 @@ function acceptFor(responseType) {
     return '*/*'
 }
 
-async function readBody(response, responseType, operation) {
+async function readBody(response, responseType, operation, cut) {
     if (responseType === 'none') {
         return null
     }
-    if (responseType === 'blob') {
-        return {blob: await response.blob(), headers: response.headers}
+    const received = async (read) => {
+        try {
+            return await read()
+        } catch (cause) {
+            throw cut(cause)
+        }
     }
-    const text = await response.text()
+    if (responseType === 'blob') {
+        return {blob: await received(() => response.blob()), headers: response.headers}
+    }
+    const text = await received(() => response.text())
     if (responseType === 'text') {
         return text
     }

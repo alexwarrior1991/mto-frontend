@@ -7,6 +7,7 @@ import {
     SessionExpiredError,
     TokenRejectedError,
     TooManyRequestsError,
+    UnansweredError,
     UnavailableError,
     ValidationError,
 } from '../../api/errors.js'
@@ -26,6 +27,11 @@ export function errorMessage(error) {
     }
     if (error instanceof NetworkError) {
         return 'No se ha podido contactar con el servidor. Comprueba la conexión y vuelve a intentarlo.'
+    }
+    // La peticion salio y nadie contesto en su plazo (o la respuesta se corto): pudo hacerse, como tras el
+    // 504 del gateway, y se dice igual. Reintentar sin mirar podria hacerla dos veces.
+    if (error instanceof UnansweredError) {
+        return OUTCOME_UNKNOWN
     }
     if (error instanceof SessionExpiredError) {
         return 'La sesión ha caducado. Hay que volver a entrar.'
@@ -293,7 +299,10 @@ function unavailableMessage(error) {
     return 'El servicio no está disponible ahora mismo.' + retryIn(error)
 }
 
-/** Lo que se dice de un 504: no se sabe si la operación se hizo. Como en el backoffice. */
+/**
+ * Lo que se dice de un 504 y de una llamada que salio y se quedo sin respuesta en su plazo: no se sabe si la
+ * operación se hizo. Como en el backoffice.
+ */
 export const OUTCOME_UNKNOWN = 'El servicio no ha contestado a tiempo. No se sabe si la operación se hizo: '
     + 'compruébalo antes de repetirla.'
 

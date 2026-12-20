@@ -618,9 +618,14 @@ y un 504 sin él si salió y no hubo respuesta (ver *Desplegar*).
 
 **El plazo de una llamada.** Ninguna llamada a la API espera sin límite: `apiFetch` da 20 s a cada una,
 de mandarla a acabar de leer la respuesta, los mismos que el backoffice espera al gateway y por encima
-de los 15 s que el gateway espera a un servicio, para que su 503 o su 504 lleguen antes. Si vencen, se
-dice como la red caída («No se ha podido contactar con el servidor…»), con su referencia. Las descargas
-y la subida de una importación tienen dos minutos, porque lo que tarda es el fichero. Una llamada que
+de los 15 s que el gateway espera a un servicio, para que su 503 o su 504 lleguen antes. Las descargas
+y la subida de una importación tienen dos minutos, porque lo que tarda es el fichero. Si el plazo vence
+(o la respuesta se corta con el cuerpo a medias), la petición ya había salido y el servicio pudo hacerla:
+no se dice como la red caída sino como el 504 del gateway, «El servicio no ha contestado a tiempo. No se
+sabe si la operación se hizo: compruébalo antes de repetirla.», con su referencia (el `X-Correlation-Id`
+que se mandó), y una consulta no se repite sola. «No se ha podido contactar con el servidor. Comprueba la
+conexión y vuelve a intentarlo.» queda para lo que no llegó a salir (sin red, conexión rechazada, o
+Keycloak que no contesta al renovar el token), que una consulta sí reintenta una vez. Una llamada que
 cancela la propia pantalla (al salir de ella) no es un fallo y no se avisa.
 
 ## Desplegar

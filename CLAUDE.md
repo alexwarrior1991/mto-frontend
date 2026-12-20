@@ -63,7 +63,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   minutos, para lo que mueve un fichero; el token le llega con `configureHttp`), `errors.js` (los cinco formatos
   de error y la jerarquía `ApiError`: `ValidationError` 400/422, `SessionExpiredError` y
   `TokenRejectedError` 401, `ForbiddenError`, `NotFoundError`, `ConflictError`,
-  `TooManyRequestsError` 429 con el cuerpo, `UnavailableError` 502/503/504, `NetworkError`),
+  `TooManyRequestsError` 429 con el cuerpo, `UnavailableError` 502/503/504, `NetworkError`, lo que no llegó a salir, y `UnansweredError`, lo que salió y
+  se quedó sin respuesta),
   `correlation.js`, `paging.js` (las tres formas de paginar, y `toPageParams` y `toOffsetParams`, de
   la página de la pantalla a la del servicio; `sortWithTieBreak`, el orden con su desempate: el id
   en `mto-stock`, `mto-maintenance` y `mto-resources`, la fecha o la secuencia en `mto-notification`), `enums.js`
@@ -465,13 +466,27 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   `onError` de `queryClient.js`; quien lo trata él mismo lo dice con `meta: {notifyError: false}`
   (los formularios, que llevan los errores a sus campos con `applyServerErrors` y dejan el diálogo
   abierto; la campana, cuyo fallo no avisa).
-- **Ninguna llamada espera sin plazo, y un plazo vencido es no haber tenido respuesta.** `apiFetch` da a
+- **Ninguna llamada espera sin plazo, y un plazo vencido no es la red caída: la petición salió y no se
+  sabe si se hizo.** `apiFetch` da a
   cada intento 20 s (`DEFAULT_TIMEOUT_MS`, el `read-timeout` del backoffice hacia el gateway: por encima
   de los 15 s del gateway hacia los servicios, para que su 503 o su 504 lleguen antes), de mandarlo a
-  acabar de leer el cuerpo. Si vence, es un `NetworkError` con la referencia que se mandó, como el
-  `UnreachableApiException` del backoffice. Una descarga (`download.js`) y la subida de una importación
+  acabar de leer el cuerpo. Una descarga (`download.js`) y la subida de una importación
   llevan `FILE_TIMEOUT_MS` (dos minutos): lo que tarda es el fichero. `timeoutMs: null` es sin plazo, y
-  nadie lo usa. La señal de quien llama se respeta y es otra cosa: una cancelación (React Query) sale
+  nadie lo usa. Sin respuesta hay dos casos, como en el backoffice, y no se dicen igual:
+  - **No llegó a salir**, `NetworkError` (el `UnreachableApiException` de allí): `fetch` falla antes del
+    plazo y sin respuesta (sin red, nombre sin resolver, conexión rechazada), o Keycloak no contesta al
+    renovar el token. «No se ha podido contactar con el servidor. Comprueba la conexión y vuelve a
+    intentarlo.», y las consultas lo reintentan una vez.
+  - **Salió y no hubo respuesta**, `UnansweredError` (el `UnansweredApiException` de allí): vence el plazo
+    (el de 20 s o el de ficheros, también leyendo el cuerpo) o la respuesta se corta con el cuerpo a
+    medias. El servicio pudo hacerla: se dice como el 504 del gateway (`OUTCOME_UNKNOWN`), con la
+    referencia que se mandó y sin invitar a reintentar. Un navegador no distingue un plazo de conexión
+    del de lectura: lo que agota el plazo cae de este lado.
+  - **Una consulta cuyo plazo venció no se reintenta sola** (`queryClient.js` solo reintenta
+    `NetworkError`): repetir una lectura sería seguro, pero quien no contestó en 20 s rara vez contesta a
+    la segunda, y el aviso llegaría a los 40 s. Las mutaciones no se reintentan nunca.
+
+  La señal de quien llama se respeta y es otra cosa: una cancelación (React Query) sale
   como su `AbortError`, que no es un `ApiError` y no se avisa. La renovación del token tiene el plazo de
   `oidc-client-ts`, aparte; tras un 401 el segundo intento estrena plazo.
 - **Si el gateway entero no contesta, el proxy dice si la petición llegó a salir, como el gateway con

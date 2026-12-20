@@ -244,7 +244,7 @@ export async function listSessions(userId, {signal} = {}) {
     return asList(await apiFetch(userPath(userId, 'sessions'), {signal}))
 }
 
-/** Las sesiones offline: sobreviven a cerrar las normales y a desactivar al usuario. */
+/** Las sesiones offline: siguen abiertas tras cerrar las normales y tras desactivar al usuario. */
 export async function listOfflineSessions(userId, {signal} = {}) {
     return asList(await apiFetch(userPath(userId, 'offline-sessions'), {signal}))
 }
@@ -352,8 +352,9 @@ const TAKE_OUT_CALLS = Object.freeze({
  * «Sacar a la persona» (el TakeOut del backoffice): desactivar, cerrar las sesiones y revocar las
  * offline, en ese orden, que es lo que el README de mto-users deja en manos del cliente.
  * - Desactivar solo bloquea el siguiente login.
- * - Cerrar las sesiones no toca las offline.
- * - Un token offline sobrevive a las dos cosas hasta que se revoca.
+ * - Cerrar las sesiones no cierra las offline: fija el notBefore del usuario al segundo actual, asi que un
+ *   token offline emitido antes deja de renovarse, pero el emitido en ese mismo segundo o despues sigue valiendo.
+ * - Solo cerrar la sesion offline lo revoca, se emitiera cuando se emitiera.
  *
  * Para en el primer fallo y nunca rechaza: devuelve lo hecho, el paso que falló y su error.
  *
