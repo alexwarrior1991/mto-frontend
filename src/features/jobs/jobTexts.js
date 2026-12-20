@@ -68,3 +68,20 @@ export function retryText(retryAfterSeconds) {
 export function finishedText(label, job) {
     return `${label}: ${JOB_STATUS.label(job.status)}`
 }
+
+/**
+ * Lo que espera el detalle de un formato a cerrarse cuando sale el ratón (ExportFormatPopover): el
+ * tiempo de pasar del botón al recuadro.
+ */
+export const FORMAT_CLOSE_DELAY_MS = 180
+
+/** Cómo es el fichero de un formato, en etiquetas: el tipo, el separador, la codificación, la cabecera y lo que falta. */
+export function formatFacts(format) {
+    return [
+        format.fileType,
+        format.separator && `Separador «${format.separator}»`,
+        format.encoding,
+        format.headerRow ? 'Con cabecera' : 'Sin cabecera',
+        format.missingValue && `Vacío: ${format.missingValue}`,
+    ].filter(Boolean)
+}
