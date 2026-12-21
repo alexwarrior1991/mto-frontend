@@ -1,14 +1,14 @@
 import {Button, Group, Modal, Select, SimpleGrid, Stack, Textarea, TextInput} from '@mantine/core'
-import {DateInput} from '@mantine/dates'
 import {useForm} from '@mantine/form'
 import {LOCATION_KIND, recordableKinds, VEHICLE_ATTACHMENT} from '../../api/resources/enums.js'
 import {locationFields, locationRequest, searchVehicles} from '../../api/resources/vehicles.js'
 import {unitLabel} from '../../api/resources/values.js'
+import DateTimeInput from '../../ui/DateTimeInput.jsx'
 import {errorMessage} from '../../ui/errors/messages.js'
 import {saveErrors} from '../../ui/errors/saveErrors.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
 import ServerSearchSelect from '../../ui/ServerSearchSelect.jsx'
-import {DATE_TIME_FORMAT, parseTypedDateTime} from '../../ui/typedDates.js'
+import {incompleteDateTime} from '../../ui/typedDates.js'
 import {ReferenceSelect} from '../infrastructure/ReferencePickers.jsx'
 import {optionalCoordinate, optionalFleetKp} from './resourcesForms.js'
 import {accessPointLabel} from './resourcesTexts.js'
@@ -68,7 +68,8 @@ export default function LocationModal({vehicle, names, onClose}) {
             longitude: (value, values) => (shownFor(values).coordinates ? optionalCoordinate(180)(value) : null),
             carrierVehicleId: (value, values) => (values.kind === 'ATTACHED' && !value ? 'Dice con qué vehículo va' : null),
             attachment: (value, values) => (values.kind === 'ATTACHED' && !value ? 'Dice cómo: remolcado o transportado' : null),
-            observedAt: (value) => (value && new Date(value.replace(' ', 'T')) > new Date() ? 'Una ubicación se registra cuando ya ha pasado' : null),
+            observedAt: (value) => incompleteDateTime(value)
+                ?? (value && new Date(value.replace(' ', 'T')) > new Date() ? 'Una ubicación se registra cuando ya ha pasado' : null),
         },
     })
     const shown = shownFor(form.values)
@@ -126,8 +127,7 @@ export default function LocationModal({vehicle, names, onClose}) {
                         <Select label="Dónde está" withAsterisk allowDeselect={false}
                                 data={recordableKinds(mobility).map((kind) => ({value: kind, label: LOCATION_KIND.label(kind)}))}
                                 {...form.getInputProps('kind')}/>
-                        <DateInput label="Cuándo" description="Vacío: ahora" withTime clearable valueFormat={DATE_TIME_FORMAT}
-                                   dateParser={parseTypedDateTime} placeholder="DD/MM/AAAA HH:mm" {...form.getInputProps('observedAt')}/>
+                        <DateTimeInput label="Cuándo" description="Vacío: ahora" {...form.getInputProps('observedAt')}/>
                         {shown.site && (
                             <Select label="Sitio" clearable searchable data={siteOptions}
                                     description={mobility === 'RAIL_ONLY' ? 'Solo los que tienen acceso por vía'

@@ -14,8 +14,9 @@ import {
 import {LINEMAN_CATEGORIES} from '../../api/resources/enums.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
+import DateTimeInput from '../../ui/DateTimeInput.jsx'
 import {notifySuccess} from '../../ui/notifySuccess.js'
-import {DATE_FORMAT, DATE_TIME_FORMAT, parseTypedDate, parseTypedDateTime} from '../../ui/typedDates.js'
+import {DATE_FORMAT, incompleteDateTime, parseTypedDate} from '../../ui/typedDates.js'
 import {ReferenceSelect, ReferencesMultiSelect} from '../infrastructure/ReferencePickers.jsx'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import {InstrumentsMultiSelect, PeopleMultiSelect, PersonSelect, VehiclesMultiSelect} from '../resources/ResourcesPickers.jsx'
@@ -65,7 +66,9 @@ export default function ShiftEditorModal({shift, onClose, onSaved = () => {}}) {
             trackIds: required('Al menos una vía'),
             startKp: optionalKp,
             endKp: (value, values) => optionalKp(value) ?? kpAfter('startKp', 'El KP final tiene que ser mayor que el inicial')(value, values),
-            plannedEnd: dateTimeAfter('plannedStart', 'El fin previsto tiene que ser posterior al inicio'),
+            plannedStart: incompleteDateTime,
+            plannedEnd: (value, values) => incompleteDateTime(value)
+                ?? dateTimeAfter('plannedStart', 'El fin previsto tiene que ser posterior al inicio')(value, values),
             baseName: maxLength(TEXT_LENGTH),
             vehicle: maxLength(TEXT_LENGTH),
             earthingPoints: maxLength(EARTHING_LENGTH),
@@ -108,10 +111,8 @@ export default function ShiftEditorModal({shift, onClose, onSaved = () => {}}) {
                         <ReferenceSelect label="Paquete de ejecución" options={names.packageOptions} {...form.getInputProps('executionPackageId')}/>
                         <TextInput label="KP inicial" inputMode="decimal" {...form.getInputProps('startKp')}/>
                         <TextInput label="KP final" inputMode="decimal" {...form.getInputProps('endKp')}/>
-                        <DateInput label="Inicio previsto" withTime clearable valueFormat={DATE_TIME_FORMAT} dateParser={parseTypedDateTime}
-                                   placeholder="DD/MM/AAAA HH:mm" {...form.getInputProps('plannedStart')}/>
-                        <DateInput label="Fin previsto" withTime clearable valueFormat={DATE_TIME_FORMAT} dateParser={parseTypedDateTime}
-                                   placeholder="DD/MM/AAAA HH:mm" {...form.getInputProps('plannedEnd')}/>
+                        <DateTimeInput label="Inicio previsto" {...form.getInputProps('plannedStart')}/>
+                        <DateTimeInput label="Fin previsto" {...form.getInputProps('plannedEnd')}/>
                     </SimpleGrid>
                     <AssetsMultiPicker label="Seccionadores que se abren" type="DISCONNECTOR" current={shift?.blockingDisconnectors ?? []}
                                        {...form.getInputProps('blockingDisconnectorIds')}/>

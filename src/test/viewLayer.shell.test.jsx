@@ -1,10 +1,13 @@
 import {screen, waitFor, within} from '@testing-library/react'
 import {http, HttpResponse} from 'msw'
 import {describe, expect, it} from 'vitest'
+import {ConflictError, UnavailableError} from '../api/errors.js'
 import {buildMenu} from '../app/navigation.js'
 import {PAGES} from '../app/pages.js'
 import {ROUTES} from '../app/routeTable.js'
 import {P} from '../auth/permissions.js'
+import {notifyApiError} from '../ui/errors/notifyError.js'
+import {installUncaughtErrorNotices} from '../ui/errors/uncaughtErrors.js'
 import {renderRoute, TEST_CONFIG} from './render.jsx'
 import {server} from './server.js'
 import {loginAs, sessionWith} from './session.js'
@@ -205,5 +208,46 @@ describe('Inicio: comprobar los servicios a traves del gateway', () => {
         expect(await screen.findByText('La sesión ha caducado')).toBeInTheDocument()
         await user.click(screen.getByRole('button', {name: 'Volver a entrar'}))
         expect(authActions.signIn).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('un fallo que nadie trató se dice en la pantalla, no solo en la consola', () => {
+    /** Un fallo sin tratar como lo cuenta el navegador: un ErrorEvent, o el rechazo de una promesa sin catch. */
+    const uncaught = (target, error) => target.dispatchEvent(new ErrorEvent('error', {error}))
+    const unhandled = (target, reason) => target.dispatchEvent(Object.assign(new Event('unhandledrejection'), {reason}))
+
+    it('uno al preparar una petición sale como «Error inesperado» con lo que dice; uno de la API, con su referencia', async () => {
+        renderRoute('/', {session: loginAs('config.lector')})
+        await screen.findByRole('heading', {name: 'Comprobar servicios'})
+        const target = new EventTarget()
+        const uninstall = installUncaughtErrorNotices(target)
+
+        uncaught(target, new Error('Fecha y hora no válidas: 2026-12-23'))
+        expect(await screen.findByText('Error inesperado: Fecha y hora no válidas: 2026-12-23')).toBeInTheDocument()
+
+        unhandled(target, new UnavailableError(503, {correlationId: 'corr-uncaught', retryAfterSeconds: 5}))
+        expect(await screen.findByText('Referencia: corr-uncaught')).toBeInTheDocument()
+        uninstall()
+    })
+
+    it('lo ya avisado, una cancelación y lo que no es un Error no se avisan otra vez', () => {
+        const target = new EventTarget()
+        const calls = []
+        const uninstall = installUncaughtErrorNotices(target, {notify: (...args) => calls.push(args)})
+        const conflict = new ConflictError(409, {correlationId: 'corr-dup'})
+        notifyApiError(conflict)
+
+        unhandled(target, conflict)
+        unhandled(target, new DOMException('Cancelada', 'AbortError'))
+        uncaught(target, null)
+        unhandled(target, 'texto suelto')
+        expect(calls).toEqual([])
+
+        const failure = new TypeError('x is undefined')
+        uncaught(target, failure)
+        expect(calls).toEqual([[failure, {message: 'Error inesperado: x is undefined'}]])
+        uninstall()
+        uncaught(target, new Error('ya no escucha'))
+        expect(calls).toHaveLength(1)
     })
 })

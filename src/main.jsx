@@ -16,8 +16,12 @@ import {theme} from './app/theme.js'
 import {sessionExpired} from './auth/sessionExpired.js'
 import {createTokenSource} from './auth/tokenSource.js'
 import {createUserManager} from './auth/userManager.js'
+import {installUncaughtErrorNotices} from './ui/errors/uncaughtErrors.js'
 
 dayjs.locale('es')
+
+// Un fallo que nadie trató se avisa en la pantalla, no solo en la consola.
+installUncaughtErrorNotices()
 
 const root = createRoot(document.getElementById('root'))
 
