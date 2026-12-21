@@ -576,8 +576,8 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     propia lo dice el servicio, con un 400 sobre la estación.
   - Una estación tiene su código (`name`: MOM, el que nombran las vías, los seccionadores y el maestro) y
     su nombre completo (`fullName`, `V34` de `mto-configuration`: Modi'n Merkaz, opcional; vacío viaja a
-    `null`). Su lista (`StationsPage`) los enseña en «Código» y «Nombre», ordenables, y su búsqueda mira
-    los dos. «Paquete», junto a «Recargar», filtra en el servicio por el id del paquete
+    `null`). Su lista (`StationsPage`) los enseña de izquierda a derecha en «Nombre» y «Código», ordenables,
+    y su búsqueda mira los dos. «Paquete», junto a «Recargar», filtra en el servicio por el id del paquete
     (`executionPackageId`): las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería
     las del EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
   - **Las vías se filtran arriba, todo en el servicio** (`TracksPage`): el texto, «Paquete»

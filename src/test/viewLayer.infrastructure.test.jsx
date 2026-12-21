@@ -383,7 +383,7 @@ describe('la lista de un maestro', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
-    it('las estaciones dicen su código y su nombre completo, y se filtran por paquete en el servicio', async () => {
+    it('las estaciones dicen su nombre completo y su código, en ese orden, y se filtran por paquete en el servicio', async () => {
         const packages = [...PACKAGES, {id: 101, name: 'EP6', companyId: 1, startDate: '2026-01-01', endDate: '2026-12-31', length: 9000,
             initialPackage: false, enabled: true, tracks: null, stations: null, versionNumber: 1}]
         const stations = [
@@ -395,20 +395,22 @@ describe('la lista de un maestro', () => {
         const requests = serveGateway({packages, stations})
         const {user} = await open('/infraestructura/estaciones', loginAs('config.lector'), 'Estaciones', 3)
 
+        expect(within(table('Estaciones')).getAllByRole('columnheader').map((header) => header.textContent).slice(0, 3))
+            .toEqual(['Nombre', 'Código', 'Paquete de ejecución'])
         expect(cellsOf('Estaciones').map((cells) => cells.slice(0, 3))).toEqual([
-            ['ATOCHA', 'Madrid Puerta de Atocha', 'EP4'],
-            ['CHAMARTIN', '', 'EP4'],
-            ['HER', 'Herzliya', 'EP6'],
+            ['Madrid Puerta de Atocha', 'ATOCHA', 'EP4'],
+            ['', 'CHAMARTIN', 'EP4'],
+            ['Herzliya', 'HER', 'EP6'],
         ])
 
         await choose(user, document.body, 'Paquete', 'EP6')
-        await waitFor(() => expect(firstColumn('Estaciones')).toEqual(['HER']))
+        await waitFor(() => expect(cellsOf('Estaciones').map((cells) => cells[1])).toEqual(['HER']))
         expect(listRequests(requests.stations).at(-1).body).toEqual({executionPackageId: 101})
         expect(screen.getByText('1 estación')).toBeInTheDocument()
 
         await choose(user, document.body, 'Paquete', 'EP4')
         await user.type(screen.getByRole('textbox', {name: 'Buscar'}), 'puerta')
-        await waitFor(() => expect(firstColumn('Estaciones')).toEqual(['ATOCHA']))
+        await waitFor(() => expect(cellsOf('Estaciones').map((cells) => cells[1])).toEqual(['ATOCHA']))
         expect(listRequests(requests.stations).at(-1).body).toEqual({executionPackageId: 100, searchText: 'puerta'})
 
         await user.click(screen.getByRole('button', {name: 'Nombre'}))
