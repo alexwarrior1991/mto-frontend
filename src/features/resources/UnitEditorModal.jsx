@@ -3,7 +3,7 @@ import {DateInput} from '@mantine/dates'
 import {useForm} from '@mantine/form'
 import {useState} from 'react'
 import {headCategories, LINEMAN_CATEGORIES, MAX_LINEMEN, MIN_LINEMEN, UNIT_KIND, WORK_DISCIPLINE} from '../../api/resources/enums.js'
-import {disciplineUnder, newUnitRequest, parentsFor, unitPatch} from '../../api/resources/units.js'
+import {disciplineUnder, mainVehicleId, newUnitRequest, parentsFor, tellsVehicles, unitPatch, vehiclesOf} from '../../api/resources/units.js'
 import {searchVehicles} from '../../api/resources/vehicles.js'
 import {unitLabel} from '../../api/resources/values.js'
 import {saveErrors} from '../../ui/errors/saveErrors.js'
@@ -12,11 +12,11 @@ import ServerSearchSelect from '../../ui/ServerSearchSelect.jsx'
 import {DATE_FORMAT, parseTypedDate} from '../../ui/typedDates.js'
 import {ReferencesMultiSelect} from '../infrastructure/ReferencePickers.jsx'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
-import {PeopleMultiSelect, PersonSelect} from './ResourcesPickers.jsx'
+import {PeopleMultiSelect, PersonSelect, VehiclesMultiSelect} from './ResourcesPickers.jsx'
 import {requiredText, UNIT_LENGTHS} from './resourcesForms.js'
 import {resourcesKey, useSaveUnit} from './useResources.js'
 
-/** Los vehículos disponibles, para el vehículo por defecto de un equipo. */
+/** Los vehículos disponibles, para el vehículo por defecto de un equipo leído de un servicio que aún no dice sus vehículos. */
 async function searchAvailableVehicles(text, {signal}) {
     const page = await searchVehicles({search: text, available: true, active: true, size: 20}, {signal})
     return page.content.map((vehicle) => ({value: vehicle.id, label: unitLabel(vehicle)}))
@@ -30,6 +30,12 @@ async function searchAvailableVehicles(text, {signal}) {
  *   la disciplina, la del padre si la tiene; el jefe, de las categorías de su nivel.
  * - Un equipo nace completo: su jefe y de 2 a 6 linemen, que no sean el jefe, comprobados antes de
  *   llamar. Lo demás (UNI-001, UNI-409, VAL-001) lo dice el servicio con el diálogo abierto.
+ * - Un equipo se compone también de vehículos de la flota: los que se elijan («Vehículos», el conjunto
+ *   entero) y cuál es el principal. Uno nuevo lleva al menos uno y no se le quitan todos, comprobado antes
+ *   de llamar; al modificar, el conjunto solo viaja si cambió y el principal nunca viaja vacío. Que un
+ *   vehículo sea ya de otro equipo, o que el jefe no tenga usuario, es el 409 UNI-001 del servicio, con
+ *   su detalle y el diálogo abierto. Un equipo leído de un servicio anterior, que no dice sus vehículos,
+ *   sigue con su «Vehículo por defecto» de siempre.
  * - La modificación no cambia el código, el nivel ni la disciplina; es un merge-patch con lo que
  *   cambió y la versión leída. Sin config-read los EP se ven como #id y no viajan.
  *
@@ -40,6 +46,8 @@ async function searchAvailableVehicles(text, {signal}) {
  */
 export default function UnitEditorModal({unit, parent = null, tree, onClose, onSaved = () => {}}) {
     const creating = unit === null
+    // Un equipo de un servicio anterior no dice sus vehículos: solo su vehículo por defecto, como antes.
+    const legacyVehicle = !creating && unit.kind === 'TEAM' && !tellsVehicles(unit)
     const names = useConfigurationNames()
     const form = useForm({
         mode: 'controlled',
@@ -53,7 +61,8 @@ export default function UnitEditorModal({unit, parent = null, tree, onClose, onS
             executionPackageIds: [...(unit?.executionPackageIds ?? [])].sort((a, b) => a - b).map(String),
             memberPersonIds: [],
             joinedOn: null,
-            defaultVehicleId: unit?.defaultVehicle?.id ?? null,
+            vehicleIds: legacyVehicle ? [] : vehiclesOf(unit).map((vehicle) => vehicle.id),
+            defaultVehicleId: legacyVehicle ? unit.defaultVehicle?.id ?? null : mainVehicleId(unit),
         },
         validate: {
             code: creating ? requiredText('El código es obligatorio', UNIT_LENGTHS.code) : null,
@@ -72,11 +81,23 @@ export default function UnitEditorModal({unit, parent = null, tree, onClose, onS
                 }
                 return values.headPersonId && value.includes(values.headPersonId) ? 'El jefe no va también de lineman' : null
             },
+            vehicleIds: (value, values) => (values.kind === 'TEAM' && !legacyVehicle && value.length === 0
+                ? 'Un equipo trabaja al menos con un vehículo' : null),
         },
     })
     const saving = useSaveUnit()
     // La categoría del jefe elegido: si deja de valer para el nivel, el jefe se quita.
     const [headCategory, setHeadCategory] = useState(unit?.head?.category ?? null)
+    // Cómo se llama cada vehículo elegido, para ofrecerlo como principal.
+    const [vehicleLabels, setVehicleLabels] = useState(() => Object.fromEntries(vehiclesOf(unit).map((vehicle) => [vehicle.id, unitLabel(vehicle)])))
+    const changeVehicles = (ids, options) => {
+        form.setFieldValue('vehicleIds', ids)
+        setVehicleLabels((known) => ({...known, ...Object.fromEntries((options ?? []).map((option) => [option.value, option.label]))}))
+        // El principal es siempre uno de los elegidos: si se quita, pasa a serlo el primero.
+        if (!ids.includes(form.values.defaultVehicleId)) {
+            form.setFieldValue('defaultVehicleId', ids[0] ?? null)
+        }
+    }
     const {kind, parentId, discipline} = form.values
     const team = kind === 'TEAM'
     const project = kind === 'PROJECT'
@@ -154,7 +175,9 @@ export default function UnitEditorModal({unit, parent = null, tree, onClose, onS
                                     {...form.getInputProps('discipline')} onChange={changeDiscipline}/>
                         )}
                         <PersonSelect label="Jefe" withAsterisk={team} categories={allowedHeads} current={unit?.head ?? null}
-                                      description={team ? 'Un equipo se dirige siempre: el jefe se sustituye, no se quita' : 'Vacío: vacante'}
+                                      description={team
+                                          ? 'Un equipo se dirige siempre: el jefe se sustituye, no se quita. Tiene que tener usuario'
+                                          : 'Vacío: vacante. Quien dirige tiene que tener usuario'}
                                       {...form.getInputProps('headPersonId')} onChange={(next, option) => {
                                           form.setFieldValue('headPersonId', next)
                                           setHeadCategory(option?.person?.category ?? null)
@@ -168,7 +191,18 @@ export default function UnitEditorModal({unit, parent = null, tree, onClose, onS
                                 <TextInput label="EP" readOnly value={(unit?.executionPackageIds ?? []).map((id) => `#${id}`).join(', ')}
                                            description="Sin permiso para leer infraestructura: se quedan como están"/>
                             )}
-                        {team && (
+                        {team && !legacyVehicle && (
+                            <VehiclesMultiSelect label="Vehículos" withAsterisk current={vehiclesOf(unit)}
+                                                 description="Los de la flota con los que trabaja; un vehículo es de un solo equipo"
+                                                 {...form.getInputProps('vehicleIds')} onChange={changeVehicles}/>
+                        )}
+                        {team && !legacyVehicle && (
+                            <Select label="Vehículo principal" withAsterisk={form.values.vehicleIds.length > 0} allowDeselect={false}
+                                    data={form.values.vehicleIds.map((id) => ({value: id, label: vehicleLabels[id] ?? id}))}
+                                    description="El que va por delante en un turno del equipo" nothingFoundMessage="Elige antes sus vehículos"
+                                    {...form.getInputProps('defaultVehicleId')}/>
+                        )}
+                        {team && legacyVehicle && (
                             <ServerSearchSelect label="Vehículo por defecto" queryKey={resourcesKey('default-vehicle-picker')}
                                                 search={searchAvailableVehicles} searchWhenEmpty clearable
                                                 clearButtonProps={{'aria-label': 'Quitar el vehículo por defecto'}}

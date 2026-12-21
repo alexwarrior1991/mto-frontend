@@ -120,7 +120,7 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `isPendingDefect`…);
   - `maintenance/assets.js` (la búsqueda, el alta de un tramo, `assetPatch`, desactivar con `DELETE`
     y reactivar; quién lo desactivó, `isDisabledAtSource` e `isDisabledLocally`, y `canReactivate`) y
-    `maintenance/catalogs.js` (los equipos, que se escriben enteros, los tipos de tarea y el equipo que
+    `maintenance/catalogs.js` (los equipos, que solo se leen, con sus vehículos, `teamVehiclesOf`, y cuál admite trabajo nuevo, `isAssignableTeam`, los tipos de tarea y el equipo que
     exige cada uno, `taskTypeEquipmentPatch`, y las plantillas de inspección: `createInspectionTemplate` y
     `patchInspectionTemplate`, cómo viaja una versión nueva, `templateRequest`, sus parches con
     `lockVersion`, `templateRenamePatch` y `templateActivePatch`, y lo que se ofrece: `activeTemplateOf`,
@@ -165,7 +165,7 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `VEHICLE_DOCUMENT_KIND`, `INSTRUMENT_KIND`, `ACCESS_POINT_KIND`, `ABSENCE_KIND`, `REPAIR_KIND` y
   `REPAIR_STATUS`, todos tolerantes),
   `resources/people.js`, `resources/units.js` (el árbol, una unidad, sus hijas y sus linemen,
-  `newUnitRequest` y `unitPatch`, con el vehículo por defecto de un equipo), `resources/fleet.js` (modelos
+  `newUnitRequest` y `unitPatch`, con los vehículos de un equipo y cuál es el principal, `vehiclesOf`; y de un servicio anterior, su vehículo por defecto), `resources/fleet.js` (modelos
   con sus cifras por sección, `VEHICLE_TYPE_FIGURES`, y la habilitación de su conductor, sitios de
   aparcamiento, y `listTrackAccessPoints`, los puntos de acceso a la vía que guarda de
   `mto-configuration`), `resources/vehicles.js` (los vehículos, sus ubicaciones, `locationFields` y
@@ -310,11 +310,12 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   - `InspectionsPage` e `InspectionDetailPage` (`InspectionEditorModal` e `InspectionOutcomeModals`:
     el defecto y la orden correctiva que genera), y `DefectsPage` y `DefectDetailPage`
     (`DefectEditorModal` y `DefectTransitionModals`);
-  - `ReportsPage` (el avance y el mes, con sus descargas) y los catálogos: `TeamsPage` (con
-    `TeamEditorModal`), `TaskTypesPage` (con `TaskEquipmentModal`, el equipo que exige un tipo) e
+  - `ReportsPage` (el avance y el mes, con sus descargas) y los catálogos: `TeamsPage` (de solo
+    lectura), `TaskTypesPage` (con `TaskEquipmentModal`, el equipo que exige un tipo) e
     `InspectionTemplatesPage` (con `InspectionTemplateVersionModal`, la versión nueva con su lista de
     puntos, e `InspectionTemplateRenameModal`);
-  - `MaintenancePickers.jsx` (los activos buscados en el servidor, los equipos y los tipos de tarea),
+  - `MaintenancePickers.jsx` (los activos buscados en el servidor, los equipos, los tipos de tarea y la persona
+    de una orden, `AssignedUserField`),
     `useMaintenance.js` (las claves `['maintenance', …]`,
     las consultas y las escrituras con lo que releen), `useMaintenanceNames.js` (el port de
     `MaintenanceNames`: los almacenes y proyectos de `mto-stock`; los de `mto-configuration` salen de
@@ -348,13 +349,13 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `WORK_APPLICABILITY`, `PERSON_ROLE`, `CELL_STATE` y `PROGRESS_STATUS`, tolerantes, y `isDraft`, `isSubmitted` e
   `isMeasuredOnWireRuns`), `production/progress.js` (el resumen, las vías, la tira de una vía, su mapa, `trackMap`, y los
   rendimientos), `production/reports.js` (los partes: la lista con su desempate, el alta, `reportPatch`, sus
-  personas enteras, sus líneas, `elementEntriesRequest` y `wireRunEntryRequest`, su material, `materialRequest`, y
+  personas enteras, sus vehículos enteros, `replaceVehicles`, sus líneas, `elementEntriesRequest` y `wireRunEntryRequest`, su material, `materialRequest`, y
   enviar, aprobar y rechazar),
   `production/wireRuns.js` (los cantones y su propuesta desde los anclajes) y `production/catalogue.js` (las
-  actividades por su código, los objetivos por paquete y actividad, y los equipos y elementos, de lectura).
+  actividades por su código, los objetivos por paquete y actividad, y los equipos, los elementos y la flota, `listFleet`, de lectura).
 
   `resources/` es el port de `ui/resources`:
-  - `PeoplePage` (con `?unitId=`) y `PersonEditorModal`; `PersonDetailPage` (la ficha, con `key` por id)
+  - `PeoplePage` (con `?unitId=`), `PersonEditorModal` y `PersonUser` (el usuario de una persona, en su lista y en su ficha); `PersonDetailPage` (la ficha, con `key` por id)
     con `PersonQualificationsPanel` y `QualificationModal`, y `PersonAbsencesPanel` y `AbsenceModal`;
   - `QualificationTypesPage` y `QualificationTypeEditorModal` (el catálogo de tipos de cualificación), e
     `InstrumentsPage` e `InstrumentEditorModal`; `ExpiryBadge`, cómo está una caducidad en una celda;
@@ -377,7 +378,7 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     puras), `TrackProgressPage` con `ProgressStrip` y `progressStrip.js` (la tira de una vía: SVG de React con sus
     cuentas puras) y `PerformancePage` (rendimientos por equipo);
   - `ReportsPage` y `ReportEditorModal`, y `ReportDetailPage` (la ficha, con `key` por id) con
-    `ReportModals.jsx`: `AddEntriesModal`, `AddMaterialModal`, `PeopleModal` y `RejectModal`;
+    `ReportModals.jsx`: `AddEntriesModal`, `AddMaterialModal`, `PeopleModal`, `VehiclesModal` y `RejectModal`;
   - `WireRunsPage` (con su editor y la propuesta desde los anclajes), `TargetsPage` (la planificación) y
     `ActivitiesPage` (el catálogo);
   - `PackageFilter`, `ProgressBar`, `useProduction.js` (las claves `['production', …]`), `productionForms.js`,
@@ -813,7 +814,6 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   - qué se puede vaciar lo decide el servicio; lo obligatorio no sale vacío;
   - fuera de borrador una orden solo cambia la descripción, la prioridad y las notas de cierre, y sin
     `stock-read` su proyecto de almacén ni se enseña ni viaja;
-  - los equipos son la excepción: su `PUT` es completo.
 - **En mantenimiento, una transición solo se ofrece en su estado de origen, y la decide el
   servicio.** Los predicados de `maintenance/enums.js` están copiados de sus máquinas de estado solo
   para no ofrecer lo que va a fallar; si el estado cambió entre medias, el 409 `TRN-001` se avisa con
@@ -881,6 +881,22 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   el nivel; un modelo enseña las secciones de su movilidad y quitar una capacidad vacía sus cifras; un
   vehículo pide lo que exige su modelo; «Registrar dónde está» ofrece solo lo que admite su movilidad.
   Lo demás es su 409 `UNI-001` o `VEH-001`, con el diálogo abierto.
+- **El usuario de una persona es uno de Keycloak, y lo comprueba `mto-resources`.** Con `users-read`, el editor
+  lo busca en `mto-users` (`searchUsers`; su usuario y su nombre, sin las cuentas de servicio, y el leído se ve
+  aunque no se encuentre); sin él, el texto de siempre. Uno que no existe o que es una cuenta de servicio es el
+  400 `PER-001`, que cae en su campo con el diálogo abierto; Keycloak caído, el 503 `KCK-503`. La lista y la
+  ficha (`PersonUser`) no dicen nada de quien no tiene usuario, marcan «Usuario desactivado» solo si el servicio
+  lo dice (`userEnabled: false`) y, con `users-read` y su `keycloakUserId`, enlazan a `usuarios/{id}`. Al revés,
+  la ficha de un usuario, con `resources-read`, enlaza a la persona que lo tiene (`usePersonOfUser`: la búsqueda
+  de personas por `search`, y de lo que devuelve, quien tiene exactamente ese usuario). Un servicio anterior no
+  manda esas claves: el usuario a secas.
+- **Un equipo trabaja con sus vehículos, y uno es el principal** (`vehicleIds` y `defaultVehicleId`;
+  `UnitEditorModal`). Un equipo nuevo elige al menos uno entre los activos y disponibles, comprobado antes de
+  llamar, y el primero elegido es el principal mientras no se diga otro. Al modificar, el conjunto se compara
+  sin orden y solo viaja si cambió, y el principal nunca viaja a `null` (sería un 400): si se quita, pasa al
+  primero que queda. La ficha los lista con el principal marcado y el enlace a cada uno. Un equipo leído sin
+  `vehicles` (un servicio anterior) sigue con su «Vehículo por defecto» de siempre. Que un vehículo ya trabaje
+  con otro equipo, o que el jefe no tenga usuario (el campo lo avisa), es el 409 `UNI-001`, con el diálogo abierto.
 - **El punto de acceso de una ubicación es uno de los de su vía, y si vale lo dice `mto-resources`.**
   «Registrar dónde está», donde va una vía (en vía, o aparcado de uno que no es de solo carretera) y con
   una elegida, ofrece «Punto de acceso», opcional, entre los activos de esa vía que guarda
@@ -979,6 +995,12 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     (`production-supervise` **y** `production-write`); borrar un borrador pide `production-delete`. Lo que el
     estado no admite es el 409 `RPT-001`, y un parte de un equipo ajeno, el 403 `SCP-403`, que no es «sin
     permiso».
+  - **Los vehículos de un parte** (`vehicles [{vehicleId, code, name}]`; sin la clave, ninguno) se ven siempre,
+    con su código y su nombre, o `#código` sin él. En un borrador, con `production-write`, «Vehículos» abre su
+    diálogo (`VehiclesModal`): se eligen entre la flota activa de `mto-production` (`GET /vehicles?active=true`),
+    viaja la lista entera (`PUT /daily-reports/{id}/vehicles`), que puede ir vacía y lleva 20 como mucho
+    (comprobado antes de llamar), y la ficha pinta el parte que devuelve el servicio; un rechazo se dice con el
+    diálogo abierto. Si la flota responde 404 (un servicio anterior), el botón no se ofrece.
   - **Registrar avance** elige una actividad activa y una vía del paquete del parte, y según sobre qué se
     mide, varios elementos de una vez (una unidad cada uno; se ofrecen todos los de la vía, pedidos página a página) o
     unos metros de un cantón (mayores que cero, 9 enteros y 3 decimales). Sobre un cantón se puede decir además
@@ -1022,7 +1044,9 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
 - **Puestos y perfiles se calcula en `mto-resources` al pedirlo** (`recursos/discrepancias`, con
   `resources-read`): dónde no casan el perfil de puesto de Keycloak y la categoría de la ficha, en cuatro
   secciones («Con otro perfil», «Con varios perfiles», «Sin perfil de puesto», «Con perfil y sin ficha»),
-  cada persona con el enlace a su ficha y «Nada» en una sección vacía. Si Keycloak no responde (503
+  cada persona con el enlace a su ficha y «Nada» en una sección vacía. Si el servicio manda
+  `withoutActiveUser`, una quinta, «Sin usuario activo», con su motivo («El usuario no existe», «Usuario
+  desactivado», o tal cual uno que no se conoce); sin la clave (un servicio anterior), no sale. Si Keycloak no responde (503
   `KCK-503`), se dice en la pantalla con «Reintentar» y sin aviso aparte; «Actualizar» lo vuelve a pedir.
   Dice, no arregla.
 - **Las plantillas de inspección se mantienen desde su pantalla, y una versión nunca cambia sus
@@ -1064,8 +1088,20 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   viaja a `null` y lo que esta aplicación no conoce se conserva (`taskTypeEquipmentPatch`); una versión
   vieja es el 409 `CON-001` con el diálogo abierto. Que una tarea de ese tipo entre en un turno que no lo
   lleva es el 409 `SHF-001` del servicio.
-- **Un equipo de mantenimiento que llega de `mto-resources` se lee** (`isSynchronizedTeam`): su fila
-  lleva a su unidad y a su vehículo, no a «Modificar», que sería 409 `TEA-001`.
+- **Los equipos de mantenimiento se leen: se crean y se cambian en Recursos > Organigrama.** `TeamsPage` no
+  tiene alta ni editor (el `POST` y el `PUT` del servicio son siempre 409 `TEA-001`, que se dice así): la lista
+  de cada equipo con sus vehículos (`vehicles [{id, code, main}]`, el principal marcado; sin la clave, el texto
+  de siempre), y su fila lleva a su unidad y a su vehículo principal (con `resources-read`). Uno local, de
+  antes, se ve como «Local (ya no se usa)». Los desplegables de equipo de un trabajo (una orden, asignarla, un
+  turno, la orden correctiva de una inspección; `TeamSelect`) ofrecen solo los activos de `mto-resources`
+  (`isAssignableTeam`), y el que ya tenía el campo se ve aunque ya no se ofrezca.
+- **La persona de una orden es el usuario de alguien activo de Recursos** (`AssignedUserField`, en el editor y
+  al asignar): con `resources-read` se elige entre las personas activas con usuario y viaja su usuario; lo
+  leído se ve y se conserva aunque no se encuentre; sin `resources-read`, el texto de siempre. Si no lo es, el
+  400 `VAL-001` del servicio, cuyo detalle empieza por `assignedUser:`, cae en su campo con el diálogo abierto
+  (`orderSaveErrors`).
+- **Un turno no se inicia sin su jefe y 2 linemen** (`hasCrewToStart`): «Iniciar» no se puede pulsar y la ficha
+  dice por qué («El turno necesita su jefe y de 2 a 6 linemen»); si aun así llega, el 409 `SHF-001` de siempre.
 - **La dotación, los vehículos y los instrumentos de un turno son de `mto-resources`.** Con
   `resources-read` se eligen allí (el jefe, cualquiera menos un operario; el supervisor, de supervisor
   para arriba; los linemen, operarios o jefes de equipo; los vehículos, disponibles; los instrumentos,
@@ -1314,9 +1350,13 @@ de acceso de su vía, que da de alta `config.responsable` por la API y llega a `
 da de alta otra en pantalla. Además da de alta en pantalla una ausencia de una persona sin turno y espera
 (`expect.poll`) a que mantenimiento, cuando le llega, no la deje en un turno de esas fechas (409 `SHF-001`;
 mientras no llega, el turno de prueba se cancela en el acto); abre una reparación «ahora» que deja el
-vehículo «En reparación» y lo devuelve a «Operativo» al cerrarla; y abre puestos y perfiles con sus cuatro
-secciones. Ninguna de sus personas lleva usuario: con el de un usuario de desarrollo, el ámbito por EP de
-mantenimiento limitaría a ese usuario a los EP de sus equipos. `production.spec.js` pone por la API una vía con
+vehículo «En reparación» y lo devuelve a «Operativo» al cerrarla; y abre puestos y perfiles con sus
+secciones. Quien dirige un equipo lleva un usuario de usar y tirar, dado de alta por `mto-users` (`createRealmUser`
+en `e2e/api.js`) y borrado al acabar, nunca el de un usuario de desarrollo (el ámbito por EP de mantenimiento
+limita a la persona del token, y esos usuarios nuevos no entran nunca), y cada equipo nace con su vehículo, que
+no comparte con otro equipo activo; lo mismo el equipo de construcción de `production.spec.js` y el del turno de
+`maintenance.spec.js`, que sin su jefe y sus 2 linemen no se inicia. Nada de esto afirma lo que solo hace un
+servicio nuevo: en el CI corren las imágenes publicadas de los hermanos. `production.spec.js` pone por la API una vía con
 tres perfiles anclada en sus extremos, un equipo de construcción (y su departamento, que la plataforma no trae) y
 un material con existencias, espera a que lleguen a `mto-production` por evento (`expect.poll`) y recorre en
 pantalla el parte entero: propone y da de alta el cantón de la vía, crea el parte del equipo, registra avance sobre

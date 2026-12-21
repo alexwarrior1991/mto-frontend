@@ -14,6 +14,9 @@ import {resourcesPath} from './values.js'
  * - Una modificación es un PATCH merge-patch con la versión leída (409 CON-001 si otra persona guardó
  *   antes); el servicio deja vaciar el número de empleado, el usuario, la empresa y el teléfono.
  * - Un usuario o un número de empleado repetidos son un 409 PER-409.
+ * - El usuario que se pone o se cambia se comprueba en Keycloak: 400 PER-001 sobre username si no existe
+ *   o es una cuenta de servicio, 503 KCK-503 si Keycloak no contesta. La respuesta dice además
+ *   keycloakUserId (su id allí) y userEnabled (si está activo allí); un servicio anterior no las manda.
  */
 
 /** El orden de la lista sin columna elegida, y el id para desempatar al final. */
@@ -67,6 +70,11 @@ export function reactivatePerson(person) {
 /** La ruta del historial de una persona, para listRevisions. */
 export function personRevisionsPath(id) {
     return resourcesPath('people', id, 'revisions')
+}
+
+/** Si el usuario de la persona está desactivado en Keycloak: solo si el servicio lo dice (false). Sin la clave, o sin usuario, no. */
+export function hasDisabledUser(person) {
+    return Boolean(person?.username) && person.userEnabled === false
 }
 
 export function isActivePerson(person) {

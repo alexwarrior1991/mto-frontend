@@ -59,3 +59,33 @@ export async function apiAs(playwright, username) {
         dispose: () => api.dispose(),
     }
 }
+
+/**
+ * Un usuario de usar y tirar en Keycloak, dado de alta por mto-users (usuarios.responsable): el de una persona de
+ * mto-resources que dirige una unidad, que tiene que tener un usuario que exista en el realm. Nunca entra en
+ * ninguna aplicación, así que el ámbito por EP de mantenimiento y de producción, que limita a la persona del
+ * token, no le toca. El nombre va en minúsculas (Keycloak los guarda así) y nunca empieza por service-account-.
+ *
+ * @param {object} users el cliente de apiAs(playwright, 'usuarios.responsable')
+ * @returns {Promise<{id: string, username: string}>}
+ */
+export function createRealmUser(users, username, {firstName = 'E2E', lastName = 'E2E'} = {}) {
+    return users.post('/api/users', {username: username.toLowerCase(), firstName, lastName, enabled: true, emailVerified: false})
+}
+
+/** Borra los usuarios de usar y tirar; el que ya no esté no es un fallo. */
+export async function deleteRealmUsers(playwright, users) {
+    if (users.length === 0) {
+        return
+    }
+    const api = await apiAs(playwright, 'usuarios.responsable')
+    try {
+        for (const user of users) {
+            if (user?.id) {
+                await api.delete(`/api/users/${encodeURIComponent(user.id)}`).catch(() => undefined)
+            }
+        }
+    } finally {
+        await api.dispose()
+    }
+}

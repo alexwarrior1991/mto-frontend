@@ -167,7 +167,11 @@ Noveno repositorio del dominio, hermano e independiente de [`mto-configuration`]
   - Personal, organigrama (el árbol y la ficha de cada unidad, con la regla de 2 a 6 linemen de un
     equipo), modelos de vehículo, sitios de aparcamiento, vehículos con dónde está cada uno y su
     histórico, y el tablero de la flota por vía y kp.
-  - Mantenimiento: los equipos que llegan de `mto-resources` se leen, el turno elige su dotación y sus
+  - Un equipo trabaja con sus vehículos (uno, el principal) y quien lo dirige tiene un usuario de Keycloak:
+    el de una persona se busca en Usuarios, y su lista y su ficha dicen si está desactivado y enlazan a él.
+  - Mantenimiento: los equipos son de `mto-resources` y solo se leen (se crean y se cambian en Recursos >
+    Organigrama), un trabajo nuevo solo admite uno activo de allí, la persona de una orden se elige entre
+    las de Recursos con usuario, un turno no se inicia sin su jefe y 2 linemen, el turno elige su dotación y sus
     vehículos allí y, al cerrarlo, dice dónde queda cada vehículo; generar las tareas de un EP grande
     sigue en el servicio si tarda (`Prefer: respond-async`) y el diálogo la sigue hasta su resultado.
   - Cualificaciones y caducidades: la ficha de una persona (`recursos/personal/:personId`) con sus
@@ -202,7 +206,7 @@ Noveno repositorio del dominio, hermano e independiente de [`mto-configuration`]
     manuales (un correo de prueba y un aviso general, que se confirma antes de enviarse).
 - **Fase 12 · Producción**: el avance de la obra de `mto-production` (`produccion/*`), a la par con el
   backoffice: el panel por actividad, vía y paquete frente a lo previsto, el mapa de producción de una vía (sus postes por partes, sus vanos y sus cantones con lo que llevan hecho), la tira de una vía con el estado
-  de cada poste, los partes diarios de los equipos de construcción (quién trabajó y qué se hizo, enviar,
+  de cada poste, los partes diarios de los equipos de construcción (quién trabajó, con qué vehículos y qué se hizo, enviar,
   aprobar y rechazar), los cantones con su propuesta desde los anclajes, la planificación por paquete y
   actividad, los rendimientos por equipo y el catálogo de actividades. Usuarios de desarrollo:
   `produccion.lector`, `produccion.encargado` y `produccion.responsable`.
@@ -488,9 +492,9 @@ como arriba. `apply-partials.sh` de la plataforma se sigue lanzando desde Git Ba
     deja el vehículo «En reparación», y «Cerrar» lo devuelve a «Operativo». El editor del vehículo lleva su
     «Dispositivo GPS».
   - **Puestos y perfiles** compara el perfil de puesto de Keycloak con la categoría de cada persona, en
-    cuatro secciones; si Keycloak no responde, lo dice ahí mismo con «Reintentar».
-  - En mantenimiento, con `mantenimiento.responsable`: un equipo de `mto-resources` no se modifica en
-    **Equipos** (su fila lleva al organigrama); un **turno** de ese equipo copia su jefe, sus linemen y
+    cuatro secciones (y «Sin usuario activo», si el servicio la manda); si Keycloak no responde, lo dice ahí mismo con «Reintentar».
+  - En mantenimiento, con `mantenimiento.responsable`: **Equipos** solo se lee (la fila de cada uno lleva al
+    organigrama, donde se cambia, y dice sus vehículos); un **turno** de ese equipo copia su jefe, sus linemen y
     su vehículo, elige sus instrumentos, y «Cerrar» pregunta dónde queda cada vehículo, que después sale
     en su ficha en Recursos como dejado por el turno. Para iniciarlo, nada de la dotación, de sus
     vehículos ni de sus instrumentos puede estar caducado, y cada vehículo autopropulsado que exige una

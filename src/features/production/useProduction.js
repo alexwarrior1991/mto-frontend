@@ -1,6 +1,7 @@
 import {keepPreviousData, useMutation, useQueries, useQuery, useQueryClient} from '@tanstack/react-query'
 import {
     listActivities,
+    listFleet,
     listTargets,
     listTeams,
     patchActivity,
@@ -21,6 +22,7 @@ import {
     removeEntry,
     removeMaterial,
     replacePeople,
+    replaceVehicles,
     searchReports,
     submitReport,
     syncMaterial,
@@ -57,6 +59,21 @@ export function useActivities() {
 /** Los equipos de construcción. */
 export function useTeams(filters = {}) {
     return useQuery({queryKey: productionKey('teams', filters), queryFn: ({signal}) => listTeams(filters, {signal}), staleTime: NOT_FRESH})
+}
+
+/**
+ * La flota activa, para los vehículos de un parte. Un servicio anterior no tiene la ruta: su 404 no se
+ * avisa, y quien la pide no ofrece cambiar los vehículos.
+ */
+export function useFleet({enabled = true} = {}) {
+    return useQuery({
+        queryKey: productionKey('fleet', 'active'),
+        queryFn: ({signal}) => listFleet({active: true}, {signal}),
+        enabled,
+        retry: false,
+        staleTime: NOT_FRESH,
+        meta: {silentNotFound: true},
+    })
 }
 
 export function useProgressSummary(executionPackageId) {
@@ -206,6 +223,21 @@ export function useSaveReport() {
 
 export function useReplacePeople() {
     return useFormMutation(({id, people}) => replacePeople(id, people))
+}
+
+/** Los vehículos de un parte, enteros; la ficha pinta el parte que devuelve el servicio. */
+export function useReplaceVehicles() {
+    const queryClient = useQueryClient()
+    return useMutation({
+        mutationFn: ({id, vehicleIds}) => replaceVehicles(id, vehicleIds),
+        meta: {notifyError: false},
+        onSuccess: (report, {id}) => {
+            if (report && typeof report === 'object') {
+                queryClient.setQueryData(productionKey('reports', 'report', id), report)
+            }
+            return queryClient.invalidateQueries({queryKey: productionKey('reports'), refetchType: 'none'})
+        },
+    })
 }
 
 export function useAddEntries() {

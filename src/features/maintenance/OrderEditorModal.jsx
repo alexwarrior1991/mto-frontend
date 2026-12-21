@@ -10,9 +10,9 @@ import {notifySuccess} from '../../ui/notifySuccess.js'
 import {DATE_FORMAT, parseTypedDate} from '../../ui/typedDates.js'
 import StockPicker from '../stock/StockPicker.jsx'
 import {maxLength, required, requiredText} from './maintenanceForms.js'
-import {saveErrors} from './maintenanceErrors.js'
+import {orderSaveErrors} from './maintenanceErrors.js'
 import {LEADER_HINT} from './maintenanceTexts.js'
-import {AssetPicker, TeamSelect} from './MaintenancePickers.jsx'
+import {AssetPicker, AssignedUserField, TeamSelect} from './MaintenancePickers.jsx'
 import {useStockNames} from './useMaintenanceNames.js'
 import {useOrderMaterials, useSaveOrder, useTeams} from './useMaintenance.js'
 
@@ -28,6 +28,8 @@ const USER_LENGTH = 100
  *   TRN-001).
  * - Viaja solo lo que cambió, con la versión leída. Si otra persona guardó antes, 409 CON-001 con el
  *   diálogo abierto.
+ * - «Asignada a» es el usuario de una persona activa de Recursos: con resources-read se elige allí; si no
+ *   lo es, el 400 VAL-001 del servicio cae en su campo.
  * - El proyecto de almacén se ofrece con stock-read. Si alguna línea de material espera respuesta del
  *   almacén, es de solo lectura: el servicio rechaza cambiarlo (409 MAT-001).
  *
@@ -95,7 +97,7 @@ function OrderEditorForm({order, full, readsStock, project, projectLocked, onClo
                 onClose()
                 onSaved(saved)
             },
-            onError: saveErrors(form),
+            onError: orderSaveErrors(form),
         })
     })
 
@@ -120,7 +122,7 @@ function OrderEditorForm({order, full, readsStock, project, projectLocked, onClo
                             <DateInput label="Prevista" clearable valueFormat={DATE_FORMAT} dateParser={parseTypedDate} placeholder="DD/MM/AAAA"
                                        {...form.getInputProps('plannedDate')}/>
                             <TeamSelect label="Equipo" teams={teams.data} current={order?.team ?? null} {...form.getInputProps('teamId')}/>
-                            <TextInput label="Asignada a" description={LEADER_HINT} maxLength={USER_LENGTH} {...form.getInputProps('assignedUser')}/>
+                            <AssignedUserField label="Asignada a" description={LEADER_HINT} maxLength={USER_LENGTH} {...form.getInputProps('assignedUser')}/>
                             {readsStock && (
                                 <StockPicker catalogue="projects" label="Proyecto de almacén" readOnly={projectLocked}
                                              description={projectLocked

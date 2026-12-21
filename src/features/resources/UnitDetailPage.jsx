@@ -1,10 +1,10 @@
-import {Badge, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
+import {Anchor, Badge, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
 import {IconArrowLeft, IconArrowUp, IconBan, IconCircleCheck, IconHistory, IconPencil, IconPlus, IconRefresh, IconUsers} from '@tabler/icons-react'
 import {useState} from 'react'
-import {Navigate, useNavigate, useParams} from 'react-router'
+import {Link, Navigate, useNavigate, useParams} from 'react-router'
 import {NotFoundError} from '../../api/errors.js'
 import {UNIT_KIND, WORK_DISCIPLINE} from '../../api/resources/enums.js'
-import {isActiveUnit, isTeam, unitRevisionsPath} from '../../api/resources/units.js'
+import {isActiveUnit, isTeam, tellsVehicles, unitRevisionsPath, vehiclesOf} from '../../api/resources/units.js'
 import {personLabel, unitLabel} from '../../api/resources/values.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
@@ -15,7 +15,7 @@ import {notifySuccess} from '../../ui/notifySuccess.js'
 import RevisionsModal from '../../ui/RevisionsModal.jsx'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import ChildUnitsPanel from './ChildUnitsPanel.jsx'
-import {ORGANIZATION_PATH, PEOPLE_PATH, unitPath} from './resourcesRoutes.js'
+import {ORGANIZATION_PATH, PEOPLE_PATH, unitPath, vehiclePath} from './resourcesRoutes.js'
 import {describeUnit, headText, linemenText, unitState} from './resourcesTexts.js'
 import TeamMembersModal from './TeamMembersModal.jsx'
 import TeamMembersPanel from './TeamMembersPanel.jsx'
@@ -30,7 +30,8 @@ export default function UnitDetailPage() {
 
 /**
  * La cabecera de una unidad: de quién depende, quién la dirige y sus EP; en un equipo, además, sus
- * linemen frente a la regla de 2 a 6, su supervisor y su jefe de supervisores. Modificar y reactivar
+ * linemen frente a la regla de 2 a 6, su supervisor, su jefe de supervisores y sus vehículos, con el
+ * principal marcado y cada uno enlazado a su ficha (de un servicio anterior, solo el suyo por defecto). Modificar y reactivar
  * piden resources-write; desactivar, resources-delete. Un equipo vuelve completo: reactivarlo pide sus
  * linemen. La pestaña «Linemen» de un equipo y «Unidades» de las demás piden sus datos al abrirse.
  */
@@ -107,7 +108,21 @@ function UnitDetail({unitId}) {
                         {[`Linemen: ${linemenText(current)}`, `Completo: ${current.complete ? 'Sí' : 'No'}`,
                             `Supervisor: ${current.supervisor ? personLabel(current.supervisor) : '-'}`,
                             `Jefe de supervisores: ${current.chiefSupervisor ? personLabel(current.chiefSupervisor) : '-'}`,
-                            `Vehículo: ${current.defaultVehicle ? unitLabel(current.defaultVehicle) : '-'}`].join(' · ')}
+                            // Un servicio anterior no dice los vehículos del equipo: solo el suyo por defecto.
+                            tellsVehicles(current) ? null : `Vehículo: ${current.defaultVehicle ? unitLabel(current.defaultVehicle) : '-'}`]
+                            .filter(Boolean).join(' · ')}
+                    </Text>
+                )}
+                {team && tellsVehicles(current) && (
+                    <Text size="sm" aria-label="Vehículos del equipo">
+                        {'Vehículos: '}
+                        {vehiclesOf(current).length === 0 ? '-' : vehiclesOf(current).map((vehicle, index) => (
+                            <span key={vehicle.id}>
+                                {index > 0 && ', '}
+                                <Anchor component={Link} to={vehiclePath(vehicle.id)} size="sm">{unitLabel(vehicle)}</Anchor>
+                                {vehicle.main === true && ' (principal)'}
+                            </span>
+                        ))}
                     </Text>
                 )}
             </Stack>

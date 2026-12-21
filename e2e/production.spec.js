@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test'
 import process from 'node:process'
-import {apiAs} from './api.js'
+import {apiAs, createRealmUser, deleteRealmUsers} from './api.js'
 import {signIn} from './keycloak.js'
 
 /**
@@ -21,8 +21,10 @@ import {signIn} from './keycloak.js'
  * tranviaria: cada actividad de tendido ofrece solo los tramos de su sistema, y el mapa dibuja la tranviaria sin
  * sustentador ni péndolas.
  *
- * Ninguna persona de aquí lleva usuario: una ficha con el de un usuario de desarrollo limitaría lo que ese
- * usuario escribe a los partes de sus equipos (el ámbito de mto-production).
+ * Quien dirige un equipo tiene que tener un usuario que exista en Keycloak: la encargada lleva uno de usar y tirar,
+ * dado de alta por mto-users y borrado al acabar. Nunca el de un usuario de desarrollo: el ámbito de mto-production
+ * limita a la persona del token a los partes de sus equipos, y este usuario nuevo no entra nunca. Y el equipo nace
+ * con su vehículo, de usar y tirar también.
  *
  * Un parte aprobado no se borra: queda, con el código de su pasada. Lo demás se quita, se desactiva o se retira al
  * acabar (el material y el almacén, que mto-stock no borra).
@@ -104,7 +106,7 @@ async function catalogueEntry(api, catalogue, code, description) {
         ?? api.post(`/api/configuration/${catalogue}`, {code, description, enabled: true})
 }
 
-const created = {people: [], units: [], profiles: [], rigidProfiles: [], tramProfiles: []}
+const created = {people: [], units: [], profiles: [], rigidProfiles: [], tramProfiles: [], users: []}
 
 test.beforeAll(async ({playwright}) => {
     const configuration = await apiAs(playwright, 'config.responsable')
@@ -156,22 +158,41 @@ test.beforeAll(async ({playwright}) => {
         await configuration.dispose()
     }
 
+    // El usuario de la encargada, antes que su ficha: mto-resources comprueba en Keycloak que existe.
+    const users = await apiAs(playwright, 'usuarios.responsable')
+    try {
+        created.users.push(await createRealmUser(users, `e2e.prd.encargada.${SUFFIX}`, {firstName: 'Encargada', lastName: `E2E ${SUFFIX}`}))
+    } finally {
+        await users.dispose()
+    }
+
     const resources = await apiAs(playwright, 'recursos.responsable')
     try {
-        const person = async (firstName, category) => {
-            const saved = await resources.post('/api/resources/people', {firstName, lastName: `E2E ${SUFFIX}`, category, employer: 'OWN'})
+        const person = async (firstName, category, username = null) => {
+            const saved = await resources.post('/api/resources/people', {firstName, lastName: `E2E ${SUFFIX}`, category, employer: 'OWN',
+                ...(username ? {username} : {})})
             created.people.push(saved)
             return saved
         }
-        const leader = await person('Encargada', 'TEAM_LEADER')
+        const leader = await person('Encargada', 'TEAM_LEADER', created.users[0].username)
         const linemen = [await person('Montador', 'WORKER'), await person('Montadora', 'WORKER')]
         // La plataforma recién levantada solo trae el departamento de mantenimiento: el de construcción, de usar y tirar.
         created.department = await resources.post('/api/resources/units', {
             ...DEPARTMENT, kind: 'DEPARTMENT', discipline: 'CONSTRUCTION', parentId: PROJECT_ROOT,
         })
+        // El vehículo del equipo: un equipo nace con uno. vehicleIds es del mto-resources de ahora (uno anterior lo
+        // ignora y se queda con defaultVehicleId).
+        created.vehicleType = await resources.post('/api/resources/vehicle-types', {
+            code: `E2E-PM${SUFFIX}`, name: `Modelo de producción ${SUFFIX}`, mobility: 'ROAD_RAIL', category: 'ROAD_RAIL_TRUCK',
+            railGearType: 'RAIL_WHEEL_DRIVE', selfPropelled: true,
+        })
+        created.vehicle = await resources.post('/api/resources/vehicles', {
+            code: `E2E-PV${SUFFIX}`, name: `Camión de producción ${SUFFIX}`, typeId: created.vehicleType.id, registrationPlate: `E2E-${SUFFIX}-P`,
+        })
         created.team = await resources.post('/api/resources/units', {
             ...TEAM, kind: 'TEAM', discipline: 'CONSTRUCTION', parentId: created.department.id, headPersonId: leader.id,
             memberPersonIds: linemen.map((lineman) => lineman.id), executionPackageIds: [created.package.id],
+            vehicleIds: [created.vehicle.id], defaultVehicleId: created.vehicle.id,
         })
         // Primero el equipo, que suelta a sus linemen; después, su departamento.
         created.units.push(created.team, created.department)
@@ -237,12 +258,23 @@ test.afterAll(async ({playwright}) => {
         for (const unit of created.units) {
             await resources.delete(`/api/resources/units/${unit.id}`).catch(() => undefined)
         }
+        // El vehículo, ya sin equipo, se retira, y su modelo se deja de ofrecer.
+        if (created.vehicle) {
+            await resources.delete(`/api/resources/vehicles/${created.vehicle.id}`).catch(() => undefined)
+        }
+        if (created.vehicleType) {
+            const current = await resources.get(`/api/resources/vehicle-types/${created.vehicleType.id}`).catch(() => null)
+            if (current) {
+                await resources.patch(`/api/resources/vehicle-types/${current.id}`, {active: false, version: current.version}).catch(() => undefined)
+            }
+        }
         for (const person of created.people) {
             await resources.delete(`/api/resources/people/${person.id}`).catch(() => undefined)
         }
     } finally {
         await resources.dispose()
     }
+    await deleteRealmUsers(playwright, created.users)
     const configuration = await apiAs(playwright, 'config.responsable')
     try {
         // La vía entera, con sus perfiles; el avance ya registrado sobre ellos se queda en su parte.

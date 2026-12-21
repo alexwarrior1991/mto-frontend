@@ -3,7 +3,9 @@ import {useForm} from '@mantine/form'
 import {IconTrash} from '@tabler/icons-react'
 import {useState} from 'react'
 import {appliesToWireRun, isMeasuredOnWireRuns, PERSON_ROLE, WIRE_SYSTEM, WORK_SCOPE, wireSystemOf} from '../../api/production/enums.js'
-import {elementEntriesRequest, materialRequest, peopleRequest, wireRunEntryRequest} from '../../api/production/reports.js'
+import {
+    elementEntriesRequest, materialRequest, MAX_REPORT_VEHICLES, peopleRequest, reportVehicleLabel, reportVehiclesOf, wireRunEntryRequest,
+} from '../../api/production/reports.js'
 import {notifyApiError} from '../../ui/errors/notifyError.js'
 import {saveErrors} from '../../ui/errors/saveErrors.js'
 import {notifySuccess, notifyWarning} from '../../ui/notifySuccess.js'
@@ -12,7 +14,7 @@ import StockPicker from '../stock/StockPicker.jsx'
 import {ENTRY_LENGTHS, hasStretch, hoursFigure, maxLength, metresFigure, REJECT_LENGTH, required, requiredText, stockQuantity, stretchErrors} from './productionForms.js'
 import {countText, elementLabel, join, quantityText} from './productionTexts.js'
 import {formatKp} from '../../api/production/values.js'
-import {useActivities, useAddEntries, useAddMaterial, useElementsOfTrack, useRejectReport, useReplacePeople, useTeams, useWireRunsOfTrack} from './useProduction.js'
+import {useActivities, useAddEntries, useAddMaterial, useElementsOfTrack, useRejectReport, useReplacePeople, useReplaceVehicles, useTeams, useWireRunsOfTrack} from './useProduction.js'
 
 /**
  * Registrar avance en un borrador: una actividad, una vía del paquete del parte y, según sobre qué se mide,
@@ -204,6 +206,57 @@ export function PeopleModal({report, onClose}) {
                             value: candidate.personId, label: join(candidate.code, candidate.fullName, candidate.team.code),
                         }))}/>
                 {error && <Alert color="red" role="alert">{error}</Alert>}
+                <Group justify="flex-end">
+                    <Button variant="default" onClick={onClose}>Cancelar</Button>
+                    <Button loading={saving.isPending} onClick={save}>Guardar</Button>
+                </Group>
+            </Stack>
+        </Modal>
+    )
+}
+
+/**
+ * Los vehículos con los que se trabajó: la lista entera, que sustituye a la anterior y puede quedar vacía
+ * (20 como mucho, comprobado antes de llamar). Se eligen entre la flota activa; los que ya tiene el parte
+ * se ven aunque ya no estén en ella. Lo que el servicio no admite (uno retirado, un parte que ya no es
+ * borrador) se dice con el diálogo abierto.
+ *
+ * @param {Array} fleet la flota activa, ya leída por la ficha
+ */
+export function VehiclesModal({report, fleet, onClose}) {
+    const current = reportVehiclesOf(report)
+    const [chosen, setChosen] = useState(() => current.map((vehicle) => vehicle.vehicleId))
+    const [error, setError] = useState(null)
+    const options = (fleet ?? []).map((vehicle) => ({value: vehicle.id, label: reportVehicleLabel(vehicle)}))
+    const missing = current.filter((vehicle) => !options.some((option) => option.value === vehicle.vehicleId))
+        .map((vehicle) => ({value: vehicle.vehicleId, label: reportVehicleLabel(vehicle)}))
+
+    const saving = useReplaceVehicles()
+    const save = () => {
+        if (chosen.length > MAX_REPORT_VEHICLES) {
+            setError(`Un parte lleva ${MAX_REPORT_VEHICLES} vehículos como mucho.`)
+            return
+        }
+        setError(null)
+        saving.mutate({id: report.id, vehicleIds: chosen}, {
+            onSuccess: () => {
+                notifySuccess(`Guardados los vehículos de ${report.code}`)
+                onClose()
+            },
+            onError: (failure) => notifyApiError(failure),
+        })
+    }
+
+    return (
+        <Modal opened onClose={onClose} closeOnClickOutside={false} size="lg" title={`Vehículos de ${report.code}`}>
+            <Stack>
+                <MultiSelect label="Vehículos" description="Con los que se trabajó; vacío, ninguno" searchable clearable
+                             data={[...missing, ...options]} value={chosen} error={error}
+                             onChange={(values) => {
+                                 setChosen(values)
+                                 setError(null)
+                             }}
+                             nothingFoundMessage="Ningún vehículo activo más" placeholder="Escribe su código"/>
                 <Group justify="flex-end">
                     <Button variant="default" onClick={onClose}>Cancelar</Button>
                     <Button loading={saving.isPending} onClick={save}>Guardar</Button>

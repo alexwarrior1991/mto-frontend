@@ -1,4 +1,4 @@
-import {Button, Checkbox, Group, Modal, Stack, Text, Textarea, TextInput} from '@mantine/core'
+import {Button, Checkbox, Group, Modal, Stack, Text, Textarea} from '@mantine/core'
 import {DateInput} from '@mantine/dates'
 import {useForm} from '@mantine/form'
 import {toLocalDateParam} from '../../api/dates.js'
@@ -9,9 +9,9 @@ import {errorMessage} from '../../ui/errors/messages.js'
 import {notifyApiError} from '../../ui/errors/notifyError.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
 import {DATE_FORMAT, parseTypedDate} from '../../ui/typedDates.js'
-import {saveErrors} from './maintenanceErrors.js'
+import {orderSaveErrors} from './maintenanceErrors.js'
 import {LEADER_HINT} from './maintenanceTexts.js'
-import {TeamSelect} from './MaintenancePickers.jsx'
+import {AssignedUserField, TeamSelect} from './MaintenancePickers.jsx'
 import {useOrderTransition, useTeams} from './useMaintenance.js'
 
 const USER_LENGTH = 100
@@ -57,7 +57,7 @@ export default function OrderTransitionModal({kind, order, canForce, onClose}) {
         },
     })
     const moving = useOrderTransition(order.id)
-    const fieldErrors = saveErrors(form)
+    const fieldErrors = orderSaveErrors(form)
 
     const confirm = form.onSubmit((values) => {
         moving.mutate({transition: kind, body: transitionRequest(kind, values)}, {
@@ -87,7 +87,7 @@ export default function OrderTransitionModal({kind, order, canForce, onClose}) {
                     {kind === 'assign' && (
                         <>
                             <TeamSelect label="Equipo" teams={teams.data} current={order.team} {...form.getInputProps('teamId')}/>
-                            <TextInput label="Persona" description={LEADER_HINT} maxLength={USER_LENGTH} {...form.getInputProps('assignedUser')}/>
+                            <AssignedUserField label="Persona" description={LEADER_HINT} maxLength={USER_LENGTH} {...form.getInputProps('assignedUser')}/>
                         </>
                     )}
                     {kind === 'complete' && (

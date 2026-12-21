@@ -88,6 +88,25 @@ export function usePeopleList(params) {
 }
 
 /**
+ * La ficha de mto-resources de un usuario de Keycloak, por su nombre de usuario, o null si no tiene: la
+ * búsqueda de personas mira también el usuario (search), y de lo que encuentra vale quien lo tiene
+ * exacto. Solo con resources-read (enabled); un fallo no se avisa: el enlace, sin más, no sale.
+ */
+export function usePersonOfUser(username, {enabled = true} = {}) {
+    const wanted = String(username ?? '').trim().toLowerCase()
+    return useQuery({
+        queryKey: resourcesKey('people', 'of-user', wanted),
+        queryFn: async ({signal}) => {
+            const page = await searchPeople({search: wanted, size: 20}, {signal})
+            return page.content.find((person) => String(person.username ?? '').toLowerCase() === wanted) ?? null
+        },
+        enabled: enabled && wanted !== '',
+        staleTime: NOT_FRESH,
+        meta: {notifyError: false},
+    })
+}
+
+/**
  * El alta o la modificación de una persona, desde su editor, que trata él mismo sus errores. Una
  * persona sale en el organigrama y en los equipos: se relee todo el módulo.
  */

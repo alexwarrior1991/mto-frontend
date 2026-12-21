@@ -2,7 +2,7 @@ import {Anchor, Button, Center, Group, Loader, Stack, Text, Title} from '@mantin
 import {IconRefresh} from '@tabler/icons-react'
 import {Link} from 'react-router'
 import {PERSON_CATEGORY} from '../../api/resources/enums.js'
-import {DISCREPANCY_SECTIONS} from '../../api/resources/reports.js'
+import {DISCREPANCY_SECTIONS, WITHOUT_ACTIVE_USER, withoutActiveUserOf, withoutUserReason} from '../../api/resources/reports.js'
 import DataTable from '../../ui/DataTable.jsx'
 import {errorMessage} from '../../ui/errors/messages.js'
 import {formatDateTime} from '../../ui/format.js'
@@ -21,11 +21,23 @@ const COLUMNS = Object.freeze([
     {key: 'profiles', label: 'Perfiles', render: (row) => (row.profiles ?? []).join(', ')},
 ])
 
+const PERSON_COLUMN = COLUMNS[0]
+
+/** La quinta sección: quién tiene un usuario que no existe en el realm o está desactivado allí, y por qué. */
+const WITHOUT_USER_COLUMNS = Object.freeze([
+    PERSON_COLUMN,
+    {key: 'username', label: 'Usuario', render: (row) => row.username ?? ''},
+    {key: 'category', label: 'Categoría', render: (row) => PERSON_CATEGORY.label(row.category)},
+    {key: 'reason', label: 'Motivo', render: (row) => withoutUserReason(row.reason)},
+])
+
 /**
  * recursos/discrepancias: dónde no casan el perfil de puesto de Keycloak (lo que alguien puede hacer) y la
  * categoría de su ficha (el puesto que ocupa), el port de PositionDiscrepanciesView. Lo calcula
  * mto-resources al pedirlo, leyendo Keycloak: con otro perfil, con varios, sin ninguno, y usuarios con
  * perfil de puesto y sin ficha activa. Dice, no arregla: un suplente puede llevar otro perfil a propósito.
+ * Y una quinta sección, «Sin usuario activo»: las personas activas cuyo usuario no existe en el realm o
+ * está desactivado allí; un servicio anterior no la manda, y entonces no se enseña.
  * Si Keycloak no responde (503 KCK-503), se dice aquí con «Reintentar»; «Actualizar» lo vuelve a pedir.
  */
 export default function PositionDiscrepanciesPage({title}) {
@@ -34,6 +46,7 @@ export default function PositionDiscrepanciesPage({title}) {
     // backoffice, que vacía el informe antes de volver a pedirlo.
     const failed = report.isError
     const data = failed ? null : report.data
+    const withoutUser = withoutActiveUserOf(data)
 
     return (
         <Stack>
@@ -70,6 +83,15 @@ export default function PositionDiscrepanciesPage({title}) {
                             </Stack>
                         )
                     })}
+                    {withoutUser !== null && (
+                        <Stack gap="xs">
+                            <Title order={4}>{WITHOUT_ACTIVE_USER.title}</Title>
+                            {withoutUser.length === 0
+                                ? <Text size="sm" c="dimmed">Nada</Text>
+                                : <DataTable ariaLabel={WITHOUT_ACTIVE_USER.title} columns={WITHOUT_USER_COLUMNS} rows={withoutUser}
+                                             rowKey={(row) => `${row.personId}-${row.username}`} minWidth={800}/>}
+                        </Stack>
+                    )}
                 </>
             )}
         </Stack>

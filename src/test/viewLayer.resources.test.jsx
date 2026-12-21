@@ -253,8 +253,11 @@ describe('el personal', () => {
         await user.click(await screen.findByRole('option', {name: 'Jefe de equipo'}))
         await choose(user, document.body, 'Estado', 'Activas')
         await waitFor(() => expect(lists().at(-1).searchParams.getAll('category')).toEqual(['WORKER', 'TEAM_LEADER']))
-        const last = lists().at(-1)
-        expect([last.searchParams.get('search'), last.searchParams.get('active'), last.searchParams.get('page')]).toEqual(['cohen', 'true', '0'])
+        // La búsqueda sale tras su pausa: puede llegar después que los otros dos filtros.
+        await waitFor(() => {
+            const last = lists().at(-1)
+            expect([last.searchParams.get('search'), last.searchParams.get('active'), last.searchParams.get('page')]).toEqual(['cohen', 'true', '0'])
+        })
         await waitFor(() => expect(firstColumn('Personal')).toEqual(['PER-000003']))
 
         expect(screen.queryByRole('button', {name: 'Nueva persona'})).not.toBeInTheDocument()
@@ -290,6 +293,58 @@ describe('el personal', () => {
             firstName: 'Yossi', lastName: 'Cohen', category: 'WORKER', employer: 'SUBCONTRACTOR', company: 'Catenarias del Norte',
             username: 'equipo.nuevo',
         })))
+    })
+
+    it('con users-read el usuario se busca en mto-users sin las cuentas de servicio, el leído se ve, y el 400 PER-001 cae en su campo', async () => {
+        const linked = person(PERSON1, 'PER-000003', 'Yossi', 'Cohen', 'TEAM_LEADER', true, {username: 'de.antes'})
+        serveResources({people: [linked]})
+        const searches = []
+        server.use(http.get('/api/users', ({request}) => {
+            searches.push(new URL(request.url))
+            return HttpResponse.json({content: [
+                {id: 'u1', username: 'equipo.jefe', firstName: 'Yossi', lastName: 'Cohen', enabled: true},
+                {id: 'u2', username: 'service-account-mto-field-svc', enabled: true, serviceAccount: true},
+            ], first: 0, max: 20, total: 2})
+        }))
+        const writes = recordWrites('patch', `${BASE}/people/:id`, () => resourcesError(400, 'PER-001', 'No user equipo.jefe in the realm mto',
+            [{field: 'username', message: 'no such user'}]))
+        const {user} = await open('/recursos/personal', sessionWith([P.RESOURCES_READ, P.RESOURCES_WRITE, P.USERS_READ]), 'Personal', 1)
+
+        await user.click(screen.getByRole('button', {name: 'Modificar PER-000003'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Modificar PER-000003 · Yossi Cohen'})
+        const picker = within(dialog).getByRole('combobox', {name: 'Usuario'})
+        expect(picker).toHaveValue('de.antes')
+        await user.clear(picker)
+        await user.type(picker, 'equipo')
+        await user.click(await screen.findByRole('option', {name: 'equipo.jefe · Yossi Cohen'}))
+        expect(screen.queryByRole('option', {name: /service-account/})).not.toBeInTheDocument()
+        expect([searches.at(-1).searchParams.get('search'), searches.at(-1).searchParams.get('max')]).toEqual(['equipo', '20'])
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+
+        await waitFor(() => expect(writes.map((write) => write.body)).toEqual([{username: 'equipo.jefe', version: 2}]))
+        expect(await within(dialog).findByText('Ese usuario no existe en Keycloak, o es una cuenta de servicio.')).toBeInTheDocument()
+        expect(screen.getByRole('dialog', {name: 'Modificar PER-000003 · Yossi Cohen'})).toBeInTheDocument()
+    })
+
+    it('la lista y la ficha dicen el usuario de cada persona: nada sin él, «Usuario desactivado» si lo está, y con users-read enlaza a su ficha', async () => {
+        const disabled = person(PERSON1, 'PER-000003', 'Yossi', 'Cohen', 'TEAM_LEADER', true,
+            {username: 'equipo.jefe', keycloakUserId: 'kc-1', userEnabled: false})
+        // De un servicio anterior: el usuario a secas, sin id ni estado.
+        const older = person(PERSON2, 'PER-000004', 'Dana', 'Levi', 'WORKER', true, {username: 'dana.levi'})
+        const none = person('7a8b9c0d-0000-4000-8000-0000000000f1', 'PER-000005', 'Sin', 'Usuario', 'WORKER', true)
+        serveResources({people: [disabled, older, none]})
+        const reader = await open('/recursos/personal', loginAs('recursos.lector'), 'Personal', 3)
+
+        const users = () => Object.fromEntries(dataRows('Personal').map((cells) => [cells[0].textContent, cells[4].textContent]))
+        expect(users()).toEqual({'PER-000003': 'equipo.jefeUsuario desactivado', 'PER-000004': 'dana.levi', 'PER-000005': ''})
+        // Sin users-read, sin enlace.
+        expect(screen.queryByRole('link', {name: 'equipo.jefe'})).not.toBeInTheDocument()
+        reader.unmount()
+
+        serveResources({people: [disabled, older, none]})
+        await open('/recursos/personal', sessionWith([P.RESOURCES_READ, P.USERS_READ]), 'Personal', 3)
+        expect(screen.getByRole('link', {name: 'equipo.jefe'})).toHaveAttribute('href', '/usuarios/kc-1')
+        expect(screen.queryByRole('link', {name: 'dana.levi'})).not.toBeInTheDocument()
     })
 
     it('modificar manda lo cambiado, lo vaciado y la versión; una versión vieja deja el diálogo abierto, y sin cambios no se llama', async () => {
@@ -707,6 +762,8 @@ describe('el organigrama', () => {
     })
 
     it('un equipo nace completo bajo su padre, con su jefe y de 2 a 6 linemen comprobados antes de llamar; un error del servicio cae en su campo', async () => {
+        // Los vehículos primero: serveVehicles registra también las personas, vacías, y lo último registrado gana.
+        serveVehicles({vehicles: [vehicle(VEHICLE1, 'DR-01', RAIL_MODEL, null), vehicle(VEHICLE2, 'DR-02', RAIL_MODEL, null)]})
         serveOrganization({people: [person(PERSON1, 'PER-000003', 'Yossi', 'Cohen', 'TEAM_LEADER', true),
             person(lineman(1).id, 'PER-000011', 'Lineman', 'Uno', 'WORKER', true),
             person(lineman(2).id, 'PER-000012', 'Lineman', 'Dos', 'WORKER', true)]})
@@ -735,7 +792,16 @@ describe('el organigrama', () => {
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
         expect(await within(dialog).findByText('Un equipo nace con 2 a 6 linemen, no con 1')).toBeInTheDocument()
         expect(within(dialog).getByText('Un equipo trabaja siempre con su jefe')).toBeInTheDocument()
+        expect(within(dialog).getByText('Un equipo trabaja al menos con un vehículo')).toBeInTheDocument()
+        expect(within(dialog).getByText(/Tiene que tener usuario/)).toBeInTheDocument()
         expect(writes).toHaveLength(0)
+
+        // Sus vehículos, y cuál es el principal: el primero elegido mientras no se diga otro.
+        await choose(user, dialog, 'Vehículos', 'DR-01 · Vehículo DR-01')
+        await user.click(await screen.findByRole('option', {name: 'DR-02 · Vehículo DR-02'}))
+        await user.keyboard('{Escape}')
+        expect(within(dialog).getByRole('combobox', {name: 'Vehículo principal'})).toHaveValue('DR-01 · Vehículo DR-01')
+        await choose(user, dialog, 'Vehículo principal', 'DR-02 · Vehículo DR-02')
 
         await choose(user, dialog, 'Jefe', 'PER-000003 · Yossi Cohen')
         await choose(user, dialog, 'Linemen', 'PER-000012 · Lineman Dos')
@@ -751,7 +817,7 @@ describe('el organigrama', () => {
         await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Nueva unidad'})).not.toBeInTheDocument())
         expect(writes.map((write) => write.body)).toEqual([1, 2].map(() => ({
             code: 'B', name: 'Equipo B', kind: 'TEAM', discipline: 'MAINTENANCE', parentId: SUPERVISION_UNIT, headPersonId: PERSON1,
-            executionPackageIds: [4, 6], memberPersonIds: [lineman(1).id, lineman(2).id],
+            executionPackageIds: [4, 6], memberPersonIds: [lineman(1).id, lineman(2).id], vehicleIds: [VEHICLE1, VEHICLE2], defaultVehicleId: VEHICLE2,
         })))
     })
 
@@ -1662,6 +1728,54 @@ describe('el vehículo por defecto de un equipo', () => {
         expect(writes.map((write) => write.body)).toEqual([{defaultVehicleId: VEHICLE2, version: 7}, {defaultVehicleId: null, version: 7}])
     })
 
+    it('un equipo con sus vehículos los lista con el principal marcado y su enlace, y al modificar viajan como conjunto y nunca el principal a null', async () => {
+        const fleet = {...teamUnit(2), defaultVehicle: {id: VEHICLE1, code: 'DR-01', name: 'Dresina 1'},
+            vehicles: [{id: VEHICLE1, code: 'DR-01', name: 'Dresina 1', main: true}, {id: VEHICLE2, code: 'DR-02', name: 'Vehículo DR-02', main: false}]}
+        serveVehicles({vehicles: [vehicle(VEHICLE2, 'DR-02', RAIL_MODEL, null)]})
+        serveOrganization({units: {[TEAM_UNIT]: fleet, [SUPERVISION_UNIT]: supervisionUnit()}, members: {[TEAM_UNIT]: linemen(2)}})
+        const writes = recordWrites('patch', `${BASE}/units/:id`, (_body, call) => (call === 2
+            ? resourcesError(409, 'UNI-001', 'Vehicle DR-02 already works with team B')
+            : HttpResponse.json(fleet)))
+        const {user} = await openUnit(loginAs('recursos.gestor'), TEAM_UNIT, 'A · Equipo A')
+
+        const list = screen.getByLabelText('Vehículos del equipo')
+        expect(list).toHaveTextContent('Vehículos: DR-01 · Dresina 1 (principal), DR-02 · Vehículo DR-02')
+        expect(within(list).getByRole('link', {name: 'DR-02 · Vehículo DR-02'})).toHaveAttribute('href', `/recursos/flota/${VEHICLE2}`)
+
+        // Sin tocar nada no se llama; cambiar solo el principal manda solo el principal.
+        await user.click(screen.getByRole('button', {name: 'Modificar'}))
+        let dialog = await screen.findByRole('dialog', {name: 'Modificar A · Equipo A'})
+        expect(within(dialog).queryByRole('combobox', {name: 'Vehículo por defecto'})).not.toBeInTheDocument()
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        expect(writes).toHaveLength(0)
+
+        await user.click(screen.getByRole('button', {name: 'Modificar'}))
+        dialog = await screen.findByRole('dialog', {name: 'Modificar A · Equipo A'})
+        await choose(user, dialog, 'Vehículo principal', 'DR-02 · Vehículo DR-02')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes).toHaveLength(1))
+        expect(writes[0].body).toEqual({defaultVehicleId: VEHICLE2, version: 7})
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        // Quitar el principal: el conjunto cambia y el principal pasa al que queda, nunca a null. Sin ninguno no se llama.
+        await user.click(screen.getByRole('button', {name: 'Modificar'}))
+        dialog = await screen.findByRole('dialog', {name: 'Modificar A · Equipo A'})
+        await user.click(within(dialog).getByRole('combobox', {name: 'Vehículos'}))
+        await user.keyboard('{Backspace}{Backspace}{Escape}')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('Un equipo trabaja al menos con un vehículo')).toBeInTheDocument()
+        expect(writes).toHaveLength(1)
+        await choose(user, dialog, 'Vehículos', 'DR-02 · Vehículo DR-02')
+        await user.keyboard('{Escape}')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes).toHaveLength(2))
+        expect(writes[1].body).toEqual({vehicleIds: [VEHICLE2], defaultVehicleId: VEHICLE2, version: 7})
+        // El vehículo ya es de otro equipo: lo dice el servicio, con el diálogo abierto.
+        expect(await screen.findByText(/Vehicle DR-02 already works with team B/)).toBeInTheDocument()
+        expect(screen.getByRole('dialog', {name: 'Modificar A · Equipo A'})).toBeInTheDocument()
+    })
+
     it('una unidad que no es un equipo no lleva vehículo, ni en el editor ni en el merge-patch', async () => {
         serveOrganization({units: {[SUPERVISION_UNIT]: supervisionUnit(), [TEAM_UNIT]: teamUnit(4)}})
         const {user} = await openUnit(loginAs('recursos.gestor'), SUPERVISION_UNIT, 'SUP-N · Supervisión norte')
@@ -2259,6 +2373,22 @@ describe('puestos y perfiles', () => {
 
         await user.click(screen.getByRole('button', {name: 'Actualizar'}))
         await waitFor(() => expect(reads).toHaveLength(3))
+    })
+
+    it('«Sin usuario activo» es la quinta sección cuando el servicio la manda, con su motivo; uno que no se conoce, tal cual', async () => {
+        server.use(http.get(`${BASE}/reports/position-discrepancies`, () => HttpResponse.json({...REPORT, withoutActiveUser: [
+            {personId: PERSON1, personCode: 'PER-000003', fullName: 'Yossi Cohen', username: 'equipo.jefe', category: 'TEAM_LEADER',
+                reason: 'USER_NOT_FOUND'},
+            {personId: PERSON2, personCode: 'PER-000004', fullName: 'Dana Levi', username: 'dana.levi', category: 'WORKER', reason: 'USER_DISABLED'},
+            {personId: null, personCode: null, fullName: null, username: 'otro', category: null, reason: 'SOMETHING_NEW'},
+        ]})))
+        renderRoute('/recursos/discrepancias', {session: loginAs('recursos.lector')})
+
+        expect(await screen.findByRole('heading', {name: 'Sin usuario activo'})).toBeInTheDocument()
+        expect(screen.getAllByRole('heading', {level: 4}).map((heading) => heading.textContent))
+            .toEqual(['Con otro perfil', 'Con varios perfiles', 'Sin perfil de puesto', 'Con perfil y sin ficha', 'Sin usuario activo'])
+        expect(dataRows('Sin usuario activo').map((row) => textsOf(row).at(-1))).toEqual(['El usuario no existe', 'Usuario desactivado', 'SOMETHING_NEW'])
+        expect(textsOf(dataRows('Sin usuario activo')[1]).slice(0, 3)).toEqual(['PER-000004 · Dana Levi', 'dana.levi', 'Operario'])
     })
 
     it('si al actualizar falla, el informe anterior deja de verse y se dice el fallo con «Reintentar»', async () => {

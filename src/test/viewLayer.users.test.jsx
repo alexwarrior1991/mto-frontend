@@ -577,6 +577,28 @@ describe('la ficha de un usuario', () => {
         expect(counts).toMatchObject({catalogue: 0, clients: 0})
     })
 
+    it('con resources-read la ficha enlaza a la persona de Recursos que tiene ese usuario, buscada por él; sin él no pide nada', async () => {
+        const searches = []
+        server.use(http.get('/api/resources/people', ({request}) => {
+            searches.push(new URL(request.url))
+            return HttpResponse.json({content: [
+                // La búsqueda de Recursos es por trozos: solo vale quien tiene exactamente ese usuario.
+                {id: 'p-0', code: 'PER-000001', fullName: 'Ana Otra', username: 'ana.otra'},
+                {id: 'p-1', code: 'PER-000003', fullName: 'Ana Ruiz', username: 'ANA'},
+            ], page: {number: 0, size: 20, totalElements: 2, totalPages: 1}})
+        }))
+        const linked = await openDetail(sessionWith([P.USERS_READ, P.RESOURCES_READ]))
+        expect(await screen.findByRole('link', {name: 'PER-000003 · Ana Ruiz'})).toHaveAttribute('href', '/recursos/personal/p-1')
+        expect(searches[0].searchParams.get('search')).toBe('ana')
+        linked.unmount()
+
+        searches.length = 0
+        await openDetail(loginAs('usuarios.lector'))
+        await waitFor(() => expect(firstColumn('Perfiles asignados')).toEqual(['mto-users-viewer']))
+        expect(screen.queryByText(/Ficha en Recursos/)).not.toBeInTheDocument()
+        expect(searches).toEqual([])
+    })
+
     it('cada acción de la ficha pide su propio permiso', async () => {
         const session = sessionWith([P.USERS_READ, P.USERS_PASSWORD_RESET, P.USERS_PROFILES_WRITE, P.USERS_DELETE])
         const {user: person} = await openDetail(session)

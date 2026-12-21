@@ -7,9 +7,9 @@ import {maintenancePath} from './values.js'
 /**
  * Los catálogos de mto-maintenance, sin paginar porque son pocos: el port de MaintenanceCatalogClient.
  *
- * - Los equipos se dan de alta y se modifican aquí. Su PUT es completo, no un merge-patch como los
- *   demás, y no tienen versión: base y vehículo a null se borran, así que el null viaja. No hay
- *   borrado: un equipo se retira con active=false. Un código repetido es un 409 TEA-409.
+ * - Los equipos no se escriben aquí: son de mto-resources (Recursos > Organigrama), y su POST y su PUT
+ *   son siempre 409 TEA-001. Se leen, con sus vehículos (vehicles [{id, code, main}]; un servicio
+ *   anterior no los manda). Un trabajo nuevo solo admite un equipo activo de mto-resources.
  * - Los tipos de tarea del plan (RG-xx, RP-xx) los mantiene el servicio. De un tipo solo se cambia el equipo que exige (requiredEquipment: plataforma aislada,
  *   puesta a tierra), con maintenance-supervise y un merge-patch con la versión leída: una tarea de ese
  *   tipo solo se trabaja en un turno que lo lleva (409 SHF-001).
@@ -25,15 +25,6 @@ import {maintenancePath} from './values.js'
 
 export function listTeams({signal} = {}) {
     return apiFetch(maintenancePath('teams'), {signal})
-}
-
-/** 201 con el equipo. */
-export function createTeam(body) {
-    return apiFetch(maintenancePath('teams'), {method: 'POST', json: body})
-}
-
-export function updateTeam(id, body) {
-    return apiFetch(maintenancePath('teams', id), {method: 'PUT', json: body})
 }
 
 /** Los tipos de tarea; los filtros solo viajan si vienen. */
@@ -143,22 +134,6 @@ export function templateActivePatch(template, active) {
     return {active, lockVersion: template.lockVersion}
 }
 
-/**
- * El cuerpo de un equipo, entero: el PUT es completo, así que base y vehículo vacíos viajan a null y se
- * borran. Los paquetes van ordenados, como un conjunto. Un alta nace activa; al modificar, desmarcar
- * «Activo» retira el equipo.
- */
-export function teamRequest(values, {creating}) {
-    return {
-        code: String(values.code ?? '').trim(),
-        name: String(values.name ?? '').trim(),
-        baseName: textOrNull(values.baseName),
-        vehicle: textOrNull(values.vehicle),
-        active: creating ? true : values.active === true,
-        executionPackageIds: [...new Set((values.executionPackageIds ?? []).map(Number))].sort((left, right) => left - right),
-    }
-}
-
 export function isActiveTeam(team) {
     return team?.active === true
 }
@@ -169,6 +144,17 @@ export function isActiveTeam(team) {
  */
 export function isSynchronizedTeam(team) {
     return team?.synchronizedFromResources === true
+}
+
+/** Un equipo que admite trabajo nuevo: activo y de mto-resources (lo demás es el 409 TEA-001 del servicio). */
+export function isAssignableTeam(team) {
+    return isActiveTeam(team) && isSynchronizedTeam(team)
+}
+
+/** Los vehículos de un equipo, el principal primero y luego por código; sin la clave (un servicio anterior), ninguno. */
+export function teamVehiclesOf(team) {
+    return [...(Array.isArray(team?.vehicles) ? team.vehicles : [])].sort((left, right) => Number(right.main === true) - Number(left.main === true)
+        || String(left.code ?? '').localeCompare(String(right.code ?? '')))
 }
 
 /** En el orden del plan: por orderIndex, y por código lo que no lo tiene o empata. */

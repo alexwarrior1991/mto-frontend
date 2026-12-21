@@ -65,6 +65,15 @@ export async function listTeams({active = null, executionPackageId = null} = {},
     return Array.isArray(body) ? body : []
 }
 
+/**
+ * La flota que mto-production guarda de mto-resources ([{id, code, name, typeCode, typeName, mobility,
+ * active, available, operationalStatus}]), entera y por código. Un servicio anterior no tiene la ruta: 404.
+ */
+export async function listFleet({active = null} = {}, {signal} = {}) {
+    const body = await apiFetch(productionPath('vehicles'), {query: {active}, signal})
+    return Array.isArray(body) ? body : []
+}
+
 /** Una página de elementos, por defecto en el orden físico de su vía; la página empieza en 1. */
 export async function searchElements({search = '', type = null, trackId = null, executionPackageId = null, enabled = null, page = 1,
     size = 200} = {}, {signal} = {}) {
