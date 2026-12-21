@@ -1,5 +1,4 @@
 import {Button, Group, Modal, Select, SimpleGrid, Stack, Text, Textarea, TextInput} from '@mantine/core'
-import {DateInput} from '@mantine/dates'
 import {useForm} from '@mantine/form'
 import {ApiError} from '../../api/errors.js'
 import {
@@ -13,10 +12,11 @@ import {
     registerTransfer,
     transferRequest,
 } from '../../api/stock/movements.js'
+import DateTimeInput from '../../ui/DateTimeInput.jsx'
 import {notifyApiError, notifyMessages} from '../../ui/errors/notifyError.js'
 import {applyServerErrors} from '../../ui/errors/serverValidation.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
-import {DATE_TIME_FORMAT, parseTypedDateTime} from '../../ui/typedDates.js'
+import {incompleteDateTime} from '../../ui/typedDates.js'
 import {maxLength, positiveQuantity, REFERENCE_MAX_LENGTH, required, toQuantityText} from './stockForms.js'
 import StockPicker from './StockPicker.jsx'
 import {quantityWithUnit} from './stockTexts.js'
@@ -73,6 +73,7 @@ export default function MovementModal({kind, initial = {}, onClose}) {
             targetWarehouseId: (value, values) => (kind === 'transfer' ? targetError(value, values.warehouseId) : null),
             direction: (value) => (kind === 'adjustment' ? required('Elige el sentido')(value) : null),
             quantity: positiveQuantity,
+            occurredAt: incompleteDateTime,
             externalReference: maxLength(REFERENCE_MAX_LENGTH),
         },
     })
@@ -130,8 +131,7 @@ export default function MovementModal({kind, initial = {}, onClose}) {
                         )}
                         <TextInput label="Cantidad" withAsterisk inputMode="decimal" readOnly={consumingReservation}
                                    {...form.getInputProps('quantity')}/>
-                        <DateInput label="Fecha y hora" description="Vacío: ahora" withTime clearable valueFormat={DATE_TIME_FORMAT}
-                                   dateParser={parseTypedDateTime} placeholder="DD/MM/AAAA HH:mm" {...form.getInputProps('occurredAt')}/>
+                        <DateTimeInput label="Fecha y hora" description="Vacío: ahora" {...form.getInputProps('occurredAt')}/>
                         <TextInput label="Referencia externa" description="El albarán, la orden de trabajo…" maxLength={REFERENCE_MAX_LENGTH}
                                    {...form.getInputProps('externalReference')}/>
                     </SimpleGrid>

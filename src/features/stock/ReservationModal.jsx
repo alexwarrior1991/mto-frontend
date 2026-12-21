@@ -1,12 +1,12 @@
 import {Button, Group, Modal, SimpleGrid, Stack, TextInput} from '@mantine/core'
-import {DateInput} from '@mantine/dates'
 import {useForm} from '@mantine/form'
 import {ApiError} from '../../api/errors.js'
 import {reservationRequest, reservationUpdateRequest} from '../../api/stock/reservations.js'
+import DateTimeInput from '../../ui/DateTimeInput.jsx'
 import {notifyApiError, notifyMessages} from '../../ui/errors/notifyError.js'
 import {applyServerErrors} from '../../ui/errors/serverValidation.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
-import {DATE_TIME_FORMAT, parseTypedDateTime} from '../../ui/typedDates.js'
+import {incompleteDateTime} from '../../ui/typedDates.js'
 import {positiveQuantity, required, toQuantityText} from './stockForms.js'
 import StockPicker from './StockPicker.jsx'
 import {quantityWithUnit} from './stockTexts.js'
@@ -39,6 +39,7 @@ export default function ReservationModal({reservation, onClose}) {
             warehouseId: required('Elige el almacén'),
             projectId: required('Elige el proyecto'),
             quantity: positiveQuantity,
+            reservedAt: incompleteDateTime,
         },
     })
     const saving = useSaveReservation()
@@ -78,8 +79,7 @@ export default function ReservationModal({reservation, onClose}) {
                         <StockPicker catalogue="projects" label="Proyecto" withAsterisk {...form.getInputProps('projectId')}/>
                         <TextInput label="Cantidad" withAsterisk inputMode="decimal" {...form.getInputProps('quantity')}/>
                         {creating && (
-                            <DateInput label="Reservada el" description="Vacío: ahora" withTime clearable valueFormat={DATE_TIME_FORMAT}
-                                       dateParser={parseTypedDateTime} placeholder="DD/MM/AAAA HH:mm" {...form.getInputProps('reservedAt')}/>
+                            <DateTimeInput label="Reservada el" description="Vacío: ahora" {...form.getInputProps('reservedAt')}/>
                         )}
                     </SimpleGrid>
                     <Group justify="flex-end">

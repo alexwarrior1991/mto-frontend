@@ -551,7 +551,7 @@ import {buildSession} from '../auth/session.js'
 import {errorMessage, OUTCOME_UNKNOWN} from '../ui/errors/messages.js'
 import {applyServerErrors, childErrorText, toFormPath} from '../ui/errors/serverValidation.js'
 import {formatDate, formatDateTime, formatDayTime, formatPercent, formatQuantity} from '../ui/format.js'
-import {parseTypedDate, parseTypedDateTime} from '../ui/typedDates.js'
+import {incompleteDateTime, joinDateTime, parseTypedDate, parseTypedDateTime, splitDateTime} from '../ui/typedDates.js'
 import {server} from './server.js'
 import {fakeAccessToken} from './session.js'
 
@@ -1499,6 +1499,18 @@ describe('dates.js: las fechas en los parametros', () => {
         expect(to.getDate()).toBe(1)
         expect(to.getHours()).toBe(23)
         expect(to.getMilliseconds()).toBe(999)
+    })
+
+    it('un campo de fecha y hora son el día y la hora: enteros viajan, vacíos son «ahora» y a medias dicen qué falta', () => {
+        expect(joinDateTime('2026-12-23', '08:30')).toBe('2026-12-23 08:30:00')
+        expect(joinDateTime('2026-12-23', '08:30:00')).toBe('2026-12-23 08:30:00')
+        expect([joinDateTime(null, ''), joinDateTime('2026-12-23', ''), joinDateTime(null, '08:30')]).toEqual([null, '2026-12-23', '08:30'])
+        expect(splitDateTime('2026-12-23 08:30:15')).toEqual({date: '2026-12-23', time: '08:30'})
+        expect([splitDateTime(null), splitDateTime('2026-12-23'), splitDateTime('08:30')]).toEqual([
+            {date: null, time: ''}, {date: '2026-12-23', time: ''}, {date: null, time: '08:30'}])
+        expect([incompleteDateTime('2026-12-23'), incompleteDateTime('08:30'), incompleteDateTime('2026-12-23 08:30:00'),
+            incompleteDateTime(null)]).toEqual(['Falta la hora', 'Falta el día', null, null])
+        expect(localDateTimeToInstant(joinDateTime('2026-12-23', '08:30'))).toBe(new Date(2026, 11, 23, 8, 30).toISOString())
     })
 
     it('una fecha y hora escritas viajan como el Instant de la zona del navegador; vacías no viajan y el servicio pone ahora', () => {

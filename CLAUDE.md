@@ -201,7 +201,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `BRAND`, el nombre del verde en el tema; la usan el tema y los dibujos en SVG, que no heredan la letra),
   `errors/` (`messages.js`, la tabla de `UiErrors`;
   `notifyError.js`; `serverValidation.js`, el port de `ServerValidation`; `saveErrors.js`, lo que hace un
-  editor cuando el servicio dice que no: cada error en su campo y el diálogo abierto; `ErrorNotice.jsx`),
+  editor cuando el servicio dice que no: cada error en su campo y el diálogo abierto; `ErrorNotice.jsx`;
+  `uncaughtErrors.js`, el aviso de los fallos que nadie trató),
   `format.js` (también `shortId`, el `#id` de lo que no se sabe nombrar), `usePageTitle.js`, `FullPageMessage.jsx`, `ForbiddenNotice.jsx`, `notifySuccess.js`
   (el aviso verde de tres segundos), `ConfirmModal.jsx` (confirmar lo que no se deshace),
   `ServerDataTable.jsx` (la lista paginada en el servidor: orden de una columna asc → desc → sin
@@ -216,8 +217,9 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   historial de una fila; `whenMissing`, lo que dice de una revisión sin fila, que solo dan los
   historiales de `mto-configuration`), `ServerSearchMultiSelect.jsx` (varios elegidos buscando en el servidor:
   los seccionadores que abre un turno), `TreeTable.jsx` (un árbol con columnas, `role="treegrid"`: el
-  organigrama, porque `Tree` de Mantine no tiene columnas) y `typedDates.js` (las fechas, y fechas y
-  horas, escritas en un `DateInput`). `notifySuccess.js` trae además `notifyWarning`, el aviso amarillo
+  organigrama, porque `Tree` de Mantine no tiene columnas), `typedDates.js` (las fechas escritas en un
+  `DateInput`, y el valor de un campo de fecha y hora: `joinDateTime`, `splitDateTime` e `incompleteDateTime`)
+  y `DateTimeInput.jsx` (el campo de fecha y hora: el día y la hora en dos casillas). `notifySuccess.js` trae además `notifyWarning`, el aviso amarillo
   de diez segundos (lo que se hizo a medias, como unas tareas asignadas y otras rechazadas). Cada fase añade aquí lo
   que comparte.
 - `features/<módulo>/` — las pantallas de cada fase (`catalogues`, `infrastructure`, `jobs`, `users`,
@@ -466,6 +468,13 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   `onError` de `queryClient.js`; quien lo trata él mismo lo dice con `meta: {notifyError: false}`
   (los formularios, que llevan los errores a sus campos con `applyServerErrors` y dejan el diálogo
   abierto; la campana, cuyo fallo no avisa).
+- **Ningún fallo deja la pantalla callada.** Lo que nadie trata (un error al preparar una petición en un
+  formulario, una promesa sin `catch`) llega al navegador como un fallo sin tratar, y antes solo salía en la
+  consola: para la persona, «no me deja». `ui/errors/uncaughtErrors.js`, instalado en `main.jsx`, lo avisa en
+  rojo como los de la API: uno de la API, con su texto y su referencia; cualquier otro, «Error inesperado»
+  con lo que dice (`unexpectedMessage`). No repite lo ya avisado (`notifyApiError` lo apunta,
+  `wasNotified`), ni una cancelación, ni lo que no es un `Error`. El diálogo se queda como estaba. Es el
+  `UnexpectedErrorHandler` del backoffice, el manejador de errores de cada sesión de Vaadin.
 - **Ninguna llamada espera sin plazo, y un plazo vencido no es la red caída: la petición salió y no se
   sabe si se hizo.** `apiFetch` da a
   cada intento 20 s (`DEFAULT_TIMEOUT_MS`, el `read-timeout` del backoffice hacia el gateway: por encima
@@ -546,6 +555,14 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   un valor que nadie tocó vuelve al servicio tal cual.
 - **Las fechas viajan en la query como texto ISO** (LocalDate `YYYY-MM-DD`, YearMonth `YYYY-MM`,
   Instant en UTC); `http.js` rechaza un `Date`. Un filtro por días cubre los dos extremos enteros.
+- **Una fecha y hora son dos casillas, el día y la hora** (`ui/DateTimeInput.jsx`), como el selector del
+  backoffice: el día se escribe (DD/MM/AAAA) o se elige en su calendario, y la hora se escribe o se elige en
+  su desplegable de horas y minutos (`TimePicker`). Las ocho de la aplicación (un movimiento y una reserva del
+  almacén, un defecto, un turno y su inicio, su fin y su corte de tensión, una ubicación). Vacías las dos, el
+  servicio pone ahora; con una sola, el formulario lo dice en el campo («Falta la hora», «Falta el día»,
+  `incompleteDateTime`) y no llama, como el «Falta el dia o la hora» del backoffice. Antes era una sola
+  casilla con calendario y sin selector de hora, y el día elegido en el calendario se guardaba sin hora: el
+  envío fallaba sin aviso («Fecha y hora no válidas»).
 - **Los ficheros se descargan con `fetch` y un `Blob`, con el Bearer** (`api/download.js`). Nunca un
   `<a href>` a `/api` (no llevaría el token), ni el `Location` ni el `downloadUrl` de un servicio
   (son rutas internas).
