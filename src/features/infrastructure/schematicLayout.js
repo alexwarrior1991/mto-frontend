@@ -60,6 +60,15 @@ export const INSULATOR_HALF = 13
 export const LABEL_MARGIN = 10
 /** La mitad de la banda de una estación de la que solo se sabe un KP. */
 export const ZONE_HALF = 24
+/**
+ * La rama de un aislador que no es en vía (una conexión de vías): sale de la vía en la aguja de esta vía y sube en
+ * diagonal hacia la otra, hacia el lado de los rótulos, hasta BRANCH_RISE del eje; si sus agujas no dicen dónde, tiene
+ * BRANCH_RUN de ancho. El aislador son dos trazos que la cortan, de BRANCH_MARK a cada lado y a BRANCH_GAP uno de otro.
+ */
+export const BRANCH_RISE = 40
+export const BRANCH_RUN = 44
+export const BRANCH_MARK = 6
+export const BRANCH_GAP = 5
 
 /** Las filas del bloque de cada poste, de la vía hacia fuera: cada dato en la suya, alineada con la de los demás postes. */
 export const POLE_ROWS = Object.freeze([
@@ -67,6 +76,8 @@ export const POLE_ROWS = Object.freeze([
     {key: 'kp', font: 11, text: (profile) => kpLabel(profile.kp)},
     {key: 'poleType', font: 10, text: (profile) => profile.poleType},
     {key: 'arms', font: 10, text: (profile) => armsLabel(profile)},
+    {key: 'heights', font: 10, text: (profile) => heightsLabel(profile)},
+    {key: 'staggers', font: 10, text: (profile) => staggersLabel(profile)},
     {key: 'sectionings', font: 10, text: (profile) => profile.sectionings.join(', ')},
     {key: 'status', font: 10, text: (profile) => profile.profileStatus},
 ])
@@ -81,9 +92,11 @@ export const ZOOMS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2])
 export const LEGEND = 'En planta, como el layout: la vía en horizontal con sus dos carriles y el hilo de contacto en azul, en zigzag '
     + 'según el descentramiento de cada ménsula (hacia el poste el negativo). Cada poste es un cuadrado debajo de la vía (el maestro no '
     + 'dice a qué lado está), con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor naranja) y su bloque: '
-    + 'código, KP (km+m), tipo, ménsulas, seccionamientos, estado y seccionadores. Entre dos postes, en azul, el vano. La doble barra '
-    + 'roja sobre la vía es un aislador de sección, con su rótulo arriba, y la banda rosa, el tramo de una estación, con su nombre '
-    + 'arriba. El detalle de cada elemento sale al pasar por encima.'
+    + 'código, KP (km+m), tipo, ménsulas, la altura del hilo y el descentramiento de cada una, seccionamientos, estado y '
+    + 'seccionadores. Entre dos postes, en azul, el vano. Un aislador de sección en vía es una doble barra roja sobre la vía; uno de '
+    + 'conexión de vías, la rama que sale de la vía en su aguja hacia la otra, con el aislador en rojo cortándola; los dos con su '
+    + 'rótulo arriba. La banda rosa es el tramo de una estación, con su nombre arriba. El detalle de cada elemento sale al pasar por '
+    + 'encima.'
 
 const NUMBER = /^-?\d+(\.\d+)?$/
 
@@ -125,6 +138,27 @@ export function armsLabel(profile) {
     return types.length === 0 ? null : types.join(', ')
 }
 
+/** La altura del hilo de cada ménsula de un poste, en m: «Alt. 5.3 m», «Alt. 5.3 / 5.25 m»; null si ninguna la dice. */
+export function heightsLabel(profile) {
+    return armsMeasure(profile, 'cwHeight', 'Alt.', 'm', (value) => String(value))
+}
+
+/**
+ * El descentramiento de cada ménsula de un poste, en cm y con su signo (negativo hacia el poste): «Desc. +20 cm»,
+ * «Desc. +20 / -20 cm»; null si ninguna lo dice.
+ */
+export function staggersLabel(profile) {
+    return armsMeasure(profile, 'stagger', 'Desc.', 'cm', (value) => (value > 0 ? `+${value}` : String(value)))
+}
+
+function armsMeasure(profile, field, prefix, unit, format) {
+    const values = profile.cantilevers.map((arm) => number(arm[field]))
+    if (values.every((value) => value === null)) {
+        return null
+    }
+    return `${prefix} ${values.map((value) => (value === null ? '?' : format(value))).join(' / ')} ${unit}`
+}
+
 /** La fila de un seccionador en el bloque: su nombre y, si no es la del poste, la vía que maniobra. */
 export function disconnectorLabel(disconnector) {
     return join(' · ', disconnector.name || 'Seccionador', disconnector.track ? `maniobra ${disconnector.track}` : null)
@@ -156,23 +190,30 @@ export function armOffset(k, n) {
 
 /**
  * En qué vano cae un KP: {index, fraction} entre el poste index y el siguiente, a la distancia proporcional;
- * {before} antes del primero; {after} después del último o sin KP. Se compara tramo a tramo y vale el primero que
- * lo contiene, así que una vía con dos tramos y la kilometración reiniciada también lo coloca.
+ * {before} antes del primero; {after} después del último o sin KP. De los vanos que lo contienen vale el más corto
+ * (y de dos iguales, el primero): en una vía con la kilometración reiniciada, el salto de un tramo a otro (del 17+967
+ * al -0+077.96 en la TRACK 1 del EP11) es un «vano» que lo contiene casi todo, y lo de cada KP va a su vano de verdad,
+ * no a ese.
  */
 export function insulatorSlot(profiles, kp) {
     const value = number(kp)
     if (profiles.length === 0 || value === null) {
         return {after: true}
     }
+    let best = null
     for (let i = 0; i + 1 < profiles.length; i++) {
         const from = number(profiles[i].kp)
         const to = number(profiles[i + 1].kp)
         if (from === null || to === null) {
             continue
         }
-        if (value >= Math.min(from, to) && value <= Math.max(from, to)) {
-            return {index: i, fraction: from === to ? 0.5 : (value - from) / (to - from)}
+        const length = Math.abs(to - from)
+        if (value >= Math.min(from, to) && value <= Math.max(from, to) && (best === null || length < best.length)) {
+            best = {index: i, fraction: from === to ? 0.5 : (value - from) / (to - from), length}
         }
+    }
+    if (best !== null) {
+        return {index: best.index, fraction: best.fraction}
     }
     const first = number(profiles[0].kp)
     return first !== null && value < first ? {before: true} : {after: true}
@@ -188,6 +229,35 @@ export function insulatorX(profiles, kp, xs) {
         return (xs.length > 0 ? xs[xs.length - 1] : MARGIN) + STEP / 2
     }
     return xs[slot.index] + slot.fraction * (xs[slot.index + 1] - xs[slot.index])
+}
+
+/** Si un aislador se dibuja como rama: el que no es en vía. Uno que no dice cómo está instalado sigue sobre la vía. */
+export function isBranch(mark) {
+    return Boolean(mark.installationType) && mark.installationType !== 'IN_TRACK'
+}
+
+/**
+ * La rama de un aislador de conexión de vías, en x: sale de la vía en x1 (su aguja en esta vía) y acaba en x2 (su
+ * aguja en la otra), y el aislador va en la fracción t de ella, la de su KP entre las dos. Sin una de las dos agujas,
+ * la rama es simétrica respecto al aislador; sin ninguna, o tan corta que no se vería, de BRANCH_RUN centrada en él.
+ */
+export function insulatorBranch(mark, trackName, profiles, xs) {
+    const at = (kp) => insulatorX(profiles, kp, xs)
+    const x = at(mark.kp)
+    const own = mark.switches.find((aguja) => aguja.track === trackName && number(aguja.kp) !== null)
+    const other = mark.switches.find((aguja) => aguja !== own && aguja.track !== trackName && number(aguja.kp) !== null)
+    let x1 = own ? at(own.kp) : null
+    let x2 = other ? at(other.kp) : null
+    if (x1 !== null && x2 === null) {
+        x2 = 2 * x - x1
+    } else if (x1 === null && x2 !== null) {
+        x1 = 2 * x - x2
+    }
+    if (x1 === null || Math.abs(x2 - x1) < BRANCH_RUN / 2) {
+        x1 = x - BRANCH_RUN / 2
+        x2 = x + BRANCH_RUN / 2
+    }
+    return {x1, x2, t: Math.max(0.15, Math.min(0.85, (x - x1) / (x2 - x1)))}
 }
 
 /** Las líneas del rótulo de un aislador: su nombre, cómo está instalado, la otra vía y su estación, y sus agujas. */
@@ -294,6 +364,10 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
         const span = hasSpans && spanSide === side ? distance + 2 : null
         if (span !== null) {
             distance += 2 + LINE
+        }
+        // Las ramas de los aisladores de conexión suben hasta BRANCH_RISE: sus rótulos, por encima.
+        if (labelSide === side && insulators.some(isBranch)) {
+            distance = Math.max(distance, BRANCH_RISE + BRANCH_MARK)
         }
         const label = labelSide === side ? distance + 8 : null
         if (label !== null) {
@@ -439,8 +513,28 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
         return text && {text, x: (xs[i] + xs[i + 1]) / 2, y: baseline(spanSide, geometry[spanSide].span)}
     }).filter(Boolean)
 
-    // Los aisladores: su marca en su KP y su rótulo en su vano, del lado de los rótulos.
-    const marks = insulators.map((mark) => insulatorX(profiles, mark.kp, xs))
+    // Los aisladores: su marca en su KP y su rótulo en su vano, del lado de los rótulos. El de conexión de vías, en su
+    // rama; dos en el mismo sitio (los de una diagonal doble se cruzan en medio) se separan a lo largo de la suya.
+    const clamp = (x) => Math.min(width - 4, Math.max(4, x))
+    const branches = []
+    const points = []
+    const marks = insulators.map((mark, k) => {
+        if (!isBranch(mark)) {
+            branches.push(null)
+            return insulatorX(profiles, mark.kp, xs)
+        }
+        const {x1: from, x2: to, t} = insulatorBranch(mark, trackName, profiles, xs)
+        const x1 = clamp(from)
+        const x2 = clamp(to)
+        const pointAt = (f) => ({x: x1 + f * (x2 - x1), distance: f * BRANCH_RISE})
+        const candidates = [t, t + 0.22, t - 0.22, t + 0.44, t - 0.44].map((f) => Math.max(0.15, Math.min(0.85, f)))
+        const free = candidates.find((f) => points.every((point) => Math.abs(point.x - pointAt(f).x) >= 2 * BRANCH_MARK
+            || Math.abs(point.distance - pointAt(f).distance) >= 2 * BRANCH_MARK)) ?? t
+        const point = pointAt(free)
+        points.push(point)
+        branches[k] = {x1, x2, point}
+        return point.x
+    })
     const centers = new Array(insulators.length)
     const groups = new Map()
     slots.forEach((slot, k) => {
@@ -457,11 +551,16 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
         })
     }
     const labelStart = labelSide ? geometry[labelSide].label : 0
-    const placedInsulators = insulators.map((mark, k) => ({
-        mark, x: marks[k], labelX: centers[k],
-        leader: {x1: marks[k], y1: at(labelSide, INSULATOR_HALF + 1), x2: centers[k], y2: at(labelSide, labelStart - 1)},
-        lines: lines[k].map((line, j) => ({...line, y: baseline(labelSide, labelStart + j * LINE)})),
-    }))
+    const placedInsulators = insulators.map((mark, k) => {
+        const branch = branches[k]
+        const from = branch ? branch.point.distance + BRANCH_MARK + 1 : INSULATOR_HALF + 1
+        return {
+            mark, x: marks[k], labelX: centers[k],
+            branch: branch && branchGeometry(branch, trackY, at(labelSide, BRANCH_RISE), at(labelSide, branch.point.distance)),
+            leader: {x1: marks[k], y1: at(labelSide, from), x2: centers[k], y2: at(labelSide, labelStart - 1)},
+            lines: lines[k].map((line, j) => ({...line, y: baseline(labelSide, labelStart + j * LINE)})),
+        }
+    })
 
     return {
         xs, sides, trackY, width, height, labelSide, spanSide, poles, wires, spans,
@@ -470,6 +569,24 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
             bracketY: TOP + station.lane * LANE + 17})),
         band: {y1: trackY - CORE + 2, y2: trackY + CORE - 2},
     }
+}
+
+/**
+ * La rama ya situada, para pintarla: la línea de la vía (x1, y1) a la otra (x2, y2), y los dos trazos del aislador
+ * que la cortan en su punto, perpendiculares a ella y a BRANCH_GAP uno de otro.
+ */
+function branchGeometry(branch, trackY, endY, pointY) {
+    const dx = branch.x2 - branch.x1
+    const dy = endY - trackY
+    const length = Math.hypot(dx, dy)
+    const [ux, uy] = [dx / length, dy / length]
+    const [nx, ny] = [-uy, ux]
+    const strokes = [-BRANCH_GAP / 2, BRANCH_GAP / 2].map((offset) => {
+        const cx = branch.point.x + offset * ux
+        const cy = pointY + offset * uy
+        return {x1: cx - BRANCH_MARK * nx, y1: cy - BRANCH_MARK * ny, x2: cx + BRANCH_MARK * nx, y2: cy + BRANCH_MARK * ny}
+    })
+    return {x1: branch.x1, y1: trackY, x2: branch.x2, y2: endY, strokes}
 }
 
 /** «Esquema · VIA 1 (EP4)». */

@@ -9,8 +9,9 @@ import {BADGE_R, box, profileDrawing, TYPICAL} from '../features/infrastructure/
 import {buildReferenceCatalog} from '../features/infrastructure/references.js'
 import SchematicSvg from '../features/infrastructure/SchematicSvg.jsx'
 import {
-    CHAR_EM, DISCONNECTOR_HALF, DISCONNECTOR_STEP, GAP, insulatorX, kpLabel, LANE, MARGIN, normalizeSchematic, POLE_HALF, schematicLayout,
-    schematicSummary, sideOf, spreadLabels, staggerOffset, STEP, textWidth, TOP, ZONE_HALF,
+    BRANCH_MARK, BRANCH_RISE, CHAR_EM, DISCONNECTOR_HALF, DISCONNECTOR_STEP, GAP, heightsLabel, insulatorX, kpLabel, LANE, MARGIN,
+    normalizeSchematic, POLE_HALF, schematicLayout, schematicSummary, sideOf, spreadLabels, staggerOffset, staggersLabel, STEP, textWidth,
+    TOP, ZONE_HALF,
 } from '../features/infrastructure/schematicLayout.js'
 import {formatDateTime} from '../ui/format.js'
 import {renderRoute} from './render.jsx'
@@ -2094,7 +2095,12 @@ describe('el esquema de una vía', () => {
                 bottom: pole.poleY + POLE_HALF},
             ...pole.disconnectors.map((placed) => ({what: `el seccionador ${placed.disconnector.name}`, left: pole.x - DISCONNECTOR_HALF,
                 right: pole.x + DISCONNECTOR_HALF, top: placed.y - 7, bottom: placed.y + 3})),
-        ])
+        ]).concat(layout.insulators.filter((placed) => placed.branch).map((placed) => {
+            const xs = placed.branch.strokes.flatMap((stroke) => [stroke.x1, stroke.x2])
+            const ys = placed.branch.strokes.flatMap((stroke) => [stroke.y1, stroke.y2])
+            return {what: `el aislador ${placed.mark.name}`, left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys),
+                bottom: Math.max(...ys)}
+        }))
         const touches = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
         const overlaps = []
         boxes.forEach((a, i) => {
@@ -2130,5 +2136,77 @@ describe('el esquema de una vía', () => {
         expect(within(svg).getAllByText('(26)')).toHaveLength(1)
         // Las tres estaciones, cada una con su banda y su nombre.
         expect(svg.querySelectorAll('[data-kind="station"]')).toHaveLength(3)
+    })
+
+    it('con la kilometración reiniciada cada aislador va a su vano, y el de conexión de vías, en su rama hacia la otra', () => {
+        // Como la TRACK 1 del EP11: del 17+967 salta al -0+077.96, y ese salto «contiene» todos los KP de 0 a 17967.
+        const profile = (id, code, kp) => ({id, code, kp, sectionings: [], cantilevers: [], disconnectors: []})
+        const connection = (id, name, own, other) => ({id, name, kp: '7072', installationType: 'TRACK_CONNECTION', track: 'TRACK 2',
+            connectedTrack: 'TRACK 1', station: 'MOM', switches: [{id: id * 10, code: own.code, kp: own.kp, track: 'TRACK 1'},
+                {id: id * 10 + 1, code: other.code, kp: other.kp, track: 'TRACK 2'}]})
+        const schematic = normalizeSchematic({
+            trackId: 1, trackName: 'TRACK 1',
+            profiles: [profile(1, '17-1.21', '17912'), profile(2, '17-1.22', '17967'), profile(3, '0-1.01', '-77.96'),
+                profile(4, '0-1.02', '48.26'), profile(5, '0-1.50', '7000'), profile(6, '0-1.51', '7050'), profile(7, '0-1.52', '7100'),
+                profile(8, '0-1.53', '7200')],
+            // Una diagonal doble: las dos ramas se cruzan en el 7072.
+            sectionInsulators: [connection(31, 'SI W4-W3', {code: 'W3', kp: '7024'}, {code: 'W4', kp: '7120'}),
+                connection(32, 'SI W1-W2', {code: 'W2', kp: '7120'}, {code: 'W1', kp: '7024'}),
+                {id: 33, name: 'SI EN VIA', kp: '7180', installationType: 'IN_TRACK', track: 'TRACK 1', switches: []}],
+            stationZones: [{name: 'MOM', fullName: "Modi'n Merkaz", fromKp: '7000', toKp: '7200'}],
+        })
+        const layout = schematicLayout(schematic)
+        const {xs, trackY} = layout
+        const [w43, w12, inTrack] = layout.insulators
+
+        // Al vano del 7050 al 7100, no al salto entre el 17-1.22 y el 0-1.01; y la estación, del 7000 al 7200.
+        expect(insulatorX(schematic.profiles, '7072', xs)).toBeCloseTo(xs[5] + (xs[6] - xs[5]) * 22 / 50)
+        expect(inTrack.x).toBeCloseTo(xs[6] + (xs[7] - xs[6]) * 80 / 100)
+        expect(layout.stations[0].x1).toBeCloseTo(xs[4])
+        expect(layout.stations[0].x2).toBeCloseTo(xs[7])
+
+        // Cada rama sale de la vía en su aguja de esta vía y sube hacia la otra; las dos se cruzan.
+        const x = (kp) => insulatorX(schematic.profiles, kp, xs)
+        expect(w43.branch).toMatchObject({x1: x('7024'), y1: trackY, x2: x('7120'), y2: trackY - BRANCH_RISE})
+        expect(w12.branch).toMatchObject({x1: x('7120'), y1: trackY, x2: x('7024'), y2: trackY - BRANCH_RISE})
+        expect(inTrack.branch).toBeNull()
+        // Los dos aisladores no caen uno encima del otro en el cruce, y el rótulo empieza por encima de las ramas.
+        const center = (placed) => ({x: (placed.branch.strokes[0].x1 + placed.branch.strokes[1].x2) / 2,
+            y: (placed.branch.strokes[0].y1 + placed.branch.strokes[1].y2) / 2})
+        const [a, b] = [center(w43), center(w12)]
+        expect(Math.abs(a.x - b.x) >= 2 * BRANCH_MARK || Math.abs(a.y - b.y) >= 2 * BRANCH_MARK).toBe(true)
+        for (const placed of layout.insulators) {
+            expect(placed.leader.y2).toBeLessThan(trackY - BRANCH_RISE)
+        }
+
+        const {container} = render(<SchematicSvg schematic={schematic}/>)
+        const svg = container.querySelector('svg')
+        const branches = [...svg.querySelectorAll('[data-kind="insulator"][data-shape="branch"]')]
+        expect(branches).toHaveLength(2)
+        for (const branch of branches) {
+            expect(branch.querySelectorAll('[data-kind="branch"]')).toHaveLength(1)
+            expect(branch.querySelectorAll('[data-kind="branch-mark"]')).toHaveLength(2)
+            expect(branch.querySelectorAll('rect')).toHaveLength(0)
+        }
+        expect(svg.querySelector('[data-kind="insulator"][data-shape="in-track"]').querySelectorAll('rect')).toHaveLength(3)
+    })
+
+    it('cada poste dice la altura del hilo y el descentramiento de cada ménsula', () => {
+        const pole = (cantilevers) => ({cantilevers})
+        expect(heightsLabel(pole([{cwHeight: '5.300', stagger: '20'}, {cwHeight: '5.250', stagger: '-20.0'}]))).toBe('Alt. 5.3 / 5.25 m')
+        expect(staggersLabel(pole([{cwHeight: '5.300', stagger: '20'}, {cwHeight: '5.250', stagger: '-20.0'}]))).toBe('Desc. +20 / -20 cm')
+        expect(staggersLabel(pole([{stagger: '0'}, {stagger: null}]))).toBe('Desc. 0 / ? cm')
+        expect(heightsLabel(pole([{type: 'EMT-1'}]))).toBeNull()
+        expect(staggersLabel(pole([]))).toBeNull()
+
+        const schematic = normalizeSchematic({trackId: 1, trackName: 'VIA 1', profiles: [
+            {id: 1, code: 'P-001', kp: '10', cantilevers: [{id: 1, type: 'EMT-1', cwHeight: '5.300', stagger: '-25'}]},
+            {id: 2, code: 'P-002', kp: '60', cantilevers: [{id: 2, type: 'EMT-2', cwHeight: '5.300', stagger: '25'},
+                {id: 3, type: 'EMT-T', cwHeight: '5.450', stagger: '-10'}]},
+        ]})
+        const {container} = render(<SchematicSvg schematic={schematic}/>)
+        const svg = container.querySelector('svg')
+        expect([...svg.querySelectorAll('[data-row="heights"]')].map((text) => text.textContent)).toEqual(['Alt. 5.3 m', 'Alt. 5.3 / 5.45 m'])
+        expect([...svg.querySelectorAll('[data-row="staggers"]')].map((text) => text.textContent)).toEqual(['Desc. -25 cm', 'Desc. +25 / -10 cm'])
     })
 })
