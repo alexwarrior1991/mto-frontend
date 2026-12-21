@@ -629,7 +629,15 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     a fila (aunque haya otro del otro lado entre ellos); a los dos lados no se estorban. Entre dos postes, en
     azul, el vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. Un KP va a su vano
     entre sus vecinos, y de los que lo contienen, al más corto (`insulatorSlot`): en una vía con la kilometración
-    reiniciada (la TRACK 1 del EP11 salta del 17+967 al -0+077.96) el salto lo contiene casi todo y se lo comía. El
+    reiniciada (la TRACK 1 del EP11 salta del 17+967 al -0+077.96) el salto lo contiene casi todo y se lo comía. Un
+    tramo de más de `JUMP_SPAN` (1.000 m) entre dos postes no es un vano y no contiene nada; lo que no cae en un vano
+    es de la vía a `NEAR_END` (500 m) como mucho del primer poste o del último (antes o después), y si no, `outside`:
+    no es de esta vía. Las mismas cuentas que `TrackSchematicService.TrackLine` de mto-configuration. Un aislador está
+    en su KP si es de esta vía y, si tiene agujas en ella, a `SWITCH_REACH` (300 m) como mucho de una
+    (`insulatorPlace`); si no, el de conexión de vías, en su aguja de esta vía; y si tampoco (en una vía de estación con
+    su kilometración propia, su KP y su aguja pueden ser los de la vía principal), detrás del último poste, más tenue,
+    con la rama a trazos y «Fuera de esta vía · KP …» en su rótulo. Lo de antes del primer poste, lo de después del
+    último y lo de fuera se reparte en su sitio, cada uno bajo su rótulo, y no se apila. El
     aislador en vía (`IN_TRACK`, o sin tipo) es una doble barra sobre la vía en su KP; el de conexión de vías (lo que
     no es `IN_TRACK`, `isBranch`) es una rama azul que sale de la vía en su aguja de esta vía y sube en diagonal hacia
     la otra (`insulatorBranch`: de aguja a aguja, `BRANCH_RISE`), con el aislador, dos trazos rojos, cortándola en su
@@ -637,7 +645,8 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     postes), por encima de las ramas, una
     línea por dato, dentro de su vano y lo más cerca de su marca sin pisar al de al lado (`spreadLabels`), con su
     línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`, con su
-    tramo de KP) es una banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se
+    tramo de KP: de lo primero a lo último de lo suyo a lo largo de la vía, solo con lo que cae en su kilometración)
+    es una banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se
     pisan; la que no se sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es
     monoespaciada, así que el ancho de un texto sale de sus caracteres (`textWidth`), y todo texto lleva un
     halo. Una prueba dibuja una vía apretada, con sus estaciones, y comprueba que no se

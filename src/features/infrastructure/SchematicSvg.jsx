@@ -155,16 +155,19 @@ function Disconnector({disconnector, x, y}) {
 /**
  * Un aislador y su rótulo al otro lado, unido a la marca por una línea de llamada. El que es en vía, la doble barra que
  * corta la vía en su KP; el de conexión de vías, la rama que sale de la vía hacia la otra, con los dos trazos del
- * aislador cortándola.
+ * aislador cortándola. El que no es de esta vía por su KP ni por sus agujas va detrás del último poste, más tenue y con
+ * la rama a trazos, y su rótulo lo dice.
  */
 function Insulator({placed, trackY}) {
-    const {mark, x, labelX, lines, leader, branch} = placed
+    const {mark, x, labelX, lines, leader, branch, outside} = placed
     return (
-        <g data-kind="insulator" data-id={mark.id} data-shape={branch ? 'branch' : 'in-track'}>
+        <g data-kind="insulator" data-id={mark.id} data-shape={branch ? 'branch' : 'in-track'}
+           data-placement={outside ? 'outside' : 'on-track'} opacity={outside ? 0.6 : undefined}>
             <title>{insulatorTitle(mark)}</title>
             {branch ? (
                 <>
-                    <line {...STYLE.branch} data-kind="branch" x1={branch.x1} y1={branch.y1} x2={branch.x2} y2={branch.y2}/>
+                    <line {...STYLE.branch} data-kind="branch" x1={branch.x1} y1={branch.y1} x2={branch.x2} y2={branch.y2}
+                          strokeDasharray={outside ? '4 3' : undefined}/>
                     {branch.strokes.map((stroke, index) => (
                         <line key={index} {...STYLE.branchMark} data-kind="branch-mark" x1={stroke.x1} y1={stroke.y1} x2={stroke.x2}
                               y2={stroke.y2}/>
@@ -180,7 +183,7 @@ function Insulator({placed, trackY}) {
             <line {...STYLE.leader} data-kind="leader" x1={leader.x1} y1={leader.y1} x2={leader.x2} y2={leader.y2}/>
             {lines.map((line, index) => (
                 <text key={index} {...(line.name ? STYLE.insulatorLabel : STYLE.insulatorDetail)} x={labelX}
-                      y={line.y}>{line.text}</text>
+                      y={line.y} fontStyle={line.outside ? 'italic' : undefined}>{line.text}</text>
             ))}
         </g>
     )

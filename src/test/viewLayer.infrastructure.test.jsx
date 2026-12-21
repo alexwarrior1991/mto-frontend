@@ -9,7 +9,7 @@ import {BADGE_R, box, profileDrawing, TYPICAL} from '../features/infrastructure/
 import {buildReferenceCatalog} from '../features/infrastructure/references.js'
 import SchematicSvg from '../features/infrastructure/SchematicSvg.jsx'
 import {
-    BRANCH_MARK, BRANCH_RISE, CHAR_EM, DISCONNECTOR_HALF, DISCONNECTOR_STEP, GAP, heightsLabel, insulatorX, kpLabel, LANE, MARGIN,
+    BRANCH_MARK, BRANCH_RISE, BRANCH_RUN, CHAR_EM, DISCONNECTOR_HALF, DISCONNECTOR_STEP, GAP, heightsLabel, insulatorPlace, insulatorSlot, insulatorX, kpLabel, LANE, MARGIN,
     normalizeSchematic, POLE_HALF, schematicLayout, schematicSummary, sideOf, spreadLabels, staggerOffset, staggersLabel, STEP, textWidth,
     TOP, ZONE_HALF,
 } from '../features/infrastructure/schematicLayout.js'
@@ -2189,6 +2189,61 @@ describe('el esquema de una vía', () => {
             expect(branch.querySelectorAll('rect')).toHaveLength(0)
         }
         expect(svg.querySelector('[data-kind="insulator"][data-shape="in-track"]').querySelectorAll('rect')).toHaveLength(3)
+    })
+
+    it('lo que no es de la kilometración de la vía no se dibuja donde caería: va en su aguja o, más tenue, detrás', () => {
+        const profile = (id, code, kp) => ({id, code, kp, sectionings: [], cantilevers: [], disconnectors: []})
+        // Un salto de más de JUMP_SPAN no es un vano: no contiene nada; y lo de cerca de los extremos es de la vía.
+        const jump = [profile(1, 'A', '17912'), profile(2, 'B', '17967'), profile(3, 'C', '-77.96'), profile(4, 'D', '48.26')]
+        expect(insulatorSlot(jump, '5000')).toEqual({outside: true})
+        expect(insulatorSlot(jump, '17500')).toEqual({before: true})
+        expect(insulatorSlot(jump, '400')).toEqual({after: true})
+        expect(insulatorSlot(jump, '17000')).toEqual({outside: true})
+
+        // Una vía de estación con su kilometración propia (como la TRACK 1 MOM, del 0 al 730), y tres aisladores: uno con el KP
+        // y la aguja de la vía principal, que no dicen dónde está; uno con el KP de la principal y su aguja aquí; y dos en vía
+        // antes del primer poste.
+        const switchOf = (id, code, kp, track) => ({id, code, kp, track})
+        const schematic = normalizeSchematic({
+            trackId: 9, trackName: 'TRACK 1 MOM',
+            profiles: [profile(1, '0-1M.01', '20'), profile(2, '0-1M.02', '60'), profile(3, '0-1M.03', '100')],
+            sectionInsulators: [
+                {id: 1, name: 'SI W5-W6', kp: '7174', installationType: 'TRACK_CONNECTION', track: 'TRACK 1', connectedTrack: 'TRACK 1 MOM',
+                    station: 'MOM', switches: [switchOf(10, 'W5', '7127', 'TRACK 1'), switchOf(11, 'W6', '7221', 'TRACK 1 MOM')]},
+                {id: 2, name: 'SI W10-W12', kp: '3155', installationType: 'TRACK_CONNECTION', track: 'TRACK 2', connectedTrack: 'TRACK 1 MOM',
+                    station: 'MOM', switches: [switchOf(20, 'W10', '3155', 'TRACK 2'), switchOf(21, 'W12', '40', 'TRACK 1 MOM')]},
+                {id: 3, name: 'SI ANTES 1', kp: '5', installationType: 'IN_TRACK', track: 'TRACK 1 MOM', switches: []},
+                {id: 4, name: 'SI ANTES 2', kp: '12', installationType: 'IN_TRACK', track: 'TRACK 1 MOM', switches: []},
+            ],
+        })
+        expect(insulatorPlace(schematic.sectionInsulators[0], 'TRACK 1 MOM', schematic.profiles).slot).toEqual({outside: true})
+        expect(insulatorPlace(schematic.sectionInsulators[1], 'TRACK 1 MOM', schematic.profiles))
+            .toMatchObject({kp: '40', onTrack: false, slot: {index: 0, fraction: 0.5}})
+        const layout = schematicLayout(schematic)
+        const {xs} = layout
+        const [w56, w1012, before1, before2] = layout.insulators
+
+        // Fuera de la vía: detrás del último poste, y su rótulo lo dice.
+        expect(w56.outside).toBe(true)
+        expect(w56.x).toBeGreaterThan(xs[2])
+        expect(w56.lines.at(-1).text).toBe('Fuera de esta vía · KP 7174')
+        // En su aguja de esta vía, en el 40: la rama sube desde ella.
+        expect(w1012.outside).toBe(false)
+        expect(w1012.branch.x1).toBeCloseTo((xs[0] + xs[1]) / 2)
+        expect(w1012.branch.x2 - w1012.branch.x1).toBeCloseTo(BRANCH_RUN)
+        // Los dos de antes del primer poste, cada uno en su sitio, el más lejano más a la izquierda, y sin pisarse.
+        expect(before1.x).toBeLessThan(before2.x)
+        expect(before2.x).toBeLessThan(xs[0])
+        const half = (placed) => Math.max(...placed.lines.map((line) => textWidth(line.text, 10))) / 2
+        expect(before1.labelX + half(before1)).toBeLessThanOrEqual(before2.labelX - half(before2) + 0.01)
+
+        const {container} = render(<SchematicSvg schematic={schematic}/>)
+        const svg = container.querySelector('svg')
+        expect(svg.querySelectorAll('[data-kind="insulator"]')).toHaveLength(4)
+        const outside = svg.querySelector('[data-kind="insulator"][data-placement="outside"]')
+        expect(outside.getAttribute('data-id')).toBe('1')
+        expect(outside.querySelector('[data-kind="branch"]').getAttribute('stroke-dasharray')).toBe('4 3')
+        expect(within(outside).getByText('Fuera de esta vía · KP 7174')).toBeInTheDocument()
     })
 
     it('cada poste dice la altura del hilo y el descentramiento de cada ménsula', () => {

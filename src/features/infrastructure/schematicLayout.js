@@ -69,6 +69,15 @@ export const BRANCH_RISE = 40
 export const BRANCH_RUN = 44
 export const BRANCH_MARK = 6
 export const BRANCH_GAP = 5
+/**
+ * Las tres medidas, en m, con las que se sabe si un KP es de la vía dibujada (las de TrackSchematicService de
+ * mto-configuration): un tramo de más de JUMP_SPAN entre dos postes seguidos es un cambio de kilometración y no contiene
+ * nada; lo que no cae en un vano es de la vía a NEAR_END como mucho de su primer o su último poste; y un aislador está a
+ * SWITCH_REACH como mucho de su aguja en la vía: más lejos, su KP es de otra kilometración.
+ */
+export const JUMP_SPAN = 1000
+export const NEAR_END = 500
+export const SWITCH_REACH = 300
 
 /** Las filas del bloque de cada poste, de la vía hacia fuera: cada dato en la suya, alineada con la de los demás postes. */
 export const POLE_ROWS = Object.freeze([
@@ -95,8 +104,8 @@ export const LEGEND = 'En planta, como el layout: la vía en horizontal con sus 
     + 'código, KP (km+m), tipo, ménsulas, la altura del hilo y el descentramiento de cada una, seccionamientos, estado y '
     + 'seccionadores. Entre dos postes, en azul, el vano. Un aislador de sección en vía es una doble barra roja sobre la vía; uno de '
     + 'conexión de vías, la rama que sale de la vía en su aguja hacia la otra, con el aislador en rojo cortándola; los dos con su '
-    + 'rótulo arriba. La banda rosa es el tramo de una estación, con su nombre arriba. El detalle de cada elemento sale al pasar por '
-    + 'encima.'
+    + 'rótulo arriba; el que no es de esta vía por su KP ni por sus agujas va, más tenue, detrás del último poste. La banda rosa '
+    + 'es el tramo de una estación, con su nombre arriba. El detalle de cada elemento sale al pasar por encima.'
 
 const NUMBER = /^-?\d+(\.\d+)?$/
 
@@ -189,11 +198,11 @@ export function armOffset(k, n) {
 }
 
 /**
- * En qué vano cae un KP: {index, fraction} entre el poste index y el siguiente, a la distancia proporcional;
- * {before} antes del primero; {after} después del último o sin KP. De los vanos que lo contienen vale el más corto
- * (y de dos iguales, el primero): en una vía con la kilometración reiniciada, el salto de un tramo a otro (del 17+967
- * al -0+077.96 en la TRACK 1 del EP11) es un «vano» que lo contiene casi todo, y lo de cada KP va a su vano de verdad,
- * no a ese.
+ * En qué vano cae un KP: {index, fraction} entre el poste index y el siguiente, a la distancia proporcional; {before}
+ * antes del primero o {after} después del último, a NEAR_END como mucho; {outside} si no es de esta vía; y {after} sin
+ * KP o sin postes. De los vanos que lo contienen vale el más corto (y de dos iguales, el primero), y uno de más de
+ * JUMP_SPAN no es un vano: en una vía con la kilometración reiniciada, el salto de un tramo a otro (del 17+967 al
+ * -0+077.96 en la TRACK 1 del EP11A) lo contendría casi todo.
  */
 export function insulatorSlot(profiles, kp) {
     const value = number(kp)
@@ -201,22 +210,55 @@ export function insulatorSlot(profiles, kp) {
         return {after: true}
     }
     let best = null
-    for (let i = 0; i + 1 < profiles.length; i++) {
+    const kps = []
+    for (let i = 0; i < profiles.length; i++) {
         const from = number(profiles[i].kp)
-        const to = number(profiles[i + 1].kp)
+        if (from !== null) {
+            kps.push(from)
+        }
+        const to = i + 1 < profiles.length ? number(profiles[i + 1].kp) : null
         if (from === null || to === null) {
             continue
         }
         const length = Math.abs(to - from)
-        if (value >= Math.min(from, to) && value <= Math.max(from, to) && (best === null || length < best.length)) {
+        if (length <= JUMP_SPAN && value >= Math.min(from, to) && value <= Math.max(from, to)
+            && (best === null || length < best.length)) {
             best = {index: i, fraction: from === to ? 0.5 : (value - from) / (to - from), length}
         }
     }
     if (best !== null) {
         return {index: best.index, fraction: best.fraction}
     }
-    const first = number(profiles[0].kp)
-    return first !== null && value < first ? {before: true} : {after: true}
+    if (kps.length === 0) {
+        return {after: true}
+    }
+    const toFirst = Math.abs(value - kps[0])
+    const toLast = Math.abs(value - kps[kps.length - 1])
+    if (toFirst <= toLast && toFirst <= NEAR_END) {
+        return {before: true}
+    }
+    return toLast <= NEAR_END ? {after: true} : {outside: true}
+}
+
+/**
+ * Dónde está un aislador en la vía dibujada: en su KP si es de esta vía y, en una vía en la que tiene agujas, está cerca de
+ * una; si no, el de conexión de vías, en su aguja de esta vía; y si tampoco, fuera de la vía ({outside}). En una vía de
+ * estación con su kilometración propia, el KP de un aislador y el de su aguja en ella pueden ser los de la vía
+ * principal: no dicen dónde está y no se dibuja donde caerían.
+ */
+export function insulatorPlace(mark, trackName, profiles) {
+    const own = (mark.switches ?? []).filter((aguja) => aguja.track === trackName && number(aguja.kp) !== null
+        && !insulatorSlot(profiles, aguja.kp).outside)
+    const slot = insulatorSlot(profiles, mark.kp)
+    const value = number(mark.kp)
+    if (!slot.outside && value !== null
+        && (own.length === 0 || own.some((aguja) => Math.abs(number(aguja.kp) - value) <= SWITCH_REACH))) {
+        return {kp: mark.kp, slot, own: own[0] ?? null, onTrack: true}
+    }
+    if (isBranch(mark) && own.length > 0) {
+        return {kp: own[0].kp, slot: insulatorSlot(profiles, own[0].kp), own: own[0], onTrack: false}
+    }
+    return {kp: mark.kp, slot: {outside: true}, own: null, onTrack: false}
 }
 
 /** Dónde va lo de ese KP, con los postes en xs: en su vano, o medio paso fuera del primero o del último. */
@@ -225,7 +267,7 @@ export function insulatorX(profiles, kp, xs) {
     if (slot.before) {
         return Math.max(12, xs[0] - STEP / 2)
     }
-    if (slot.after) {
+    if (slot.after || slot.outside) {
         return (xs.length > 0 ? xs[xs.length - 1] : MARGIN) + STEP / 2
     }
     return xs[slot.index] + slot.fraction * (xs[slot.index + 1] - xs[slot.index])
@@ -238,36 +280,53 @@ export function isBranch(mark) {
 
 /**
  * La rama de un aislador de conexión de vías, en x: sale de la vía en x1 (su aguja en esta vía) y acaba en x2 (su
- * aguja en la otra), y el aislador va en la fracción t de ella, la de su KP entre las dos. Sin una de las dos agujas,
- * la rama es simétrica respecto al aislador; sin ninguna, o tan corta que no se vería, de BRANCH_RUN centrada en él.
+ * aguja en la otra, si su KP es de esta vía y está cerca), y el aislador va en la fracción t de ella, la de su KP entre
+ * las dos ({@link insulatorPlace}). Sin una de las dos agujas, la rama es simétrica respecto al aislador; sin ninguna, o
+ * tan corta que no se vería, de BRANCH_RUN centrada en él; y el que no está en esta vía por su KP, en su aguja, sube desde
+ * ella. Con x se da dónde va el aislador (uno que se reparte antes del primer poste, después del último o fuera de la
+ * vía), y la rama, de BRANCH_RUN, se centra en él.
  */
-export function insulatorBranch(mark, trackName, profiles, xs) {
+export function insulatorBranch(mark, trackName, profiles, xs, x = null) {
+    if (x !== null) {
+        return {x1: x - BRANCH_RUN / 2, x2: x + BRANCH_RUN / 2, t: 0.5}
+    }
     const at = (kp) => insulatorX(profiles, kp, xs)
-    const x = at(mark.kp)
-    const own = mark.switches.find((aguja) => aguja.track === trackName && number(aguja.kp) !== null)
-    const other = mark.switches.find((aguja) => aguja !== own && aguja.track !== trackName && number(aguja.kp) !== null)
-    let x1 = own ? at(own.kp) : null
+    const place = insulatorPlace(mark, trackName, profiles)
+    const here = place.onTrack ? at(mark.kp) : null
+    const near = number(place.own?.kp ?? mark.kp)
+    const other = (mark.switches ?? []).find((aguja) => aguja !== place.own && aguja.track !== trackName
+        && number(aguja.kp) !== null && !insulatorSlot(profiles, aguja.kp).outside
+        && Math.abs(number(aguja.kp) - near) <= SWITCH_REACH)
+    let x1 = place.own ? at(place.own.kp) : null
     let x2 = other ? at(other.kp) : null
+    if (here === null) {
+        // En su aguja de esta vía: la rama sube desde ella.
+        return {x1, x2: x2 !== null && Math.abs(x2 - x1) >= BRANCH_RUN / 2 ? x2 : x1 + BRANCH_RUN, t: 0.5}
+    }
     if (x1 !== null && x2 === null) {
-        x2 = 2 * x - x1
+        x2 = 2 * here - x1
     } else if (x1 === null && x2 !== null) {
-        x1 = 2 * x - x2
+        x1 = 2 * here - x2
     }
     if (x1 === null || Math.abs(x2 - x1) < BRANCH_RUN / 2) {
-        x1 = x - BRANCH_RUN / 2
-        x2 = x + BRANCH_RUN / 2
+        x1 = here - BRANCH_RUN / 2
+        x2 = here + BRANCH_RUN / 2
     }
-    return {x1, x2, t: Math.max(0.15, Math.min(0.85, (x - x1) / (x2 - x1)))}
+    return {x1, x2, t: Math.max(0.15, Math.min(0.85, (here - x1) / (x2 - x1)))}
 }
 
-/** Las líneas del rótulo de un aislador: su nombre, cómo está instalado, la otra vía y su estación, y sus agujas. */
-export function insulatorLines(mark, trackName) {
+/**
+ * Las líneas del rótulo de un aislador: su nombre, cómo está instalado, la otra vía y su estación, y sus agujas; y el
+ * que no es de esta vía por su KP ni por sus agujas, que lo dice con su KP.
+ */
+export function insulatorLines(mark, trackName, outside = false) {
     const other = otherTrack(mark, trackName)
     return [
         {text: mark.name || 'Aislador', name: true},
         {text: installation(mark.installationType)},
         {text: join(' · ', other ? `↔ ${other}` : null, mark.station)},
         {text: mark.switches.map(switchLabel).join(', ')},
+        {text: outside ? `Fuera de esta vía · KP ${mark.kp ?? '?'}` : null, outside: true},
     ].filter((line) => line.text)
 }
 
@@ -352,7 +411,8 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
     const labelSide = insulators.length === 0 ? null : count.top <= count.bottom ? 'top' : 'bottom'
     const spanSide = labelSide ? opposite(labelSide) : count.top > count.bottom ? 'top' : 'bottom'
     const hasSpans = profiles.slice(0, -1).some((profile) => spanLabel(profile))
-    const lines = insulators.map((mark) => insulatorLines(mark, trackName))
+    const places = insulators.map((mark) => insulatorPlace(mark, trackName, profiles))
+    const lines = insulators.map((mark, k) => insulatorLines(mark, trackName, Boolean(places[k].slot.outside)))
     const labelLines = Math.max(0, ...lines.map((rows) => rows.length))
     const labelWidths = lines.map((rows) => Math.max(...rows.map((line) => textWidth(line.text, LABEL_FONT))) + GAP)
 
@@ -389,14 +449,14 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
 
     // Dónde va cada poste: el paso de siempre, o lo que piden su vano, los rótulos de los aisladores de su vano y,
     // fila a fila, lo que ya hay en su lado.
-    const slots = insulators.map((mark) => insulatorSlot(profiles, mark.kp))
+    const slots = places.map((place) => place.slot)
     const inSpan = new Array(Math.max(0, profiles.length - 1)).fill(0)
     let before = 0
     let after = 0
     slots.forEach((slot, k) => {
         if (slot.before) {
             before += labelWidths[k]
-        } else if (slot.after) {
+        } else if (slot.after || slot.outside) {
             after += labelWidths[k]
         } else {
             inSpan[slot.index] += labelWidths[k]
@@ -514,16 +574,46 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
     }).filter(Boolean)
 
     // Los aisladores: su marca en su KP y su rótulo en su vano, del lado de los rótulos. El de conexión de vías, en su
-    // rama; dos en el mismo sitio (los de una diagonal doble se cruzan en medio) se separan a lo largo de la suya.
+    // rama; dos en el mismo sitio (los de una diagonal doble se cruzan en medio) se separan a lo largo de la suya. Lo que
+    // va antes del primer poste, después del último o fuera de la vía (detrás de lo de después) se reparte en su sitio,
+    // cada uno bajo su rótulo: en el mismo x se taparían.
     const clamp = (x) => Math.min(width - 4, Math.max(4, x))
+    const region = (key) => {
+        if (key === 'before') {
+            return {from: 4, to: xs.length > 0 ? xs[0] - LABEL_MARGIN : width - 4}
+        }
+        return key === 'after' ? {from: lastX + LABEL_MARGIN, to: width - 4}
+            : {from: xs[key] + LABEL_MARGIN, to: xs[key + 1] - LABEL_MARGIN}
+    }
+    const groups = new Map()
+    slots.forEach((slot, k) => {
+        const key = slot.before ? 'before' : slot.after || slot.outside ? 'after' : slot.index
+        groups.set(key, [...(groups.get(key) ?? []), k])
+    })
+    const ends = [number(profiles[0]?.kp), number(profiles.at(-1)?.kp)]
+    const away = (k, end) => (ends[end] === null || number(places[k].kp) === null ? 0
+        : Math.abs(number(places[k].kp) - ends[end]))
+    const spread = new Array(insulators.length).fill(null)
+    for (const key of ['before', 'after']) {
+        const members = groups.get(key) ?? []
+        const {from, to} = region(key)
+        // Medio paso fuera del primer poste o del último, como insulatorX.
+        const anchor = key === 'before' ? Math.max(12, (xs[0] ?? MARGIN) - STEP / 2) : (xs.at(-1) ?? MARGIN) + STEP / 2
+        const ideal = (k) => (key === 'before' ? anchor - away(k, 0) * 1e-6
+            : anchor + (slots[k].outside ? 1 + k * 1e-6 : away(k, 1) * 1e-6))
+        const placed = spreadLabels(members.map((k) => ({x: ideal(k), width: labelWidths[k]})), from, to)
+        members.forEach((k, j) => {
+            spread[k] = placed[j]
+        })
+    }
     const branches = []
     const points = []
     const marks = insulators.map((mark, k) => {
         if (!isBranch(mark)) {
-            branches.push(null)
-            return insulatorX(profiles, mark.kp, xs)
+            branches[k] = null
+            return spread[k] ?? insulatorX(profiles, places[k].kp, xs)
         }
-        const {x1: from, x2: to, t} = insulatorBranch(mark, trackName, profiles, xs)
+        const {x1: from, x2: to, t} = insulatorBranch(mark, trackName, profiles, xs, spread[k])
         const x1 = clamp(from)
         const x2 = clamp(to)
         const pointAt = (f) => ({x: x1 + f * (x2 - x1), distance: f * BRANCH_RISE})
@@ -536,15 +626,14 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
         return point.x
     })
     const centers = new Array(insulators.length)
-    const groups = new Map()
-    slots.forEach((slot, k) => {
-        const key = slot.before ? 'before' : slot.after ? 'after' : slot.index
-        groups.set(key, [...(groups.get(key) ?? []), k])
-    })
     for (const [key, members] of groups) {
-        const from = key === 'before' ? 4 : key === 'after' ? lastX + LABEL_MARGIN : xs[key] + LABEL_MARGIN
-        const to = key === 'before' ? (xs.length > 0 ? xs[0] - LABEL_MARGIN : width - 4) : key === 'after' ? width - 4
-            : xs[key + 1] - LABEL_MARGIN
+        if (key === 'before' || key === 'after') {
+            members.forEach((k) => {
+                centers[k] = spread[k]
+            })
+            continue
+        }
+        const {from, to} = region(key)
         const placed = spreadLabels(members.map((k) => ({x: marks[k], width: labelWidths[k]})), from, to)
         members.forEach((k, j) => {
             centers[k] = placed[j]
@@ -555,7 +644,7 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
         const branch = branches[k]
         const from = branch ? branch.point.distance + BRANCH_MARK + 1 : INSULATOR_HALF + 1
         return {
-            mark, x: marks[k], labelX: centers[k],
+            mark, x: marks[k], labelX: centers[k], outside: Boolean(slots[k].outside),
             branch: branch && branchGeometry(branch, trackY, at(labelSide, BRANCH_RISE), at(labelSide, branch.point.distance)),
             leader: {x1: marks[k], y1: at(labelSide, from), x2: centers[k], y2: at(labelSide, labelStart - 1)},
             lines: lines[k].map((line, j) => ({...line, y: baseline(labelSide, labelStart + j * LINE)})),
