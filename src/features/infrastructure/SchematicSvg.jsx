@@ -31,6 +31,8 @@ const STYLE = Object.freeze({
         kp: {...HALO, fontFamily: SANS, fontSize: 11, fill: '#37474f', textAnchor: 'middle'},
         poleType: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#546e7a', textAnchor: 'middle'},
         arms: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#1565c0', textAnchor: 'middle'},
+        heights: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#1565c0', textAnchor: 'middle'},
+        staggers: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#1565c0', textAnchor: 'middle'},
         sectionings: {...HALO, fontFamily: SANS, fontSize: 10, fontWeight: 600, fill: '#2e7d32', textAnchor: 'middle'},
         status: {...HALO, fontFamily: SANS, fontSize: 10, fill: '#78909c', textAnchor: 'middle'},
         disconnector: {...HALO, fontFamily: SANS, fontSize: DISCONNECTOR_FONT, fontWeight: 600, fill: '#6d4c41', textAnchor: 'middle'},
@@ -39,6 +41,8 @@ const STYLE = Object.freeze({
     switchLine: {stroke: '#6d4c41', strokeWidth: 1.6, strokeLinecap: 'round'},
     switchPivot: {fill: '#f9a825', stroke: '#6d4c41', strokeWidth: 1.2},
     insulator: {fill: '#c62828'},
+    branch: {stroke: '#1565c0', strokeWidth: 1.6, strokeLinecap: 'round'},
+    branchMark: {stroke: '#c62828', strokeWidth: 2.4, strokeLinecap: 'round'},
     leader: {stroke: '#c62828', strokeWidth: 1, strokeDasharray: '3 2', opacity: 0.7},
     insulatorLabel: {...HALO, fontFamily: SANS, fontSize: LABEL_FONT, fontWeight: 600, fill: '#c62828', textAnchor: 'middle'},
     insulatorDetail: {...HALO, fontFamily: SANS, fontSize: LABEL_FONT, fill: '#546e7a', textAnchor: 'middle'},
@@ -148,19 +152,38 @@ function Disconnector({disconnector, x, y}) {
     )
 }
 
-/** Un aislador: la doble barra que corta la vía en su KP y su rótulo al otro lado, unido a la marca por una línea de llamada. */
+/**
+ * Un aislador y su rótulo al otro lado, unido a la marca por una línea de llamada. El que es en vía, la doble barra que
+ * corta la vía en su KP; el de conexión de vías, la rama que sale de la vía hacia la otra, con los dos trazos del
+ * aislador cortándola. El que no es de esta vía por su KP ni por sus agujas va detrás del último poste, más tenue y con
+ * la rama a trazos, y su rótulo lo dice.
+ */
 function Insulator({placed, trackY}) {
-    const {mark, x, labelX, lines, leader} = placed
+    const {mark, x, labelX, lines, leader, branch, outside} = placed
     return (
-        <g data-kind="insulator" data-id={mark.id}>
+        <g data-kind="insulator" data-id={mark.id} data-shape={branch ? 'branch' : 'in-track'}
+           data-placement={outside ? 'outside' : 'on-track'} opacity={outside ? 0.6 : undefined}>
             <title>{insulatorTitle(mark)}</title>
-            <rect fill="#fff" x={x - 6} y={trackY - 5} width={12} height={10}/>
-            <rect {...STYLE.insulator} x={x - 5} y={trackY - INSULATOR_HALF} width={3} height={2 * INSULATOR_HALF}/>
-            <rect {...STYLE.insulator} x={x + 2} y={trackY - INSULATOR_HALF} width={3} height={2 * INSULATOR_HALF}/>
+            {branch ? (
+                <>
+                    <line {...STYLE.branch} data-kind="branch" x1={branch.x1} y1={branch.y1} x2={branch.x2} y2={branch.y2}
+                          strokeDasharray={outside ? '4 3' : undefined}/>
+                    {branch.strokes.map((stroke, index) => (
+                        <line key={index} {...STYLE.branchMark} data-kind="branch-mark" x1={stroke.x1} y1={stroke.y1} x2={stroke.x2}
+                              y2={stroke.y2}/>
+                    ))}
+                </>
+            ) : (
+                <>
+                    <rect fill="#fff" x={x - 6} y={trackY - 5} width={12} height={10}/>
+                    <rect {...STYLE.insulator} x={x - 5} y={trackY - INSULATOR_HALF} width={3} height={2 * INSULATOR_HALF}/>
+                    <rect {...STYLE.insulator} x={x + 2} y={trackY - INSULATOR_HALF} width={3} height={2 * INSULATOR_HALF}/>
+                </>
+            )}
             <line {...STYLE.leader} data-kind="leader" x1={leader.x1} y1={leader.y1} x2={leader.x2} y2={leader.y2}/>
             {lines.map((line, index) => (
                 <text key={index} {...(line.name ? STYLE.insulatorLabel : STYLE.insulatorDetail)} x={labelX}
-                      y={line.y}>{line.text}</text>
+                      y={line.y} fontStyle={line.outside ? 'italic' : undefined}>{line.text}</text>
             ))}
         </g>
     )

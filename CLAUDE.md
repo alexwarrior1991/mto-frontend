@@ -201,7 +201,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `BRAND`, el nombre del verde en el tema; la usan el tema y los dibujos en SVG, que no heredan la letra),
   `errors/` (`messages.js`, la tabla de `UiErrors`;
   `notifyError.js`; `serverValidation.js`, el port de `ServerValidation`; `saveErrors.js`, lo que hace un
-  editor cuando el servicio dice que no: cada error en su campo y el diálogo abierto; `ErrorNotice.jsx`),
+  editor cuando el servicio dice que no: cada error en su campo y el diálogo abierto; `ErrorNotice.jsx`;
+  `uncaughtErrors.js`, el aviso de los fallos que nadie trató),
   `format.js` (también `shortId`, el `#id` de lo que no se sabe nombrar), `usePageTitle.js`, `FullPageMessage.jsx`, `ForbiddenNotice.jsx`, `notifySuccess.js`
   (el aviso verde de tres segundos), `ConfirmModal.jsx` (confirmar lo que no se deshace),
   `ServerDataTable.jsx` (la lista paginada en el servidor: orden de una columna asc → desc → sin
@@ -216,8 +217,9 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   historial de una fila; `whenMissing`, lo que dice de una revisión sin fila, que solo dan los
   historiales de `mto-configuration`), `ServerSearchMultiSelect.jsx` (varios elegidos buscando en el servidor:
   los seccionadores que abre un turno), `TreeTable.jsx` (un árbol con columnas, `role="treegrid"`: el
-  organigrama, porque `Tree` de Mantine no tiene columnas) y `typedDates.js` (las fechas, y fechas y
-  horas, escritas en un `DateInput`). `notifySuccess.js` trae además `notifyWarning`, el aviso amarillo
+  organigrama, porque `Tree` de Mantine no tiene columnas), `typedDates.js` (las fechas escritas en un
+  `DateInput`, y el valor de un campo de fecha y hora: `joinDateTime`, `splitDateTime` e `incompleteDateTime`)
+  y `DateTimeInput.jsx` (el campo de fecha y hora: el día y la hora en dos casillas). `notifySuccess.js` trae además `notifyWarning`, el aviso amarillo
   de diez segundos (lo que se hizo a medias, como unas tareas asignadas y otras rechazadas). Cada fase añade aquí lo
   que comparte.
 - `features/<módulo>/` — las pantallas de cada fase (`catalogues`, `infrastructure`, `jobs`, `users`,
@@ -466,6 +468,13 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   `onError` de `queryClient.js`; quien lo trata él mismo lo dice con `meta: {notifyError: false}`
   (los formularios, que llevan los errores a sus campos con `applyServerErrors` y dejan el diálogo
   abierto; la campana, cuyo fallo no avisa).
+- **Ningún fallo deja la pantalla callada.** Lo que nadie trata (un error al preparar una petición en un
+  formulario, una promesa sin `catch`) llega al navegador como un fallo sin tratar, y antes solo salía en la
+  consola: para la persona, «no me deja». `ui/errors/uncaughtErrors.js`, instalado en `main.jsx`, lo avisa en
+  rojo como los de la API: uno de la API, con su texto y su referencia; cualquier otro, «Error inesperado»
+  con lo que dice (`unexpectedMessage`). No repite lo ya avisado (`notifyApiError` lo apunta,
+  `wasNotified`), ni una cancelación, ni lo que no es un `Error`. El diálogo se queda como estaba. Es el
+  `UnexpectedErrorHandler` del backoffice, el manejador de errores de cada sesión de Vaadin.
 - **Ninguna llamada espera sin plazo, y un plazo vencido no es la red caída: la petición salió y no se
   sabe si se hizo.** `apiFetch` da a
   cada intento 20 s (`DEFAULT_TIMEOUT_MS`, el `read-timeout` del backoffice hacia el gateway: por encima
@@ -546,6 +555,14 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   un valor que nadie tocó vuelve al servicio tal cual.
 - **Las fechas viajan en la query como texto ISO** (LocalDate `YYYY-MM-DD`, YearMonth `YYYY-MM`,
   Instant en UTC); `http.js` rechaza un `Date`. Un filtro por días cubre los dos extremos enteros.
+- **Una fecha y hora son dos casillas, el día y la hora** (`ui/DateTimeInput.jsx`), como el selector del
+  backoffice: el día se escribe (DD/MM/AAAA) o se elige en su calendario, y la hora se escribe o se elige en
+  su desplegable de horas y minutos (`TimePicker`). Las ocho de la aplicación (un movimiento y una reserva del
+  almacén, un defecto, un turno y su inicio, su fin y su corte de tensión, una ubicación). Vacías las dos, el
+  servicio pone ahora; con una sola, el formulario lo dice en el campo («Falta la hora», «Falta el día»,
+  `incompleteDateTime`) y no llama, como el «Falta el dia o la hora» del backoffice. Antes era una sola
+  casilla con calendario y sin selector de hora, y el día elegido en el calendario se guardaba sin hora: el
+  envío fallaba sin aviso («Fecha y hora no válidas»).
 - **Los ficheros se descargan con `fetch` y un `Blob`, con el Bearer** (`api/download.js`). Nunca un
   `<a href>` a `/api` (no llevaría el token), ni el `Location` ni el `downloadUrl` de un servicio
   (son rutas internas).
@@ -591,8 +608,8 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     propia lo dice el servicio, con un 400 sobre la estación.
   - Una estación tiene su código (`name`: MOM, el que nombran las vías, los seccionadores y el maestro) y
     su nombre completo (`fullName`, `V34` de `mto-configuration`: Modi'n Merkaz, opcional; vacío viaja a
-    `null`). Su lista (`StationsPage`) los enseña en «Código» y «Nombre», ordenables, y su búsqueda mira
-    los dos. «Paquete», junto a «Recargar», filtra en el servicio por el id del paquete
+    `null`). Su lista (`StationsPage`) los enseña de izquierda a derecha en «Nombre» y «Código», ordenables,
+    y su búsqueda mira los dos. «Paquete», junto a «Recargar», filtra en el servicio por el id del paquete
     (`executionPackageId`): las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería
     las del EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
   - **Las vías se filtran arriba, todo en el servicio** (`TracksPage`): el texto, «Paquete»
@@ -601,6 +618,10 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     (`hasProfiles`: con alguno sin borrar, o sin ninguno). Lo que no se elige no viaja. `MasterPage` le da a
     cada filtro los valores de todos y cómo cambiar varios a la vez (`render(valor, cambiar, valores,
     cambiarVarios)`), para que uno acote a otro.
+  - **Los seccionadores y los aisladores de sección se eligen por paquete** (`DisconnectorsPage`,
+    `SectionInsulatorsPage`): «Paquete», el primer filtro, viaja como `executionPackageId` y filtra en el servicio,
+    que decide qué es del paquete (un seccionador, por su estación, la vía de su poste o su vía propia; un aislador,
+    por su estación o su vía, no por la conectada). Solo salen los suyos; lo demás de cada lista sigue igual.
   - **Los perfiles se eligen por paquete y por vía, y cada uno abre su ficha** (`ProfilesPage`). Arriba,
     «Paquete» (`executionPackageId`), «Vía» (`trackId`; con un paquete elegido, entre las suyas, y cambiar de
     paquete la conserva si el nuevo la tiene y la vacía si no) y «Estado», todo en el servicio. Sin orden
@@ -637,14 +658,31 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     `railPoleDistance` es un desnivel, no un lado; el reparto sabe ponerlos a los dos (`schematicLayout(…,
     {sideOf})`). Cada poste, con sus ménsulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor de la leyenda, uno tras otro)
     y su bloque, con el código junto a la vía como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en
-    km+m como `formatKp`, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada
+    km+m como `formatKp`, tipo, ménsulas, la altura del hilo de cada una en m, «Alt. 5.3 / 5.25 m», y su
+    descentramiento en cm con signo, «Desc. +20 / -20 cm» (`heightsLabel`, `staggersLabel`), seccionamientos y estado;
+    detrás, una fila por seccionador), alineada
     con la de los demás postes de su lado. Dos postes del mismo lado se separan hasta que caben sus bloques fila
     a fila (aunque haya otro del otro lado entre ellos); a los dos lados no se estorban. Entre dos postes, en
-    azul, el vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. El aislador es una
-    doble barra sobre la vía en su KP entre sus vecinos, y su rótulo va al otro lado (el de menos postes), una
+    azul, el vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. Un KP va a su vano
+    entre sus vecinos, y de los que lo contienen, al más corto (`insulatorSlot`): en una vía con la kilometración
+    reiniciada (la TRACK 1 del EP11 salta del 17+967 al -0+077.96) el salto lo contiene casi todo y se lo comía. Un
+    tramo de más de `JUMP_SPAN` (1.000 m) entre dos postes no es un vano y no contiene nada; lo que no cae en un vano
+    es de la vía a `NEAR_END` (500 m) como mucho del primer poste o del último (antes o después), y si no, `outside`:
+    no es de esta vía. Las mismas cuentas que `TrackSchematicService.TrackLine` de mto-configuration. Un aislador está
+    en su KP si es de esta vía y, si tiene agujas en ella, a `SWITCH_REACH` (300 m) como mucho de una
+    (`insulatorPlace`); si no, el de conexión de vías, en su aguja de esta vía; y si tampoco (en una vía de estación con
+    su kilometración propia, su KP y su aguja pueden ser los de la vía principal), detrás del último poste, más tenue,
+    con la rama a trazos y «Fuera de esta vía · KP …» en su rótulo. Lo de antes del primer poste, lo de después del
+    último y lo de fuera se reparte en su sitio, cada uno bajo su rótulo, y no se apila. El
+    aislador en vía (`IN_TRACK`, o sin tipo) es una doble barra sobre la vía en su KP; el de conexión de vías (lo que
+    no es `IN_TRACK`, `isBranch`) es una rama azul que sale de la vía en su aguja de esta vía y sube en diagonal hacia
+    la otra (`insulatorBranch`: de aguja a aguja, `BRANCH_RISE`), con el aislador, dos trazos rojos, cortándola en su
+    KP; los dos de una diagonal doble se cruzan sin caer uno encima del otro. Su rótulo va al otro lado (el de menos
+    postes), por encima de las ramas, una
     línea por dato, dentro de su vano y lo más cerca de su marca sin pisar al de al lado (`spreadLabels`), con su
     línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`, con su
-    tramo de KP) es una banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se
+    tramo de KP: de lo primero a lo último de lo suyo a lo largo de la vía, solo con lo que cae en su kilometración)
+    es una banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se
     pisan; la que no se sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es
     monoespaciada, así que el ancho de un texto sale de sus caracteres (`textWidth`), y todo texto lleva un
     halo. Una prueba dibuja una vía apretada, con sus estaciones, y comprueba que no se

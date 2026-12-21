@@ -1,6 +1,7 @@
 import {Select} from '@mantine/core'
 import {formatQuantity, yesNo} from '../../ui/format.js'
 import TriStateFilter from '../../ui/TriStateFilter.jsx'
+import {toId, toOption} from './formValues.js'
 import {INSTALLATION_TYPES, installationLabel} from './installationTypes.js'
 import {MASTERS} from './masterResources.js'
 import MasterPage from './MasterPage.jsx'
@@ -9,7 +10,8 @@ import {useReferenceCatalog} from './useMasters.js'
 
 /**
  * infraestructura/aisladores: cada aislador de sección con su estación, su KP, cómo está instalado y
- * qué vías conecta.
+ * qué vías conecta. «Paquete» filtra en el servicio por su id: los de sus estaciones y los de sus vías (no los que
+ * solo conectan con una de ellas).
  */
 export default function SectionInsulatorsPage() {
     const references = useReferenceCatalog({stations: true, tracks: true})
@@ -26,6 +28,13 @@ export default function SectionInsulatorsPage() {
         {key: 'enabled', label: 'Activo', sortField: 'enabled', render: (row) => yesNo(row.enabled)},
     ]
     const filters = [
+        {
+            key: 'executionPackageId',
+            render: (value, onChange) => (
+                <Select label="Paquete" w={240} searchable clearable nothingFoundMessage="No hay ninguno"
+                        data={references.packageOptions} value={toOption(value)} onChange={(option) => onChange(toId(option))}/>
+            ),
+        },
         {
             key: 'enabled',
             render: (value, onChange) => (

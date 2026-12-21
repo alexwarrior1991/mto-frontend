@@ -4,8 +4,9 @@ import {useForm} from '@mantine/form'
 import {defectFormValues, defectPatch, defectRequest} from '../../api/maintenance/defects.js'
 import {DEFECT_SEVERITY} from '../../api/maintenance/enums.js'
 import {assetLabel} from '../../api/maintenance/values.js'
+import DateTimeInput from '../../ui/DateTimeInput.jsx'
 import {notifySuccess} from '../../ui/notifySuccess.js'
-import {DATE_FORMAT, DATE_TIME_FORMAT, parseTypedDate, parseTypedDateTime} from '../../ui/typedDates.js'
+import {DATE_FORMAT, incompleteDateTime, parseTypedDate} from '../../ui/typedDates.js'
 import {saveErrors} from './maintenanceErrors.js'
 import {kpNotBefore, maxLength, optionalKp, required, requiredText} from './maintenanceForms.js'
 import {AssetPicker} from './MaintenancePickers.jsx'
@@ -37,6 +38,7 @@ export default function DefectEditorModal({defect, order = null, onClose, onSave
             correctionType: maxLength(CORRECTION_LENGTH),
             startKp: creating ? optionalKp : null,
             endKp: creating ? (value, values) => optionalKp(value) ?? kpNotBefore('startKp')(value, values) : null,
+            detectedAt: incompleteDateTime,
         },
     })
     const saving = useSaveDefect()
@@ -71,8 +73,7 @@ export default function DefectEditorModal({defect, order = null, onClose, onSave
                                    {...form.getInputProps('repairPlannedDate')}/>
                         {creating && (
                             <>
-                                <DateInput label="Detectado" description="Vacío: ahora" withTime clearable valueFormat={DATE_TIME_FORMAT}
-                                           dateParser={parseTypedDateTime} placeholder="DD/MM/AAAA HH:mm" {...form.getInputProps('detectedAt')}/>
+                                <DateTimeInput label="Detectado" description="Vacío: ahora" {...form.getInputProps('detectedAt')}/>
                                 <div/>
                                 <TextInput label="KP inicial" inputMode="decimal" {...form.getInputProps('startKp')}/>
                                 <TextInput label="KP final" inputMode="decimal" {...form.getInputProps('endKp')}/>

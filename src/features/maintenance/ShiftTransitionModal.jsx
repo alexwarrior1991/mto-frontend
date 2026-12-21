@@ -1,13 +1,13 @@
 import {Button, Fieldset, Group, Modal, Select, SimpleGrid, Stack, Text, Textarea, TextInput} from '@mantine/core'
-import {DateInput} from '@mantine/dates'
 import {useForm} from '@mantine/form'
 import {SHIFT_STATUS} from '../../api/maintenance/enums.js'
 import {parkingRowError, parkingsRequest, shiftTransitionRequest, transitionFormValues} from '../../api/maintenance/shifts.js'
 import {unitLabel} from '../../api/resources/values.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
+import DateTimeInput from '../../ui/DateTimeInput.jsx'
 import {notifySuccess} from '../../ui/notifySuccess.js'
-import {DATE_TIME_FORMAT, parseTypedDateTime} from '../../ui/typedDates.js'
+import {incompleteDateTime} from '../../ui/typedDates.js'
 import {ReferenceSelect} from '../infrastructure/ReferencePickers.jsx'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import {useParkingSites} from '../resources/useResources.js'
@@ -55,6 +55,12 @@ export default function ShiftTransitionModal({kind, shift, onClose}) {
         initialValues: transitionFormValues(shift),
         validate: (values) => {
             const errors = {}
+            for (const field of ['when', 'voltageCutoffAt']) {
+                const missing = incompleteDateTime(values[field])
+                if (missing) {
+                    errors[field] = missing
+                }
+            }
             if (kind === 'close') {
                 const minutes = optionalNonNegativeInteger(values.netWorkMinutes)
                 if (minutes) {
@@ -95,10 +101,8 @@ export default function ShiftTransitionModal({kind, shift, onClose}) {
             <form onSubmit={save} noValidate>
                 <Stack>
                     {kind === 'close' && <Text size="sm">Las tareas que no se terminaron vuelven a su orden, sin cancelarse.</Text>}
-                    <DateInput label={transition.when} description="Vacío: ahora" withTime clearable valueFormat={DATE_TIME_FORMAT}
-                               dateParser={parseTypedDateTime} placeholder="DD/MM/AAAA HH:mm" {...form.getInputProps('when')}/>
-                    <DateInput label="Corte de tensión" withTime clearable valueFormat={DATE_TIME_FORMAT} dateParser={parseTypedDateTime}
-                               placeholder="DD/MM/AAAA HH:mm" {...form.getInputProps('voltageCutoffAt')}/>
+                    <DateTimeInput label={transition.when} description="Vacío: ahora" {...form.getInputProps('when')}/>
+                    <DateTimeInput label="Corte de tensión" {...form.getInputProps('voltageCutoffAt')}/>
                     {kind === 'close' && (
                         <>
                             <TextInput label="Minutos netos de trabajo" inputMode="numeric"

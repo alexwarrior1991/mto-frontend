@@ -278,6 +278,19 @@ async function typeInto(user, container, label, text) {
     return field
 }
 
+/** Elige una hora en el desplegable de un campo de fecha y hora: abre el de las horas y pulsa la hora y los minutos. */
+async function pickTime(user, container, label, hours, minutes) {
+    await user.click(within(container).getByRole('spinbutton', {name: `${label}: horas`}))
+    await user.click(await screen.findByRole('button', {name: hours}))
+    await user.click(await screen.findByRole('button', {name: minutes}))
+}
+
+/** Escribe la hora de un campo de fecha y hora en sus dos casillas, las horas y los minutos. */
+async function typeTime(user, container, label, hours, minutes) {
+    await user.type(within(container).getByRole('spinbutton', {name: `${label}: horas`}), hours)
+    await user.type(within(container).getByRole('spinbutton', {name: `${label}: minutos`}), minutes)
+}
+
 describe('el menú y las rutas', () => {
     it('las ocho pantallas cuelgan de «Almacén» para quien lee el almacén, en su orden, y ya no están pendientes', async () => {
         serveStock()
@@ -664,6 +677,36 @@ describe('los movimientos', () => {
         expect(transfers).toEqual([{materialId: MAT1, sourceWarehouseId: WH1, targetWarehouseId: WH2, quantity: 3}])
     })
 
+    it('la fecha y hora se eligen en su calendario y su desplegable de horas; sin la hora se dice en el campo y no llama', async () => {
+        serveStock()
+        const transfers = recordWrites('post', `${BASE}/movements/transfers`, () => HttpResponse.json([
+            movement('OUTGOING_TRANSFER', -3), movement('INCOMING_TRANSFER', 3, {warehouse: NAVE2})], {status: 201}))
+        const {user} = await open('/almacen/movimientos', loginAs('almacen.operario'), 'Movimientos', 0)
+
+        await user.click(screen.getByRole('button', {name: 'Transferencia'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Transferencia'})
+        await choose(user, dialog, 'Material', 'MAT-001 - Hilo de contacto')
+        await choose(user, dialog, 'Almacén de origen', 'WH-000 - Central')
+        await choose(user, dialog, 'Almacén de destino', 'WH-002 - Nave 2')
+        await typeInto(user, dialog, 'Cantidad', '3')
+        const day = await typeInto(user, dialog, 'Fecha y hora: día', '10/09/2026')
+        await user.click(day)
+        await user.click(await screen.findByRole('button', {name: '15 September 2026'}))
+        await waitFor(() => expect(day).toHaveValue('15/09/2026'))
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+        expect(await within(dialog).findByText('Falta la hora')).toBeInTheDocument()
+        expect(transfers).toHaveLength(0)
+
+        await pickTime(user, dialog, 'Fecha y hora', '08', '30')
+        await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
+
+        expect(await screen.findByText('Transferencia registrada: 3 m de MAT-001')).toBeInTheDocument()
+        expect(transfers).toEqual([{
+            materialId: MAT1, sourceWarehouseId: WH1, targetWarehouseId: WH2, quantity: 3,
+            occurredAt: new Date(2026, 8, 15, 8, 30).toISOString(),
+        }])
+    })
+
     it('un error del servicio sobre el almacén de origen de una transferencia cae en ese campo', async () => {
         serveStock()
         server.use(http.post(`${BASE}/movements/transfers`, () => stockError(400, 'REQ-VALIDATION', 'Request validation failed.', [
@@ -704,7 +747,8 @@ describe('los movimientos', () => {
         await choose(user, dialog, 'Almacén', 'WH-000 - Central')
         await choose(user, dialog, 'Sentido', 'Negativo: falta material')
         await typeInto(user, dialog, 'Cantidad', '1')
-        await typeInto(user, dialog, 'Fecha y hora', '10/09/2026 08:30')
+        await typeInto(user, dialog, 'Fecha y hora: día', '10/09/2026')
+        await typeTime(user, dialog, 'Fecha y hora', '08', '30')
         await typeInto(user, dialog, 'Notas', 'Rotura en obra')
         await user.click(within(dialog).getByRole('button', {name: 'Registrar'}))
 

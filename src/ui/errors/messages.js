@@ -21,6 +21,15 @@ import {
  * un maestro del que cuelga algo vivo, que se dice con el detalle del servicio; los 409 de
  * estado de mto-maintenance no piden recargar; un 422 sin errores por campo es una regla de negocio.
  */
+/**
+ * Lo que se dice de un fallo que no es de la API y que ninguna pantalla trató (un error al preparar una
+ * petición, por ejemplo): «Error inesperado», con lo que dice el fallo. Como en el backoffice.
+ */
+export function unexpectedMessage(error) {
+    const detail = String(error?.message ?? '').trim()
+    return detail ? `Error inesperado: ${detail}` : 'Error inesperado.'
+}
+
 export function errorMessage(error) {
     if (!(error instanceof ApiError)) {
         return 'Error inesperado.'
