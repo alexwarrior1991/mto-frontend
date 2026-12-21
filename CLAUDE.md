@@ -586,6 +586,10 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     (`hasProfiles`: con alguno sin borrar, o sin ninguno). Lo que no se elige no viaja. `MasterPage` le da a
     cada filtro los valores de todos y cómo cambiar varios a la vez (`render(valor, cambiar, valores,
     cambiarVarios)`), para que uno acote a otro.
+  - **Los seccionadores y los aisladores de sección se eligen por paquete** (`DisconnectorsPage`,
+    `SectionInsulatorsPage`): «Paquete», el primer filtro, viaja como `executionPackageId` y filtra en el servicio,
+    que decide qué es del paquete (un seccionador, por su estación, la vía de su poste o su vía propia; un aislador,
+    por su estación o su vía, no por la conectada). Solo salen los suyos; lo demás de cada lista sigue igual.
   - **Los perfiles se eligen por paquete y por vía, y cada uno abre su ficha** (`ProfilesPage`). Arriba,
     «Paquete» (`executionPackageId`), «Vía» (`trackId`; con un paquete elegido, entre las suyas, y cambiar de
     paquete la conserva si el nuevo la tiene y la vacía si no) y «Estado», todo en el servicio. Sin orden

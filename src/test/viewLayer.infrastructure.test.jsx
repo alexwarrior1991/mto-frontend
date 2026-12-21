@@ -1101,6 +1101,31 @@ describe('los seccionadores', () => {
     }
     const bare = {id: 6, name: 'SEC-2', onLoad: false, stationId: 13, profileId: 8, versionNumber: 1}
 
+    it('se eligen por paquete en el servicio, y solo salen los suyos', async () => {
+        const packages = [...PACKAGES, {id: 101, name: 'EP6', companyId: 1, startDate: '2026-01-01', endDate: '2026-12-31', length: 9000,
+            initialPackage: false, enabled: true, tracks: null, stations: null, versionNumber: 1}]
+        // executionPackageId solo existe en el gateway simulado: el servicio lo mira en su estación y en sus vías.
+        const requests = serveGateway({packages, disconnectors: [
+            {...known, executionPackageId: 100},
+            {...bare, executionPackageId: 100},
+            {id: 7, name: 'SEC-EP6', onLoad: true, stationId: null, profileId: null, kp: '3.000', trackId: 3, executionPackageId: 101,
+                versionNumber: 1},
+        ]})
+        const {user} = await open('/infraestructura/seccionadores', loginAs('config.lector'), 'Seccionadores', 3)
+
+        await choose(user, document.body, 'Paquete', 'EP6')
+        await waitFor(() => expect(firstColumn('Seccionadores')).toEqual(['SEC-EP6']))
+        expect(listRequests(requests.disconnectors).at(-1).body).toEqual({executionPackageId: 101})
+        expect(screen.getByText('1 seccionador')).toBeInTheDocument()
+
+        await choose(user, document.body, 'Carga', 'En carga')
+        await waitFor(() => expect(listRequests(requests.disconnectors).at(-1).body).toEqual({executionPackageId: 101, onLoad: true}))
+
+        await choose(user, document.body, 'Paquete', 'EP4')
+        await waitFor(() => expect(firstColumn('Seccionadores')).toEqual(['SEC-1']))
+        expect(listRequests(requests.disconnectors).at(-1).body).toEqual({executionPackageId: 100, onLoad: true})
+    })
+
     it('la lista nombra el perfil por su código y su KP, y sin código por su id', async () => {
         serveGateway({disconnectors: [known, bare]})
         await open('/infraestructura/seccionadores', loginAs('config.lector'), 'Seccionadores', 2)
@@ -1345,6 +1370,27 @@ describe('los aisladores de sección', () => {
             switches: [{id: 41, code: 'W31', kp: 110176, turnoutDenominator: 9, trackId: 3, enabled: true, versionNumber: 2}],
         }
     }
+
+    it('se eligen por paquete en el servicio, y solo salen los suyos', async () => {
+        const packages = [...PACKAGES, {id: 101, name: 'EP6', companyId: 1, startDate: '2026-01-01', endDate: '2026-12-31', length: 9000,
+            initialPackage: false, enabled: true, tracks: null, stations: null, versionNumber: 1}]
+        // executionPackageId solo existe en el gateway simulado: el servicio lo mira en su estación y en su vía.
+        const requests = serveGateway({packages, insulators: [
+            {...insulatorWithOneSwitch(), executionPackageId: 100},
+            {id: 10, name: 'SI-EP6', stationId: null, kp: 3000, installationType: 'IN_TRACK', trackId: 3, enabled: true,
+                executionPackageId: 101, switches: [], versionNumber: 1},
+        ]})
+        const {user} = await open('/infraestructura/aisladores', loginAs('config.lector'), 'Aisladores de sección', 2)
+
+        await choose(user, document.body, 'Paquete', 'EP6')
+        await waitFor(() => expect(firstColumn('Aisladores de sección')).toEqual(['SI-EP6']))
+        expect(listRequests(requests.insulators).at(-1).body).toEqual({executionPackageId: 101})
+        expect(screen.getByText('1 aislador de sección')).toBeInTheDocument()
+
+        await choose(user, document.body, 'Paquete', 'EP4')
+        await waitFor(() => expect(firstColumn('Aisladores de sección')).toEqual(['B7']))
+        expect(listRequests(requests.insulators).at(-1).body).toEqual({executionPackageId: 100})
+    })
 
     it('las agujas van a null sin tocar y enteras al tocarlas; el código tiene forma fija', async () => {
         serveGateway({insulators: [insulatorWithOneSwitch()]})
