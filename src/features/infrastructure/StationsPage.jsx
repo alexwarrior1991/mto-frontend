@@ -6,15 +6,15 @@ import StationEditor from './StationEditor.jsx'
 import {useReferenceCatalog} from './useMasters.js'
 
 /**
- * infraestructura/estaciones: cada estación con su código (MOM), su nombre completo (Modi'n Merkaz,
- * mto-configuration V34) y el nombre de su paquete de ejecución. Se filtran en el servicio por texto,
+ * infraestructura/estaciones: cada estación con su nombre completo (Modi'n Merkaz, mto-configuration
+ * V34), su código (MOM) y el nombre de su paquete de ejecución, en ese orden de izquierda a derecha. Se filtran en el servicio por texto,
  * que mira también el nombre completo, y por paquete, que viaja por su id: las del EP6 y ninguna más.
  */
 export default function StationsPage() {
     const references = useReferenceCatalog()
     const columns = [
-        {key: 'name', label: 'Código', sortField: 'name', render: (row) => row.name},
         {key: 'fullName', label: 'Nombre', sortField: 'fullName', render: (row) => row.fullName ?? ''},
+        {key: 'name', label: 'Código', sortField: 'name', render: (row) => row.name},
         {
             key: 'executionPackage', label: 'Paquete de ejecución', sortField: 'executionPackage.name',
             render: (row) => references.packageName(row.executionPackageId),
