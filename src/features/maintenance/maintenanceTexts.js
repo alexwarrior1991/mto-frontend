@@ -129,6 +129,9 @@ export const LOCAL_TEAM_LABEL = 'Local (ya no se usa)'
  */
 export function teamVehiclesText(team) {
     const vehicles = teamVehiclesOf(team)
+    if (Array.isArray(team?.vehicles) && vehicles.length === 0) {
+        return ''
+    }
     return vehicles.length === 0
         ? team.vehicle ?? ''
         : vehicles.map((vehicle) => (vehicle.main === true ? `${vehicle.code} (principal)` : vehicle.code)).join(', ')

@@ -21,6 +21,8 @@ import {maintenanceKey} from './useMaintenance.js'
  */
 
 const RESULTS = 50
+// Las personas se filtran aquí por su usuario (el servicio no lo filtra): se piden más, como en el backoffice.
+const PEOPLE_RESULTS = 200
 
 const NO_FILTERS = Object.freeze({})
 
@@ -96,7 +98,7 @@ function assignedUserOption(person) {
 }
 
 async function searchPeopleWithUser(text, {signal}) {
-    const page = await searchPeople({search: text, active: true, size: RESULTS}, {signal})
+    const page = await searchPeople({search: text, active: true, size: PEOPLE_RESULTS}, {signal})
     return page.content.filter((person) => String(person.username ?? '').trim() !== '').map(assignedUserOption)
 }
 

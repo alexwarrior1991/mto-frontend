@@ -81,7 +81,10 @@ export default function UnitEditorModal({unit, parent = null, tree, onClose, onS
                 }
                 return values.headPersonId && value.includes(values.headPersonId) ? 'El jefe no va también de lineman' : null
             },
+            // Un equipo de antes, sin ninguno, se sigue pudiendo modificar: el servicio solo lo exige al
+            // nacer y no deja vaciar los que ya tiene.
             vehicleIds: (value, values) => (values.kind === 'TEAM' && !legacyVehicle && value.length === 0
+                && (creating || vehiclesOf(unit).length > 0)
                 ? 'Un equipo trabaja al menos con un vehículo' : null),
         },
     })
@@ -92,10 +95,13 @@ export default function UnitEditorModal({unit, parent = null, tree, onClose, onS
     const [vehicleLabels, setVehicleLabels] = useState(() => Object.fromEntries(vehiclesOf(unit).map((vehicle) => [vehicle.id, unitLabel(vehicle)])))
     const changeVehicles = (ids, options) => {
         form.setFieldValue('vehicleIds', ids)
-        setVehicleLabels((known) => ({...known, ...Object.fromEntries((options ?? []).map((option) => [option.value, option.label]))}))
-        // El principal es siempre uno de los elegidos: si se quita, pasa a serlo el primero.
+        const labels = {...vehicleLabels, ...Object.fromEntries((options ?? []).map((option) => [option.value, option.label]))}
+        setVehicleLabels(labels)
+        // El principal es siempre uno de los elegidos: si se quita, pasa a serlo el primero por su código,
+        // como en el backoffice y como hace el servicio cuando no se dice.
         if (!ids.includes(form.values.defaultVehicleId)) {
-            form.setFieldValue('defaultVehicleId', ids[0] ?? null)
+            const byCode = [...ids].sort((a, b) => String(labels[a] ?? a).localeCompare(String(labels[b] ?? b)))
+            form.setFieldValue('defaultVehicleId', byCode[0] ?? null)
         }
     }
     const {kind, parentId, discipline} = form.values

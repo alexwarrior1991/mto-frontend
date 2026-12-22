@@ -1776,6 +1776,21 @@ describe('el vehículo por defecto de un equipo', () => {
         expect(screen.getByRole('dialog', {name: 'Modificar A · Equipo A'})).toBeInTheDocument()
     })
 
+    it('un equipo de antes, sin vehículos, se modifica sin exigirle uno', async () => {
+        const bare = {...teamUnit(2), defaultVehicle: null, vehicles: []}
+        serveVehicles({vehicles: []})
+        serveOrganization({units: {[TEAM_UNIT]: bare, [SUPERVISION_UNIT]: supervisionUnit()}, members: {[TEAM_UNIT]: linemen(2)}})
+        const writes = recordWrites('patch', `${BASE}/units/:id`, () => HttpResponse.json(bare))
+        const {user} = await openUnit(loginAs('recursos.gestor'), TEAM_UNIT, 'A · Equipo A')
+
+        await user.click(screen.getByRole('button', {name: 'Modificar'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Modificar A · Equipo A'})
+        await user.type(within(dialog).getByRole('textbox', {name: 'Nombre'}), ' bis')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(writes).toHaveLength(1))
+        expect(writes[0].body).toEqual({name: 'Equipo A bis', version: 7})
+    })
+
     it('una unidad que no es un equipo no lleva vehículo, ni en el editor ni en el merge-patch', async () => {
         serveOrganization({units: {[SUPERVISION_UNIT]: supervisionUnit(), [TEAM_UNIT]: teamUnit(4)}})
         const {user} = await openUnit(loginAs('recursos.gestor'), SUPERVISION_UNIT, 'SUP-N · Supervisión norte')
