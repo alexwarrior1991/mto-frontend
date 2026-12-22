@@ -311,3 +311,14 @@ export function shiftTransitionRequest(transition, values) {
     return withoutNulls({actualEnd: when, voltageCutoffAt, netWorkMinutes: numberOrNull(values.netWorkMinutes),
         observations: textOrNull(values.observations), parkings: parkingsRequest(values.parkings).parkings})
 }
+
+/** Lo que se dice de un turno que no se puede iniciar por su dotación. */
+export const CREW_TO_START = 'El turno necesita su jefe y de 2 a 6 linemen'
+
+/**
+ * Si un turno tiene con quién iniciarse: su jefe y al menos 2 linemen (más de 6 no caben). Sin ellos,
+ * iniciar es el 409 SHF-001 de mto-maintenance, y aquí no se ofrece.
+ */
+export function hasCrewToStart(shift) {
+    return Boolean(shift?.teamLeader) && (shift?.linemen ?? []).length >= 2
+}

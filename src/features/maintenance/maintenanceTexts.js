@@ -1,4 +1,5 @@
 import {isAssetEnabled, isDisabledAtSource, isDisabledLocally} from '../../api/maintenance/assets.js'
+import {teamVehiclesOf} from '../../api/maintenance/catalogs.js'
 import {
     ASSET_TYPE,
     DEFECT_SEVERITY,
@@ -117,4 +118,21 @@ export function templateVersionNotice(assetType, base, active) {
         ? `La nueva versión nace activa y la versión ${active.version}, la activa ahora, pasa a anterior. `
         : 'La nueva versión nace activa. '
     return `${start}${effect}Los puntos de una versión no se cambian después. Las inspecciones ya creadas no cambian.`
+}
+
+/** El origen de un equipo: el de mto-resources, o uno local de antes, que ya no admite trabajo nuevo. */
+export const LOCAL_TEAM_LABEL = 'Local (ya no se usa)'
+
+/**
+ * Los vehículos de un equipo: sus códigos, con el principal marcado; de un servicio anterior, que no
+ * los manda, el texto de siempre.
+ */
+export function teamVehiclesText(team) {
+    const vehicles = teamVehiclesOf(team)
+    if (Array.isArray(team?.vehicles) && vehicles.length === 0) {
+        return ''
+    }
+    return vehicles.length === 0
+        ? team.vehicle ?? ''
+        : vehicles.map((vehicle) => (vehicle.main === true ? `${vehicle.code} (principal)` : vehicle.code)).join(', ')
 }

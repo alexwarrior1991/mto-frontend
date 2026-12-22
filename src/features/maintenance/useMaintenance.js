@@ -3,7 +3,7 @@ import {useEffect, useRef} from 'react'
 import {NotFoundError} from '../../api/errors.js'
 import {createAsset, disableAsset, enableAsset, listAssetOrders, patchAsset, searchAssets} from '../../api/maintenance/assets.js'
 import {
-    createInspectionTemplate, createTeam, listInspectionTemplates, listTaskTypes, listTeams, patchInspectionTemplate, patchTaskType, updateTeam,
+    createInspectionTemplate, listInspectionTemplates, listTaskTypes, listTeams, patchInspectionTemplate, patchTaskType,
 } from '../../api/maintenance/catalogs.js'
 import {listOrderMaterials, patchMaterial, registerMaterial, removeMaterial, syncMaterial} from '../../api/maintenance/materials.js'
 import {createDefect, getDefect, listDefectHistory, patchDefect, searchDefects, transitionDefect} from '../../api/maintenance/defects.js'
@@ -143,16 +143,6 @@ export function useSetInspectionTemplateActive() {
     return useMutation({
         mutationFn: ({id, patch}) => patchInspectionTemplate(id, patch),
         onSettled: () => queryClient.invalidateQueries({queryKey: maintenanceKey('templates')}),
-    })
-}
-
-/** El alta o la modificación de un equipo, desde su editor, que trata él mismo sus errores. */
-export function useSaveTeam() {
-    const queryClient = useQueryClient()
-    return useMutation({
-        mutationFn: ({id = null, body}) => (id === null ? createTeam(body) : updateTeam(id, body)),
-        meta: {notifyError: false},
-        onSuccess: () => queryClient.invalidateQueries({queryKey: maintenanceKey('teams')}),
     })
 }
 

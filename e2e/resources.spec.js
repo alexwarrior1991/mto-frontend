@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {apiAs} from './api.js'
+import {apiAs, createRealmUser, deleteRealmUsers} from './api.js'
 import {signIn} from './keycloak.js'
 
 /**
@@ -20,10 +20,13 @@ import {signIn} from './keycloak.js'
  *   no la deja en un turno de esas fechas (409 SHF-001);
  * - el taller: una reparación abierta ahora deja el vehículo «En reparación» y, al cerrarla, vuelve a
  *   «Operativo»;
- * - puestos y perfiles: el informe se calcula leyendo Keycloak y enseña sus cuatro secciones.
+ * - puestos y perfiles: el informe se calcula leyendo Keycloak y enseña sus secciones.
  *
- * Ninguna persona de aquí lleva usuario: una ficha con el de un usuario de desarrollo (equipo.jefe,
- * mantenimiento.responsable…) limitaría lo que ese usuario escribe en mantenimiento a los EP de sus equipos.
+ * Quien dirige un equipo tiene que tener un usuario que exista en Keycloak: los dos jefes de aquí llevan uno de
+ * usar y tirar, dado de alta por mto-users y borrado al acabar. Nunca el de un usuario de desarrollo (equipo.jefe,
+ * mantenimiento.responsable…): el ámbito por EP de mantenimiento limita a la persona del token, y estos usuarios
+ * nuevos no entran nunca. Los linemen no llevan usuario. Y cada equipo nace con su vehículo, que no comparte con
+ * otro equipo activo.
  *
  * Las personas, la vía y lo que no recorre la pantalla se ponen por la API antes y se quitan al acabar:
  * en mto-resources nada se borra, se desactiva o se retira.
@@ -41,6 +44,8 @@ const SHIFT_TEAM = {code: `E2E-S${SUFFIX}`, name: `Turno e2e ${SUFFIX}`}
 const MODEL = {code: `E2E-M${SUFFIX}`, name: `Bivial e2e ${SUFFIX}`}
 const VEHICLE = {code: `E2E-V${SUFFIX}`, name: `Camión e2e ${SUFFIX}`}
 const SHIFT_VEHICLE = {code: `E2E-W${SUFFIX}`, name: `Dresina e2e ${SUFFIX}`}
+/** El vehículo del equipo que se crea en pantalla: un equipo nace con uno, y no lo comparte con otro activo. */
+const UI_VEHICLE = {code: `E2E-Y${SUFFIX}`, name: `Furgoneta e2e ${SUFFIX}`}
 const ACCESS_POINT = `E2E-AP-${SUFFIX}`
 const REPAIR_VEHICLE = {code: `E2E-X${SUFFIX}`, name: `Furgón e2e ${SUFFIX}`}
 
@@ -82,7 +87,7 @@ function personLabel(person) {
     return `${person.code} · ${person.fullName}`
 }
 
-const created = {people: [], units: [], vehicles: [], types: []}
+const created = {people: [], units: [], vehicles: [], types: [], users: []}
 
 test.beforeAll(async ({playwright}) => {
     const configuration = await apiAs(playwright, 'config.responsable')
@@ -101,18 +106,28 @@ test.beforeAll(async ({playwright}) => {
     } finally {
         await configuration.dispose()
     }
+    // Los usuarios de los dos jefes, antes que sus fichas: mto-resources comprueba en Keycloak que existen.
+    const users = await apiAs(playwright, 'usuarios.responsable')
+    try {
+        for (const role of ['jefa', 'jefe']) {
+            created.users.push(await createRealmUser(users, `e2e.res.${role}.${SUFFIX}`, {firstName: role, lastName: `E2E ${SUFFIX}`}))
+        }
+    } finally {
+        await users.dispose()
+    }
     const resources = await apiAs(playwright, 'recursos.responsable')
     try {
-        const person = async (firstName, category) => {
-            const saved = await resources.post('/api/resources/people', {firstName, lastName: `E2E ${SUFFIX}`, category, employer: 'OWN'})
+        const person = async (firstName, category, username = null) => {
+            const saved = await resources.post('/api/resources/people', {firstName, lastName: `E2E ${SUFFIX}`, category, employer: 'OWN',
+                ...(username ? {username} : {})})
             created.people.push(saved)
             return saved
         }
         // Las del equipo que se crea en pantalla, y las del equipo del turno: una persona dirige un equipo y
         // es lineman de otro como mucho, así que no se comparten.
-        created.leader = await person('Jefa', 'TEAM_LEADER')
+        created.leader = await person('Jefa', 'TEAM_LEADER', created.users[0].username)
         created.linemen = [await person('Uno', 'WORKER'), await person('Dos', 'WORKER'), await person('Tres', 'WORKER')]
-        created.shiftLeader = await person('Jefe', 'TEAM_LEADER')
+        created.shiftLeader = await person('Jefe', 'TEAM_LEADER', created.users[1].username)
         created.shiftLinemen = [await person('Cuatro', 'WORKER'), await person('Cinco', 'WORKER')]
         // La de la ausencia, sola: su turno de prueba no puede tocar el del equipo.
         created.absent = await person('Ausente', 'WORKER')
@@ -134,10 +149,13 @@ test.beforeAll(async ({playwright}) => {
         created.repairVehicle = await resources.post('/api/resources/vehicles', {...REPAIR_VEHICLE, typeId: type.id,
             registrationPlate: `E2E-${SUFFIX}-R`})
         created.vehicles.push(created.repairVehicle)
+        created.uiVehicle = await resources.post('/api/resources/vehicles', {...UI_VEHICLE, typeId: type.id, registrationPlate: `E2E-${SUFFIX}-U`})
+        created.vehicles.push(created.uiVehicle)
+        // vehicleIds es del mto-resources de ahora (uno anterior lo ignora y se queda con defaultVehicleId, su único vehículo).
         created.shiftTeam = await resources.post('/api/resources/units', {
             ...SHIFT_TEAM, kind: 'TEAM', discipline: 'MAINTENANCE', parentId: MAINTENANCE_DEPARTMENT, headPersonId: created.shiftLeader.id,
             memberPersonIds: created.shiftLinemen.map((lineman) => lineman.id), executionPackageIds: [created.package.id],
-            defaultVehicleId: created.shiftVehicle.id,
+            vehicleIds: [created.shiftVehicle.id], defaultVehicleId: created.shiftVehicle.id,
         })
         created.units.push(created.shiftTeam)
     } finally {
@@ -167,6 +185,8 @@ test.afterAll(async ({playwright}) => {
     } finally {
         await resources.dispose()
     }
+    // Los usuarios de los jefes, ya sin equipo que dirigir.
+    await deleteRealmUsers(playwright, created.users)
     const configuration = await apiAs(playwright, 'config.responsable')
     try {
         for (const [path, entry] of [['track-access-points', created.accessPoint], ['tracks', created.track], ['stations', created.station],
@@ -198,6 +218,9 @@ test('un equipo nace con su jefe y 2 linemen, nadie sale con 2, y entra y sale u
         await searchAndChoose(page, editor, 'Linemen', lineman.code, personLabel(lineman))
         await page.keyboard.press('Escape')
     }
+    // Un equipo nace con su vehículo: el primero elegido es el principal.
+    await searchAndChoose(page, editor, 'Vehículos', UI_VEHICLE.code, `${UI_VEHICLE.code} · ${UI_VEHICLE.name}`)
+    await page.keyboard.press('Escape')
     await editor.getByRole('button', {name: 'Guardar'}).click()
     await expect(page.getByText(`Guardada ${UI_TEAM.code} · ${UI_TEAM.name}`)).toBeVisible()
 
@@ -453,12 +476,14 @@ test('una reparación abierta ahora deja el vehículo «En reparación», y al c
     await expect(status).toHaveText('Operativo')
 })
 
-test('puestos y perfiles se calcula leyendo Keycloak y enseña sus cuatro secciones', async ({page}) => {
+test('puestos y perfiles se calcula leyendo Keycloak y enseña sus secciones', async ({page}) => {
     await page.goto('/recursos/discrepancias')
     await signIn(page, 'recursos.lector')
     await expect(page.getByRole('heading', {name: 'Puestos y perfiles', level: 2})).toBeVisible()
     await expect(page.getByLabel('Resumen del informe')).toContainText('personas con usuario')
-    await expect(page.getByRole('heading', {level: 4})).toHaveText(['Con otro perfil', 'Con varios perfiles', 'Sin perfil de puesto',
-        'Con perfil y sin ficha'])
+    // Las cuatro de siempre; el mto-resources de ahora añade «Sin usuario activo», que uno anterior no manda.
+    for (const section of ['Con otro perfil', 'Con varios perfiles', 'Sin perfil de puesto', 'Con perfil y sin ficha']) {
+        await expect(page.getByRole('heading', {name: section, level: 4})).toBeVisible()
+    }
     await expect(page.getByRole('alert')).toHaveCount(0)
 })

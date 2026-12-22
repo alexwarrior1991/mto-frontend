@@ -167,6 +167,10 @@ function notFoundMessage(error) {
 }
 
 function validationMessage(error) {
+    // mto-resources: el usuario que se le pone a una persona se comprueba en Keycloak.
+    if (error.code === 'PER-001') {
+        return 'Ese usuario no existe en Keycloak, o es una cuenta de servicio.'
+    }
     // mto-maintenance: la inspeccion no casa con su checklist.
     if (error.code === 'INS-001') {
         return 'La inspección o su checklist no admiten esta operación.' + detail(error)
@@ -217,7 +221,9 @@ function conflictMessage(error) {
         case 'MAT-001':
             return 'La línea de material no admite esta operación.' + detail(error)
         case 'TEA-001':
-            return 'El equipo es de mto-resources: se cambia en Recursos > Organigrama.'
+            // Los equipos son de mto-resources: aquí ni se crean ni se cambian, y una orden o un turno nuevos
+            // piden uno activo de allí. El detalle del servicio dice cuál de las dos cosas.
+            return 'Los equipos se crean y se cambian en Recursos > Organigrama.' + detail(error)
         case 'AST-001':
             return 'El activo está desactivado, o ese dato lo manda mto-configuration.' + detail(error)
         // Un codigo repetido en mto-maintenance (activos y equipos) y en los catalogos de mto-stock:
@@ -263,7 +269,8 @@ function conflictMessage(error) {
         case 'REP-001':
             return 'La reparación no admite ese cambio en su estado.' + detail(error)
         // mto-resources: las reglas del organigrama (de 2 a 6 linemen, el nivel del padre, la categoria
-        // del jefe, una persona en otro equipo) y las de la flota (donde puede estar un vehiculo segun su
+        // del jefe, una persona en otro equipo, un vehiculo que ya es de otro equipo, un jefe sin usuario)
+        // y las de la flota (donde puede estar un vehiculo segun su
         // movilidad, el remolque, un vehiculo retirado). El detalle dice cual.
         case 'UNI-001':
             return 'El organigrama no admite ese cambio.' + detail(error)

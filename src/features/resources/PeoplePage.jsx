@@ -16,6 +16,7 @@ import RowActionButton from '../../ui/RowActionButton.jsx'
 import ServerDataTable from '../../ui/ServerDataTable.jsx'
 import TriStateFilter from '../../ui/TriStateFilter.jsx'
 import PersonEditorModal from './PersonEditorModal.jsx'
+import PersonUser from './PersonUser.jsx'
 import {PEOPLE_PATH, personPath} from './resourcesRoutes.js'
 import {countText, DEACTIVATE_PERSON_TEXT, describePerson, employerText, personState} from './resourcesTexts.js'
 import {RESOURCES_PAGE_SIZE, usePeopleList, usePersonAction, useUnit} from './useResources.js'
@@ -79,7 +80,7 @@ export default function PeoplePage({title}) {
         {key: 'name', label: 'Nombre', sortField: 'lastName', render: (person) => person.fullName},
         {key: 'category', label: 'Categoría', sortField: 'category', render: (person) => PERSON_CATEGORY.label(person.category)},
         {key: 'employer', label: 'Empresa', render: employerText},
-        {key: 'username', label: 'Usuario', sortField: 'username', render: (person) => person.username ?? ''},
+        {key: 'username', label: 'Usuario', sortField: 'username', render: (person) => <PersonUser person={person}/>},
         {key: 'employeeNumber', label: 'N.º empleado', render: (person) => person.employeeNumber ?? ''},
         {key: 'phone', label: 'Teléfono', render: (person) => person.phone ?? ''},
         {key: 'active', label: 'Estado', sortField: 'active', render: personState},

@@ -16,8 +16,9 @@ import RevisionsModal from '../../ui/RevisionsModal.jsx'
 import PersonAbsencesPanel from './PersonAbsencesPanel.jsx'
 import PersonEditorModal from './PersonEditorModal.jsx'
 import PersonQualificationsPanel from './PersonQualificationsPanel.jsx'
+import PersonUser from './PersonUser.jsx'
 import {PEOPLE_PATH} from './resourcesRoutes.js'
-import {DEACTIVATE_PERSON_TEXT, describePerson, employerText, join, personState} from './resourcesTexts.js'
+import {DEACTIVATE_PERSON_TEXT, describePerson, employerText, personState} from './resourcesTexts.js'
 import {usePerson, usePersonAction} from './useResources.js'
 
 /** recursos/personal/:personId: la ficha de una persona (el port de PersonDetailView), con key por id. */
@@ -78,8 +79,10 @@ function PersonDetail({personId}) {
                 <Badge aria-label="Estado de la persona" variant="light" color={active ? 'green' : 'gray'}>{personState(current)}</Badge>
             </Group>
             <Text size="sm" aria-label="Resumen de la persona">
-                {join(`Empresa: ${employerText(current)}`, `Usuario: ${current.username ?? '-'}`,
-                    current.employeeNumber ? `N.º empleado ${current.employeeNumber}` : null, current.phone ? `Teléfono ${current.phone}` : null)}
+                {`Empresa: ${employerText(current)} · Usuario: `}
+                {current.username ? <PersonUser person={current}/> : '-'}
+                {[current.employeeNumber ? `N.º empleado ${current.employeeNumber}` : null, current.phone ? `Teléfono ${current.phone}` : null]
+                    .filter(Boolean).map((text) => ` · ${text}`).join('')}
             </Text>
             <Group gap="sm">
                 <Button variant="default" leftSection={<IconArrowLeft size={16}/>} onClick={() => navigate(PEOPLE_PATH)}>Volver al personal</Button>

@@ -1,7 +1,11 @@
-import {MultiSelect, Select} from '@mantine/core'
+import {MultiSelect, Select, TextInput} from '@mantine/core'
 import {assetSummaryOf, searchAssets} from '../../api/maintenance/assets.js'
-import {isActiveTeam} from '../../api/maintenance/catalogs.js'
+import {isAssignableTeam} from '../../api/maintenance/catalogs.js'
 import {assetLabel, taskTypeLabel, teamLabel} from '../../api/maintenance/values.js'
+import {searchPeople} from '../../api/resources/people.js'
+import {personLabel} from '../../api/resources/values.js'
+import {P} from '../../auth/permissions.js'
+import {useSession} from '../../auth/sessionContext.js'
 import ServerSearchMultiSelect from '../../ui/ServerSearchMultiSelect.jsx'
 import ServerSearchSelect from '../../ui/ServerSearchSelect.jsx'
 import {maintenanceKey} from './useMaintenance.js'
@@ -17,6 +21,8 @@ import {maintenanceKey} from './useMaintenance.js'
  */
 
 const RESULTS = 50
+// Las personas se filtran aquí por su usuario (el servicio no lo filtra): se piden más, como en el backoffice.
+const PEOPLE_RESULTS = 200
 
 const NO_FILTERS = Object.freeze({})
 
@@ -61,15 +67,16 @@ function toAssetOption(asset) {
 }
 
 /**
- * Un equipo: se ofrecen los activos, y el que ya tenía el campo aunque esté retirado.
+ * Un equipo para un trabajo: se ofrecen los activos que vienen de mto-resources (con otro, el servicio
+ * responde 409 TEA-001), y el que ya tenía el campo aunque ya no se ofrezca (retirado, o local de antes).
  *
  * @param {Array} teams todos los equipos del catálogo
  * @param {object|null} [current] el equipo que ya tenía el campo ({id, code, name}), para nombrarlo
  */
 export function TeamSelect({teams, current = null, value, onChange, ...props}) {
-    const options = (teams ?? []).filter(isActiveTeam).map((team) => ({value: team.id, label: teamLabel(team)}))
+    const options = (teams ?? []).filter(isAssignableTeam).map((team) => ({value: team.id, label: teamLabel(team)}))
     const data = current && !options.some((option) => option.value === current.id)
-        ? [{value: current.id, label: `${teamLabel(current)} (retirado)`}, ...options]
+        ? [{value: current.id, label: `${teamLabel(current)} (ya no se ofrece)`}, ...options]
         : options
     return <Select {...props} data={data} value={value ?? null} onChange={onChange} clearable searchable nothingFoundMessage="Ningún equipo"/>
 }
@@ -83,4 +90,36 @@ export function TaskTypesSelect({types, value, onChange, ...props}) {
     const missing = (value ?? []).filter((code) => !options.some((option) => option.value === code)).map((code) => ({value: code, label: code}))
     return <MultiSelect {...props} data={[...missing, ...options]} value={value ?? []} onChange={onChange} searchable clearable
                         nothingFoundMessage="Ningún tipo de tarea"/>
+}
+
+/** La persona de una orden como opción: su valor es su nombre de usuario. */
+function assignedUserOption(person) {
+    return {value: person.username, label: `${personLabel(person)} (${person.username})`}
+}
+
+async function searchPeopleWithUser(text, {signal}) {
+    const page = await searchPeople({search: text, active: true, size: PEOPLE_RESULTS}, {signal})
+    return page.content.filter((person) => String(person.username ?? '').trim() !== '').map(assignedUserOption)
+}
+
+/**
+ * La persona a la que se asigna una orden: su nombre de usuario. Con resources-read se elige entre las
+ * personas activas de Recursos que tienen usuario (otra cosa sería el 400 VAL-001 del servicio); lo que
+ * ya tenía la orden se ve y se conserva aunque no se encuentre. Sin resources-read, el texto de siempre.
+ *
+ * @param {string} value el nombre de usuario, o '' sin nadie
+ * @param {Function} onChange (nombre de usuario | '')
+ */
+export function AssignedUserField({value, onChange, maxLength, ...props}) {
+    const session = useSession()
+    if (!session.has(P.RESOURCES_READ)) {
+        return <TextInput {...props} maxLength={maxLength} value={value ?? ''} onChange={(event) => onChange(event.currentTarget.value)}/>
+    }
+    const username = String(value ?? '').trim()
+    return (
+        <ServerSearchSelect {...props} queryKey={maintenanceKey('picker', 'assigned-user')} search={searchPeopleWithUser}
+                            current={username ? {value: username, label: username} : null} value={username || null}
+                            onChange={(next) => onChange(next ?? '')} searchWhenEmpty clearable
+                            clearButtonProps={{'aria-label': 'Quitar la persona'}} placeholder="Escribe su nombre o su código"/>
+    )
 }

@@ -16,7 +16,12 @@ import {resourcesPath} from './values.js'
  *   cambian todos de una vez (PUT /members). Reactivar un equipo pide sus linemen.
  * - No se borra nada: DELETE desactiva (resources-delete; 409 UNI-001 con unidades activas debajo).
  * - Una modificación es un PATCH merge-patch con la versión leída (409 CON-001); el servicio deja vaciar
- *   el jefe (salvo en un equipo, que se sustituye), los EP y el vehículo por defecto.
+ *   el jefe (salvo en un equipo, que se sustituye) y los EP.
+ * - Un equipo se compone además de vehículos de la flota: vehicleIds (el conjunto entero) y
+ *   defaultVehicleId (el principal). Uno nuevo lleva al menos uno (400 VAL-001), no se le vacían (400), un
+ *   vehículo es de un solo equipo activo y un jefe que se pone ahora tiene usuario (409 UNI-001 los dos).
+ *   La respuesta de un equipo trae vehicles [{id, code, name, main}]; la de un servicio anterior no, y
+ *   entonces solo se conoce su vehículo por defecto, que se cambia o se vacía como antes.
  */
 
 /** El orden de las hijas de una unidad, y el id para desempatar al final. */
@@ -97,6 +102,27 @@ export function isTeam(unit) {
     return unit?.kind === 'TEAM'
 }
 
+/** Si el equipo leído dice sus vehículos: un servicio anterior no manda la clave, y solo trae defaultVehicle. */
+export function tellsVehicles(unit) {
+    return Array.isArray(unit?.vehicles)
+}
+
+/**
+ * Los vehículos de un equipo, con el principal marcado (main), por código como los manda el servicio. De
+ * un servicio anterior, que no los dice, su vehículo por defecto como el único y principal.
+ */
+export function vehiclesOf(unit) {
+    if (tellsVehicles(unit)) {
+        return unit.vehicles
+    }
+    return unit?.defaultVehicle ? [{...unit.defaultVehicle, main: true}] : []
+}
+
+/** El vehículo principal de un equipo: el marcado y, si ninguno lo está, el por defecto. */
+export function mainVehicleId(unit) {
+    return vehiclesOf(unit).find((vehicle) => vehicle.main === true)?.id ?? unit?.defaultVehicle?.id ?? null
+}
+
 /** Los linemen de ahora, sin los que ya salieron. */
 export function currentMembers(members) {
     return (members ?? []).filter((member) => !member.leftOn)
@@ -125,14 +151,17 @@ export function disciplineUnder(roots, parentId) {
 
 /**
  * El alta, desde lo escrito en su editor; lo vacío no viaja. Un proyecto no tiene disciplina ni
- * padre; solo un equipo lleva sus linemen y su fecha de entrada. Sin config-read no se eligen EP y no
- * viaja ninguno.
+ * padre; solo un equipo lleva sus linemen, su fecha de entrada y sus vehículos (vehicleIds, el conjunto,
+ * y defaultVehicleId, el principal: sin elegirlo, el primero). Sin config-read no se eligen EP y no viaja
+ * ninguno.
  */
 export function newUnitRequest(values) {
     const team = values.kind === 'TEAM'
     const project = values.kind === 'PROJECT'
     const packages = [...(values.executionPackageIds ?? [])].map(Number).sort((a, b) => a - b)
     const members = team ? values.memberPersonIds ?? [] : []
+    const vehicles = team ? [...new Set(values.vehicleIds ?? [])] : []
+    const main = team ? values.defaultVehicleId ?? vehicles[0] ?? null : null
     return withoutNulls({
         code: textOrNull(values.code),
         name: textOrNull(values.name),
@@ -143,31 +172,42 @@ export function newUnitRequest(values) {
         executionPackageIds: packages.length > 0 ? packages : null,
         memberPersonIds: members.length > 0 ? members : null,
         joinedOn: team ? values.joinedOn ?? null : null,
-        defaultVehicleId: team ? values.defaultVehicleId ?? null : null,
+        vehicleIds: vehicles.length > 0 ? vehicles : null,
+        defaultVehicleId: main,
     })
 }
 
 /**
  * La modificación: lo que cambió frente a lo leído, lo vaciado a null y la versión; los EP como
- * conjunto. Sin config-read los EP no se tocan: los leídos no se mandan a vaciar. El vehículo por
- * defecto, solo de un equipo, se cambia o se vacía. null si no cambió nada.
+ * conjunto. Sin config-read los EP no se tocan: los leídos no se mandan a vaciar. null si no cambió nada.
+ *
+ * Los vehículos, solo de un equipo:
+ * - si el equipo leído los dice (vehicles), vehicleIds se compara como conjunto y solo viaja si cambió, y
+ *   defaultVehicleId, el principal, solo si es otro; nunca viaja a null (el servicio no deja a un equipo
+ *   sin vehículos: 400);
+ * - de un servicio anterior, que solo dice el vehículo por defecto, este se cambia o se vacía como antes.
  */
 export function unitPatch(original, values, {readsPackages = true} = {}) {
+    const team = original.kind === 'TEAM'
+    const withVehicles = team && tellsVehicles(original)
     const before = {
         name: original.name ?? null,
         parentId: original.parent?.id ?? null,
         headPersonId: original.head?.id ?? null,
         executionPackageIds: [...(original.executionPackageIds ?? [])].sort((a, b) => a - b),
-        defaultVehicleId: original.defaultVehicle?.id ?? null,
+        vehicleIds: vehiclesOf(original).map((vehicle) => vehicle.id),
+        defaultVehicleId: withVehicles ? mainVehicleId(original) : original.defaultVehicle?.id ?? null,
     }
     const after = {
         name: textOrNull(values.name),
         parentId: values.parentId ?? null,
         headPersonId: values.headPersonId ?? null,
         executionPackageIds: [...(values.executionPackageIds ?? [])].map(Number).sort((a, b) => a - b),
-        defaultVehicleId: values.defaultVehicleId ?? null,
+        vehicleIds: [...new Set(values.vehicleIds ?? [])],
+        // Con vehículos, el principal no se vacía nunca: sin elegirlo, se queda el leído.
+        defaultVehicleId: values.defaultVehicleId ?? (withVehicles ? before.defaultVehicleId : null),
     }
     const fields = ['name', 'parentId', 'headPersonId', ...(readsPackages ? ['executionPackageIds'] : []),
-        ...(original.kind === 'TEAM' ? ['defaultVehicleId'] : [])]
-    return buildMergePatch(before, after, {fields, setFields: ['executionPackageIds'], version: original.version})
+        ...(withVehicles ? ['vehicleIds'] : []), ...(team ? ['defaultVehicleId'] : [])]
+    return buildMergePatch(before, after, {fields, setFields: ['executionPackageIds', 'vehicleIds'], version: original.version})
 }

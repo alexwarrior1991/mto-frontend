@@ -4,7 +4,7 @@ import {useState} from 'react'
 import {Navigate, useNavigate, useParams} from 'react-router'
 import {NotFoundError} from '../../api/errors.js'
 import {canCloseShift, canStartShift, isOpenShift, POSSESSION, SHIFT_STATUS} from '../../api/maintenance/enums.js'
-import {shiftRevisionsPath} from '../../api/maintenance/shifts.js'
+import {CREW_TO_START, hasCrewToStart, shiftRevisionsPath} from '../../api/maintenance/shifts.js'
 import {assetLabel, teamLabel} from '../../api/maintenance/values.js'
 import {personLabel, unitLabel} from '../../api/resources/values.js'
 import {P} from '../../auth/permissions.js'
@@ -93,6 +93,8 @@ function ShiftDetail({shiftId}) {
     const current = shift.data
     const status = current.status
     const open = isOpenShift(status)
+    // Sin su jefe y sus 2 linemen, iniciar es el 409 SHF-001 del servicio: no se ofrece, y se dice por qué.
+    const crewed = hasCrewToStart(current)
     const cancel = (reason) => cancelling.mutate({transition: 'cancel', body: {reason}}, {
         onSuccess: (cancelled) => {
             notifySuccess(`${cancelled.code} cancelado`)
@@ -158,13 +160,16 @@ function ShiftDetail({shiftId}) {
                     <Button variant="default" leftSection={<IconListDetails size={16}/>} onClick={() => setDialog('assign')}>Asignar tareas</Button>
                 )}
                 {canWrite && canStartShift(status) && (
-                    <Button leftSection={<IconPlayerPlay size={16}/>} onClick={() => setDialog('start')}>Iniciar</Button>
+                    <Button leftSection={<IconPlayerPlay size={16}/>} disabled={!crewed} onClick={() => setDialog('start')}>Iniciar</Button>
                 )}
                 {canWrite && canCloseShift(status) && <Button leftSection={<IconFlag size={16}/>} onClick={() => setDialog('close')}>Cerrar</Button>}
                 {canWrite && open && (
                     <Button color="red" variant="light" leftSection={<IconCircleX size={16}/>} onClick={() => setDialog('cancel')}>Cancelar</Button>
                 )}
             </Group>
+            {canWrite && canStartShift(status) && !crewed && (
+                <Text size="sm" c="dimmed">{`${CREW_TO_START}: no se puede iniciar. Ponlos con «Modificar».`}</Text>
+            )}
             <LazyTabs tabs={[
                 {value: 'tasks', label: 'Tareas', render: () => <ShiftTasksPanel shift={current} canWrite={canWrite}/>},
                 {value: 'profiles', label: 'Perfiles', render: () => <ShiftProfilesPanel shift={current}/>},

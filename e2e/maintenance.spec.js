@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {apiAs} from './api.js'
+import {apiAs, createRealmUser, deleteRealmUsers} from './api.js'
 import {signIn} from './keycloak.js'
 
 /**
@@ -9,14 +9,18 @@ import {signIn} from './keycloak.js'
  * - el alta de un tramo de vía en una vía de usar y tirar, que config.responsable crea por la API
  *   antes de empezar (una plataforma recién levantada no trae ninguna) y borra al acabar;
  * - una orden correctiva sobre él, planificada e iniciada, con una tarea;
- * - un turno con posesión total en esa vía: se inicia, se le asigna la tarea, que se inicia y se
+ * - un turno con posesión total en esa vía, de un equipo de mto-resources de usar y tirar (un turno no se
+ *   inicia sin su jefe y 2 linemen: el equipo llega a mantenimiento por evento, con su jefe con usuario, sus
+ *   linemen y su vehículo, y el turno los copia): se inicia, se le asigna la tarea, que se inicia y se
  *   completa en él, y se cierra;
  * - la orden completada, con sus estados y su historial;
  * - el informe de avance de la vía, consultado y descargado;
  * - y el tramo desactivado al final.
  *
- * La orden y el turno se quedan, terminados: en mto-maintenance no se borran. Y mantenimiento.lector,
- * que lo ve todo sin poder cambiar nada.
+ * La orden y el turno se quedan, terminados: en mto-maintenance no se borran. El equipo, sus personas y su
+ * vehículo se desactivan o se retiran al acabar, y el usuario de su jefe (de usar y tirar, que nunca entra: el
+ * ámbito por EP de mantenimiento limita a la persona del token) se borra. Y mantenimiento.lector, que lo ve
+ * todo sin poder cambiar nada.
  */
 
 const SUFFIX = Date.now().toString(36).toUpperCase()
@@ -28,6 +32,10 @@ const STATION_NAME = `E2E-ST-${SUFFIX}`
 const TRACK_NAME = `E2E-TR-${SUFFIX}`
 /** La vía como la nombra mantenimiento: con su paquete. */
 const TRACK = `${TRACK_NAME} (${PACKAGE_NAME})`
+/** El equipo del turno, de mto-resources: código E2E, nunca A ni B. Sus códigos, cortos (el sufijo entero no cabe). */
+const SHORT = SUFFIX.slice(-6)
+const MAINTENANCE_DEPARTMENT = '0195b000-0000-7000-8000-000000000002'
+const TEAM = {code: `E2E-Q${SHORT}`, name: `Brigada e2e ${SHORT}`}
 
 /** Por el menú y no con goto: recargar la página es volver a entrar por el SSO. */
 async function openFromMenu(page, name) {
@@ -54,7 +62,7 @@ async function codeOfHeading(page, pattern) {
 }
 
 test.describe('con su propia vía', () => {
-    const created = {}
+    const created = {people: [], users: []}
 
     // Mantenimiento solo guarda el id de la vía: la crea config.responsable, con su paquete y su
     // estación, y se borra al acabar (en mto-configuration el borrado es lógico).
@@ -75,9 +83,79 @@ test.describe('con su propia vía', () => {
         } finally {
             await api.dispose()
         }
+
+        // El equipo del turno: su jefe con un usuario que existe en Keycloak, 2 linemen y su vehículo.
+        const users = await apiAs(playwright, 'usuarios.responsable')
+        try {
+            created.users.push(await createRealmUser(users, `e2e.mnt.jefe.${SHORT}`, {firstName: 'Jefe', lastName: `E2E ${SHORT}`}))
+        } finally {
+            await users.dispose()
+        }
+        const resources = await apiAs(playwright, 'recursos.responsable')
+        try {
+            const person = async (firstName, category, username = null) => {
+                const saved = await resources.post('/api/resources/people', {firstName, lastName: `E2E ${SHORT}`, category, employer: 'OWN',
+                    ...(username ? {username} : {})})
+                created.people.push(saved)
+                return saved
+            }
+            const leader = await person('Jefe', 'TEAM_LEADER', created.users[0].username)
+            const linemen = [await person('Uno', 'WORKER'), await person('Dos', 'WORKER')]
+            // El jefe conduce el vehículo: un modelo bivial autopropulsado exige RR-OPERATOR (la semilla de mto-resources)
+            // y, sin nadie habilitado en la dotación, mantenimiento no deja iniciar el turno (409 SHF-001).
+            const operator = (await resources.get('/api/resources/qualification-types?search=RR-OPERATOR&size=5')).content
+                .find((type) => type.code === 'RR-OPERATOR')
+            await resources.post(`/api/resources/people/${leader.id}/qualifications`, {qualificationTypeId: operator.id, reference: `E2E-${SHORT}`})
+            created.vehicleType = await resources.post('/api/resources/vehicle-types', {
+                code: `E2E-QM${SHORT}`, name: `Modelo de la brigada ${SHORT}`, mobility: 'ROAD_RAIL', category: 'ROAD_RAIL_TRUCK',
+                railGearType: 'RAIL_WHEEL_DRIVE', selfPropelled: true,
+            })
+            created.vehicle = await resources.post('/api/resources/vehicles', {
+                code: `E2E-QV${SHORT}`, name: `Camión de la brigada ${SHORT}`, typeId: created.vehicleType.id, registrationPlate: `E2E-${SHORT}-Q`,
+            })
+            // vehicleIds es del mto-resources de ahora (uno anterior lo ignora y se queda con defaultVehicleId).
+            created.team = await resources.post('/api/resources/units', {
+                ...TEAM, kind: 'TEAM', discipline: 'MAINTENANCE', parentId: MAINTENANCE_DEPARTMENT, headPersonId: leader.id,
+                memberPersonIds: linemen.map((lineman) => lineman.id), executionPackageIds: [created.package.id],
+                vehicleIds: [created.vehicle.id], defaultVehicleId: created.vehicle.id,
+            })
+        } finally {
+            await resources.dispose()
+        }
+        // El equipo llega a mantenimiento por evento: se espera a que esté sincronizado.
+        const maintenance = await apiAs(playwright, 'mantenimiento.responsable')
+        try {
+            await expect.poll(async () => (await maintenance.get('/api/maintenance/teams'))
+                .find((team) => team.code === TEAM.code)?.synchronizedFromResources ?? false, {timeout: 60_000}).toBe(true)
+        } finally {
+            await maintenance.dispose()
+        }
     })
 
     test.afterAll(async ({playwright}) => {
+        // Primero el equipo, que suelta a sus linemen y a su vehículo; después el vehículo, su modelo y las personas.
+        const resources = await apiAs(playwright, 'recursos.responsable')
+        try {
+            if (created.team) {
+                await resources.delete(`/api/resources/units/${created.team.id}`).catch(() => undefined)
+            }
+            if (created.vehicle) {
+                await resources.delete(`/api/resources/vehicles/${created.vehicle.id}`).catch(() => undefined)
+            }
+            if (created.vehicleType) {
+                const current = await resources.get(`/api/resources/vehicle-types/${created.vehicleType.id}`).catch(() => null)
+                if (current) {
+                    await resources.patch(`/api/resources/vehicle-types/${current.id}`, {active: false, version: current.version})
+                        .catch(() => undefined)
+                }
+            }
+            for (const person of created.people) {
+                await resources.delete(`/api/resources/people/${person.id}`).catch(() => undefined)
+            }
+        } finally {
+            await resources.dispose()
+        }
+        await deleteRealmUsers(playwright, created.users)
         const api = await apiAs(playwright, 'config.responsable')
         try {
             for (const [path, entry] of [['tracks', created.track], ['stations', created.station], ['execution-packages', created.package]]) {
@@ -138,9 +216,13 @@ test.describe('con su propia vía', () => {
         await chooseOption(page, shiftEditor, 'Posesión', 'Total')
         await shiftEditor.getByRole('combobox', {name: 'Vías'}).click()
         await page.getByRole('option', {name: track, exact: true}).click()
+        await page.keyboard.press('Escape')
+        // La dotación y el vehículo no se dicen: los copia el servicio del equipo. Sin ellos el turno no se inicia.
+        await chooseOption(page, shiftEditor, 'Equipo', `${TEAM.code} - ${TEAM.name}`)
         await shiftEditor.getByRole('textbox', {name: 'Personal'}).fill('Brigada e2e')
         await shiftEditor.getByRole('button', {name: 'Guardar'}).click()
         const shift = await codeOfHeading(page, /^SH-\d+ · /)
+        await expect(page.getByLabel('Dotación del turno')).toContainText('Linemen (2)')
 
         await page.getByRole('button', {name: 'Iniciar'}).click()
         await page.getByRole('dialog', {name: `Iniciar ${shift}`}).getByRole('button', {name: 'Iniciar'}).click()
@@ -167,6 +249,10 @@ test.describe('con su propia vía', () => {
         await page.getByRole('button', {name: 'Cerrar', exact: true}).click()
         const closing = page.getByRole('dialog', {name: `Cerrar ${shift}`})
         await closing.getByRole('textbox', {name: 'Minutos netos de trabajo'}).fill('120')
+        // Dónde queda el vehículo del equipo: en la vía del turno.
+        const parking = closing.getByRole('group', {name: `Dónde queda ${created.vehicle.code}`})
+        await chooseOption(page, parking, 'Vía', track)
+        await parking.getByRole('textbox', {name: 'KP'}).fill('900.15')
         await closing.getByRole('button', {name: 'Cerrar'}).last().click()
         await expect(page.getByText(`${shift}: cerrado`)).toBeVisible()
         // El parte del turno: la tarea, con sus notas como trabajos hechos.

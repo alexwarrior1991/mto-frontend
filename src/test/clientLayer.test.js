@@ -27,7 +27,7 @@ import {
     XLSX_MIME,
 } from '../api/configuration/jobs.js'
 import {findLovResource, LOV_RESOURCES} from '../api/configuration/lovResources.js'
-import {activityPatch, listActivities, listTargets, listTeams as listProductionTeams, patchActivity, putTarget, removeTarget, searchElements} from '../api/production/catalogue.js'
+import {activityPatch, listActivities, listFleet, listTargets, listTeams as listProductionTeams, patchActivity, putTarget, removeTarget, searchElements} from '../api/production/catalogue.js'
 import {
     CELL_STATE, MAP_STATE, MATERIAL_SYNC_STATUS, PROGRESS_STATUS, REPORT_STATUS, WIRE_SYSTEM, WORK_APPLICABILITY, WORK_STAGE, isDraft, isMeasuredOnWireRuns, isRemovableMaterial, isSubmitted, isSyncableMaterial, wireSystemOf,
 } from '../api/production/enums.js'
@@ -47,6 +47,9 @@ import {
     removeEntry,
     removeMaterial as removeProductionMaterial,
     replacePeople,
+    replaceVehicles,
+    reportVehicleLabel,
+    reportVehiclesOf,
     reportPatch,
     searchReports,
     submitReport,
@@ -120,14 +123,13 @@ import {
     trackSectionRequest,
 } from '../api/maintenance/assets.js'
 import {
-    createTeam,
+    isAssignableTeam,
     listInspectionTemplates,
     listTaskTypes,
     listTeams,
     patchTaskType,
     taskTypeEquipmentPatch,
-    teamRequest,
-    updateTeam,
+    teamVehiclesOf,
     activeTemplateOf,
     baseTemplateOf,
     createInspectionTemplate,
@@ -211,6 +213,7 @@ import {
     getShiftReport,
 } from '../api/maintenance/reports.js'
 import {
+    hasCrewToStart,
     assignTaskToShift,
     unassignTaskFromShift,
     cancelShift,
@@ -363,6 +366,7 @@ import {
     createPerson,
     deactivatePerson,
     getPerson,
+    hasDisabledUser,
     newPersonRequest,
     patchPerson,
     personPatch,
@@ -409,6 +413,7 @@ import {
     unitChildren,
     unitPatch,
     unitRevisionsPath,
+    vehiclesOf,
 } from '../api/resources/units.js'
 import {daysBetween, EXPIRY_WARNING_DAYS, expiryState, personLabel, unitLabel} from '../api/resources/values.js'
 import {
@@ -422,7 +427,7 @@ import {
     repairRequest,
     transitionRepair,
 } from '../api/resources/repairs.js'
-import {DISCREPANCY_SECTIONS, positionDiscrepancies} from '../api/resources/reports.js'
+import {DISCREPANCY_SECTIONS, positionDiscrepancies, withoutActiveUserOf, withoutUserReason} from '../api/resources/reports.js'
 import {
     accessPointText,
     addVehicleDocument,
@@ -1167,7 +1172,10 @@ describe('ui/errors/messages.js: lo que se le dice a la persona', () => {
         // Lo que mantenimiento dice de lo que es de mto-resources: un equipo sincronizado, y una persona o un
         // vehículo que aún no ha llegado por evento.
         expect(errorMessage(new ConflictError(409, {problem: problem({code: 'TEA-001', detail: 'Team A is synchronized from mto-resources'})})))
-            .toBe('El equipo es de mto-resources: se cambia en Recursos > Organigrama.')
+            .toBe('Los equipos se crean y se cambian en Recursos > Organigrama. Team A is synchronized from mto-resources')
+        // El usuario de una persona que Keycloak no conoce, o que es una cuenta de servicio.
+        expect(errorMessage(new ValidationError(400, {problem: problem({code: 'PER-001', detail: 'No user equipo.jefe in the realm'})})))
+            .toBe('Ese usuario no existe en Keycloak, o es una cuenta de servicio.')
         expect(errorMessage(new NotFoundError(404, {problem: problem({code: 'CRW-404', detail: 'Crew person not found'})})))
             .toBe('Esa persona aún no ha llegado a mantenimiento desde mto-resources: inténtalo en un momento.')
         expect(errorMessage(new NotFoundError(404, {problem: problem({code: 'FLT-404', detail: 'Fleet vehicle not found'})})))
@@ -3167,26 +3175,27 @@ describe('maintenance/*.js: el mantenimiento de mto-maintenance', () => {
         expect(canReactivate({...disabledBoth, enabledAtSource: true})).toBe(true)
     })
 
-    it('los catálogos se leen enteros y un equipo se escribe entero: base y vehículo vaciados viajan a null', async () => {
+    it('los catálogos se leen enteros; un equipo trae sus vehículos, y solo el activo de mto-resources admite trabajo nuevo', async () => {
         useToken()
         const team = {id: TEAM, code: 'EQ-01', name: 'Brigada norte', baseName: 'Base Norte', vehicle: 'DR-2', active: true,
-            executionPackageIds: [3, 5]}
+            executionPackageIds: [3, 5], synchronizedFromResources: true,
+            vehicles: [{id: 'v2', code: 'BV-02', main: false}, {id: 'v1', code: 'DR-01', main: true}, {id: 'v0', code: 'AA-00', main: false}]}
         record('get', `${BASE}/teams`, () => HttpResponse.json([team]))
-        const posts = record('post', `${BASE}/teams`, () => HttpResponse.json({...team, code: 'EQ-02'}, {status: 201}))
-        const puts = record('put', `${BASE}/teams/:id`, () => HttpResponse.json(team))
         const types = record('get', `${BASE}/task-types`, () => HttpResponse.json([{code: 'RG-04', unit: 'SPAN', requiresFullPossession: true}]))
         record('get', `${BASE}/inspection-templates`, () => HttpResponse.json([{id: 't', assetType: 'PROFILE', items: [{code: 'P-01'}]}]))
 
         expect(await listTeams()).toEqual([team])
-        await createTeam(teamRequest({code: ' EQ-02 ', name: 'Brigada sur', baseName: '', vehicle: '', active: false, executionPackageIds: ['5', '3', '5']},
-            {creating: true}))
-        await updateTeam(TEAM, teamRequest({code: 'EQ-01', name: 'Brigada norte', baseName: ' ', vehicle: '', active: false,
-            executionPackageIds: ['3', '5']}, {creating: false}))
         await listTaskTypes({functionalGroup: 'OVERHEAD_CONDUCTORS'})
         const templates = await listInspectionTemplates()
 
-        expect(json(posts[0])).toEqual({code: 'EQ-02', name: 'Brigada sur', baseName: null, vehicle: null, active: true, executionPackageIds: [3, 5]})
-        expect(json(puts[0])).toEqual({code: 'EQ-01', name: 'Brigada norte', baseName: null, vehicle: null, active: false, executionPackageIds: [3, 5]})
+        // El principal primero y luego por código; un servicio anterior no los manda.
+        expect(teamVehiclesOf(team).map((vehicle) => vehicle.code)).toEqual(['DR-01', 'AA-00', 'BV-02'])
+        expect(teamVehiclesOf({...team, vehicles: undefined})).toEqual([])
+        expect([isAssignableTeam(team), isAssignableTeam({...team, active: false}), isAssignableTeam({...team, synchronizedFromResources: undefined})])
+            .toEqual([true, false, false])
+        // Un turno se inicia con su jefe y al menos 2 linemen.
+        expect([hasCrewToStart({teamLeader: {id: 'p'}, linemen: [{}, {}]}), hasCrewToStart({teamLeader: null, linemen: [{}, {}]}),
+            hasCrewToStart({teamLeader: {id: 'p'}, linemen: [{}]}), hasCrewToStart({})]).toEqual([true, false, false, false])
         expect(types[0].url.search).toBe('?functionalGroup=OVERHEAD_CONDUCTORS')
         expect(templates[0].items[0].code).toBe('P-01')
     })
@@ -3950,6 +3959,23 @@ describe('resources/*.js: el personal, el organigrama y la flota de mto-resource
         expect(unitPatch({...team, defaultVehicle: null}, {...same, defaultVehicleId: vehicleId})).toEqual({defaultVehicleId: vehicleId, version: 2})
         expect(unitPatch(read, {...same, headPersonId: read.head?.id ?? null, defaultVehicleId: vehicleId})).toBeNull()
 
+        // Con vehicles (el servicio de ahora) un equipo lleva varios y uno principal: el alta los manda sin repetir, la
+        // modificación los compara como conjunto y nunca manda el principal a null.
+        const fleet = {...team, vehicles: [{id: 'v1', code: 'DR-01', name: 'Dresina 1', main: false}, {id: vehicleId, code: 'BV-02', name: null, main: true}]}
+        expect(vehiclesOf(fleet).map((vehicle) => vehicle.id)).toEqual(['v1', vehicleId])
+        expect(vehiclesOf(team)).toEqual([{id: vehicleId, code: 'DR-01', main: true}])
+        expect(vehiclesOf({...team, defaultVehicle: null})).toEqual([])
+        const born = newUnitRequest({code: 'C', name: 'Equipo C', kind: 'TEAM', discipline: 'MAINTENANCE', parentId: SUPERVISION, headPersonId: PERSON,
+            executionPackageIds: [], memberPersonIds: [A, B], joinedOn: null, vehicleIds: ['v1', 'v2', 'v1'], defaultVehicleId: 'v2'})
+        expect([born.vehicleIds, born.defaultVehicleId]).toEqual([['v1', 'v2'], 'v2'])
+        expect(newUnitRequest({code: 'C', name: 'Equipo C', kind: 'TEAM', discipline: 'MAINTENANCE', parentId: SUPERVISION, headPersonId: PERSON,
+            executionPackageIds: [], memberPersonIds: [A, B], vehicleIds: ['v1'], defaultVehicleId: null}).defaultVehicleId).toBe('v1')
+        expect(unitPatch(fleet, {...same, vehicleIds: [vehicleId, 'v1'], defaultVehicleId: vehicleId})).toBeNull()
+        expect(unitPatch(fleet, {...same, vehicleIds: ['v1', 'v3'], defaultVehicleId: 'v3'}))
+            .toEqual({vehicleIds: ['v1', 'v3'], defaultVehicleId: 'v3', version: 2})
+        expect(unitPatch(fleet, {...same, vehicleIds: [vehicleId, 'v1'], defaultVehicleId: 'v1'})).toEqual({defaultVehicleId: 'v1', version: 2})
+        expect(unitPatch(fleet, {...same, vehicleIds: [vehicleId, 'v1'], defaultVehicleId: null})).toBeNull()
+
         expect(flattenTree(roots).map((node) => node.code)).toEqual(['PRJ', 'SUP-N', 'A', 'ZONA', 'OLD'])
         expect(UNIT_KIND.parse(roots[0].children[1].kind)).toBe('UNKNOWN')
         expect(unitLabel(roots[0].children[2])).toBe('OLD')
@@ -4383,6 +4409,13 @@ describe('resources/*.js: el personal, el organigrama y la flota de mto-resource
         expect(await positionDiscrepancies()).toEqual(report)
         expect(gets[0].url.pathname).toBe(`${BASE}/reports/position-discrepancies`)
         expect(DISCREPANCY_SECTIONS.map((section) => section.key)).toEqual(['wrongProfile', 'severalProfiles', 'withoutProfile', 'withoutRecord'])
+        // «Sin usuario activo» es del servicio de ahora: sin la clave, la sección no existe; un motivo nuevo se dice tal cual.
+        expect(withoutActiveUserOf(report)).toBeNull()
+        expect(withoutActiveUserOf({...report, withoutActiveUser: [{personId: 'p', username: 'ido', reason: 'USER_DISABLED'}]})).toHaveLength(1)
+        expect(['USER_NOT_FOUND', 'USER_DISABLED', 'OTHER'].map(withoutUserReason)).toEqual(['El usuario no existe', 'Usuario desactivado', 'OTHER'])
+        // El usuario de una persona: desactivado solo si el servicio lo dice (un servicio anterior no lo dice).
+        expect([hasDisabledUser({username: 'a', userEnabled: false}), hasDisabledUser({username: 'a'}), hasDisabledUser({username: 'a', userEnabled: true}),
+            hasDisabledUser({username: null, userEnabled: false})]).toEqual([true, false, false, false])
 
         server.use(http.get(`${BASE}/reports/position-discrepancies`, () => HttpResponse.json({status: 503, error: 'Service Unavailable',
             message: 'Keycloak cannot be read now', errorCode: 'KCK-503'}, {status: 503})))
@@ -4998,6 +5031,30 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
         ])
         expect(deletes[0].url.pathname).toBe(`${BASE}/daily-reports/${REPORT}/entries/l1`)
         expect(json(puts[0])).toEqual({people: [{personId: 'p1', hours: 8}, {personId: 'p2', hours: 6.5}]})
+    })
+
+    it('los vehículos de un parte viajan enteros y sin repetir, la flota se pide activa, y un servicio anterior no tiene ni la clave ni la ruta', async () => {
+        useToken()
+        const saved = {...report(), vehicles: [{vehicleId: 'v1', code: 'V-01', name: 'Dresina 1'}, {vehicleId: 'v2', code: 'V-02', name: null}]}
+        const puts = record('put', `${BASE}/daily-reports/:id/vehicles`, () => HttpResponse.json(saved))
+        const fleets = record('get', `${BASE}/vehicles`, () => HttpResponse.json([{id: 'v1', code: 'V-01', name: 'Dresina 1', typeCode: 'DR',
+            typeName: 'Dresina', mobility: 'RAIL', active: true, available: true, operationalStatus: 'OPERATIONAL'}]))
+
+        const answered = await replaceVehicles(REPORT, ['v1', 'v2', 'v1'])
+        await replaceVehicles(REPORT, [])
+        const fleet = await listFleet({active: true})
+
+        expect(puts.map((request) => [request.url.pathname, json(request)])).toEqual([
+            [`${BASE}/daily-reports/${REPORT}/vehicles`, {vehicleIds: ['v1', 'v2']}],
+            [`${BASE}/daily-reports/${REPORT}/vehicles`, {vehicleIds: []}],
+        ])
+        expect(reportVehiclesOf(answered).map(reportVehicleLabel)).toEqual(['V-01 · Dresina 1', '#V-02'])
+        expect(reportVehiclesOf(report())).toEqual([])
+        expect([fleets[0].url.search, fleet[0].code]).toEqual(['?active=true', 'V-01'])
+
+        server.use(http.get(`${BASE}/vehicles`, () => HttpResponse.json({status: 404, error: 'Not Found', message: 'No static resource',
+            errorCode: 'HTTP-404'}, {status: 404})))
+        expect(await listFleet({active: true}).catch((failure) => failure)).toBeInstanceOf(NotFoundError)
         expect([isMeasuredOnWireRuns({scope: 'WIRE_RUN'}), isMeasuredOnWireRuns({scope: 'PROFILE'}), isMeasuredOnWireRuns(null)]).toEqual([true, false, false])
     })
 

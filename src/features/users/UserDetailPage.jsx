@@ -1,9 +1,10 @@
-import {Badge, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
+import {Anchor, Badge, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
 import {IconArrowLeft, IconBan, IconCheck, IconDoorExit, IconKey, IconMail, IconPencil, IconRefresh, IconTrash} from '@tabler/icons-react'
 import {useQueryClient} from '@tanstack/react-query'
 import {useState} from 'react'
-import {Navigate, useNavigate, useParams} from 'react-router'
+import {Link, Navigate, useNavigate, useParams} from 'react-router'
 import {NotFoundError} from '../../api/errors.js'
+import {personLabel} from '../../api/resources/values.js'
 import {targetLimits} from '../../api/users/users.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
@@ -12,6 +13,8 @@ import {errorMessage} from '../../ui/errors/messages.js'
 import {notifyApiError} from '../../ui/errors/notifyError.js'
 import LazyTabs from '../../ui/LazyTabs.jsx'
 import {notifySuccess} from '../../ui/notifySuccess.js'
+import {personPath} from '../resources/resourcesRoutes.js'
+import {usePersonOfUser} from '../resources/useResources.js'
 import ActionsEmailModal from './ActionsEmailModal.jsx'
 import ResetPasswordModal from './ResetPasswordModal.jsx'
 import UserCredentialsPanel from './UserCredentialsPanel.jsx'
@@ -54,6 +57,7 @@ export default function UserDetailPage() {
  *   servicio se lee entera y no ofrece ninguna escritura, ni en la cabecera ni en sus pestañas (403
  *   USR-SVC-403); la de uno mismo no ofrece desactivar, sacar ni borrar, y sus perfiles y sus roles se
  *   leen (403 USR-SELF-403). Lo demás sobre uno mismo sigue igual.
+ * - Con resources-read, si una persona de mto-resources tiene este usuario, la cabecera enlaza a su ficha.
  */
 function UserDetail({userId}) {
     const session = useSession()
@@ -63,6 +67,8 @@ function UserDetail({userId}) {
 
     const [deleted, setDeleted] = useState(false)
     const user = useUser(userId, {enabled: !deleted})
+    // Una cuenta de servicio no es de nadie: no se busca.
+    const record = usePersonOfUser(user.data?.username, {enabled: session.has(P.RESOURCES_READ) && user.data?.serviceAccount !== true})
     const toggling = useSetEnabled()
     const takingOut = useTakeOut(userId)
     const removing = useDeleteUser()
@@ -135,6 +141,12 @@ function UserDetail({userId}) {
             </Group>
             {limits.readOnly && <Text size="sm" fw={500}>{SERVICE_ACCOUNT_NOTICE}</Text>}
             <Text size="sm">{userSummary(current)}</Text>
+            {record.data && (
+                <Text size="sm">
+                    {'Ficha en Recursos: '}
+                    <Anchor component={Link} to={personPath(record.data.id)} size="sm">{personLabel(record.data)}</Anchor>
+                </Text>
+            )}
             {pending && <Text size="sm" c="red">{pending}</Text>}
             {attributes && <Text size="sm" c="dimmed">{attributes}</Text>}
             <Group gap="sm">

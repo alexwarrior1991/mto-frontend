@@ -10,6 +10,7 @@ import {
     IconReload,
     IconSend,
     IconTrash,
+    IconTruck,
     IconUsers,
     IconX,
 } from '@tabler/icons-react'
@@ -27,7 +28,7 @@ import {
     REPORT_STATUS,
     WORK_SHIFT,
 } from '../../api/production/enums.js'
-import {reportRevisionsPath} from '../../api/production/reports.js'
+import {reportRevisionsPath, reportVehicleLabel, reportVehiclesOf} from '../../api/production/reports.js'
 import {teamLabel} from '../../api/production/values.js'
 import {P} from '../../auth/permissions.js'
 import {useSession} from '../../auth/sessionContext.js'
@@ -43,8 +44,8 @@ import {useStockNames} from '../maintenance/useMaintenanceNames.js'
 import {REPORTS_PATH} from './productionRoutes.js'
 import {countText, describeReport, elementLabel, join, quantityText, reportLabel, reportStatusColor, stretchText} from './productionTexts.js'
 import ReportEditorModal from './ReportEditorModal.jsx'
-import {AddEntriesModal, AddMaterialModal, PeopleModal, RejectModal} from './ReportModals.jsx'
-import {useReport, useReportAction} from './useProduction.js'
+import {AddEntriesModal, AddMaterialModal, PeopleModal, RejectModal, VehiclesModal} from './ReportModals.jsx'
+import {useFleet, useReport, useReportAction} from './useProduction.js'
 
 /** El color de la salida de una línea de material: verde hecha, amarillo sin respuesta, rojo rechazada. */
 function materialColor(status) {
@@ -64,6 +65,9 @@ export default function ReportDetailPage() {
  * production-delete. Solo se ofrece lo que el estado admite; decide el servicio (409 RPT-001), y que el
  * parte sea del ámbito de quien escribe, también (403 SCP-403).
  *
+ * Los vehículos con los que se trabajó se ven siempre y, en un borrador, se cambian enteros («Vehículos»),
+ * salvo ante un servicio anterior, que no tiene su flota (404).
+ *
  * El material gastado se apunta en el borrador (con stock-read, para buscarlo en el almacén) y sale de
  * mto-stock al enviar el parte: cada línea dice cómo fue su salida, y la que quedó sin respuesta o rechazada
  * se vuelve a pedir con «Sincronizar». Lo que ya salió no se quita.
@@ -78,8 +82,10 @@ function ReportDetail({reportId}) {
     const report = useReport(reportId)
     // Los almacenes solo se guardan como id: su nombre se pide a mto-stock (sin stock-read, #id).
     const warehouses = useStockNames('warehouses', (report.data?.materials ?? []).map((line) => line.warehouseId))
+    // La flota solo hace falta para cambiar los vehículos de un borrador.
+    const fleet = useFleet({enabled: canWrite && isDraft(report.data)})
     const acting = useReportAction()
-    // El diálogo abierto: 'edit', 'people', 'entries', 'submit', 'approve', 'reject', 'delete', 'history' o {removeEntry}.
+    // El diálogo abierto: 'edit', 'people', 'vehicles', 'entries', 'submit', 'approve', 'reject', 'delete', 'history' o {removeEntry}.
     const [dialog, setDialog] = useState(null)
     const close = () => setDialog(null)
 
@@ -107,6 +113,9 @@ function ReportDetail({reportId}) {
     const people = current.people ?? []
     const entries = current.entries ?? []
     const materials = current.materials ?? []
+    const vehicles = reportVehiclesOf(current)
+    // Un servicio anterior no tiene la flota (404) ni la ruta de los vehículos: no se ofrece cambiarlos.
+    const offersVehicles = editable && !(fleet.error instanceof NotFoundError)
     const act = (action, done, extra = {}) => acting.mutate({action, id: current.id, ...extra}, {
         onSuccess: (result) => {
             if (action === 'syncMaterial' && result?.stockStatus !== 'SYNCED') {
@@ -247,8 +256,24 @@ function ReportDetail({reportId}) {
             <DataTable ariaLabel="Quién trabajó" columns={peopleColumns} rows={people} rowKey={(person) => person.personId}
                        emptyText="Este parte no tiene personas." minWidth={480}/>
 
+            <Group justify="space-between" align="flex-end" mt="md">
+                <Title order={3}>Vehículos</Title>
+                <Group gap="sm">
+                    <Text size="sm" c="dimmed">{countText(vehicles.length, 'vehículo', 'vehículos')}</Text>
+                    {offersVehicles && (
+                        <Button size="xs" variant="default" leftSection={<IconTruck size={14}/>} onClick={() => setDialog('vehicles')}>
+                            Vehículos
+                        </Button>
+                    )}
+                </Group>
+            </Group>
+            <Text size="sm" aria-label="Vehículos del parte">
+                {vehicles.length === 0 ? 'Este parte no tiene vehículos.' : vehicles.map(reportVehicleLabel).join(', ')}
+            </Text>
+
             {dialog === 'edit' && <ReportEditorModal report={current} names={names} onClose={close}/>}
             {dialog === 'people' && <PeopleModal report={current} onClose={close}/>}
+            {dialog === 'vehicles' && <VehiclesModal report={current} fleet={fleet.data} onClose={close}/>}
             {dialog === 'entries' && <AddEntriesModal report={current} names={names} onClose={close}/>}
             {dialog === 'reject' && <RejectModal report={current} onClose={close}/>}
             {dialog === 'material' && <AddMaterialModal report={current} onClose={close}/>}

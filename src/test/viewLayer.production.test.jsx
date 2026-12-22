@@ -156,6 +156,9 @@ function useProduction({current = report(), respond = {}} = {}) {
         http.post(`${BASE}/daily-reports/:id/materials`, answer('addMaterial', () => HttpResponse.json({id: 'm2'}, {status: 201}))),
         http.delete(`${BASE}/daily-reports/:id/materials/:lineId`, answer('removeMaterial', () => new HttpResponse(null, {status: 204}))),
         http.put(`${BASE}/daily-reports/:id/people`, answer('people', () => HttpResponse.json(current))),
+        http.put(`${BASE}/daily-reports/:id/vehicles`, answer('vehicles', () => HttpResponse.json(current))),
+        // Sin que el caso diga otra cosa, un servicio anterior: no tiene la flota.
+        http.get(`${BASE}/vehicles`, answer('fleet', () => productionError(404, 'HTTP-404', 'No static resource'))),
         http.post(`${BASE}/daily-reports/:id/entries`, answer('entries', () => HttpResponse.json([{id: 'l2'}], {status: 201}))),
         http.post(`${BASE}/daily-reports/:id/:transition`, answer('transition', () => HttpResponse.json(current))),
         http.get(`${BASE}/elements`, answer('elements', (call) => HttpResponse.json(pageOf([
@@ -732,6 +735,94 @@ describe('produccion/partes: los partes diarios', () => {
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
         await waitFor(() => expect(writes(calls)).toHaveLength(1))
         expect(writes(calls)[0].body).toEqual({people: [{personId: 'p1', hours: 6.5}]})
+    })
+})
+
+describe('los vehículos de un parte', () => {
+    const FLEET = [
+        {id: 'v1', code: 'V-01', name: 'Dresina 1', typeCode: 'DR', typeName: 'Dresina', mobility: 'RAIL', active: true, available: true,
+            operationalStatus: 'OPERATIONAL'},
+        {id: 'v2', code: 'V-02', name: null, typeCode: 'BV', typeName: 'Bivial', mobility: 'ROAD_RAIL', active: true, available: false,
+            operationalStatus: 'UNDER_REPAIR'},
+    ]
+    const fleet = () => HttpResponse.json(FLEET)
+
+    it('la ficha los enseña con su código y su nombre, o #código sin él; un parte sin la clave no tiene ninguno', async () => {
+        useProduction({current: report({status: 'SUBMITTED', vehicles: [{vehicleId: 'v1', code: 'V-01', name: 'Dresina 1'},
+            {vehicleId: 'v9', code: 'V-09', name: null}]})})
+        const first = renderRoute(`/produccion/partes/${REPORT}`, {session: sessionWith([P.PRODUCTION_READ])})
+        expect(await screen.findByLabelText('Vehículos del parte')).toHaveTextContent('V-01 · Dresina 1, #V-09')
+        expect(screen.getByText('2 vehículos')).toBeInTheDocument()
+        first.unmount()
+
+        useProduction()
+        renderRoute(`/produccion/partes/${REPORT}`, {session: sessionWith([P.PRODUCTION_READ])})
+        expect(await screen.findByLabelText('Vehículos del parte')).toHaveTextContent('Este parte no tiene vehículos.')
+    })
+
+    it('en un borrador se cambian enteros con production-write, y la ficha pinta lo que devuelve el servicio', async () => {
+        const saved = report({vehicles: [{vehicleId: 'v2', code: 'V-02', name: null}]})
+        const calls = useProduction({
+            current: report({vehicles: [{vehicleId: 'v1', code: 'V-01', name: 'Dresina 1'}]}),
+            respond: {fleet, vehicles: () => HttpResponse.json(saved)},
+        })
+        const {user} = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+
+        await user.click(await screen.findByRole('button', {name: 'Vehículos'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Vehículos de PR-000042'})
+        expect(calls.find((call) => call.url.pathname === `${BASE}/vehicles`).url.searchParams.get('active')).toBe('true')
+        await user.click(within(dialog).getByRole('combobox', {name: 'Vehículos'}))
+        await user.click(await screen.findByRole('option', {name: '#V-02'}))
+        await user.keyboard('{Escape}')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect([writes(calls)[0].method, writes(calls)[0].url.pathname, writes(calls)[0].body])
+            .toEqual(['PUT', `${BASE}/daily-reports/${REPORT}/vehicles`, {vehicleIds: ['v1', 'v2']}])
+        await waitFor(() => expect(screen.getByLabelText('Vehículos del parte')).toHaveTextContent('#V-02'))
+        expect(screen.getByLabelText('Vehículos del parte')).not.toHaveTextContent('V-01')
+    })
+
+    it('la lista puede quedar vacía, y lo que el servicio rechaza se dice con el diálogo abierto', async () => {
+        const calls = useProduction({
+            current: report({vehicles: [{vehicleId: 'v1', code: 'V-01', name: 'Dresina 1'}]}),
+            respond: {fleet, vehicles: () => productionError(409, 'RPT-001', 'Report PR-000042 is not a draft')},
+        })
+        const {user} = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+
+        await user.click(await screen.findByRole('button', {name: 'Vehículos'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Vehículos de PR-000042'})
+        await user.click(within(dialog).getByRole('combobox', {name: 'Vehículos'}))
+        await user.keyboard('{Backspace}')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({vehicleIds: []})
+        expect(await screen.findByText(/Report PR-000042 is not a draft/)).toBeInTheDocument()
+        expect(screen.getByRole('dialog', {name: 'Vehículos de PR-000042'})).toBeInTheDocument()
+    })
+
+    it('no se ofrece cambiarlos ante un servicio anterior (sin flota, 404), ni en un parte enviado, ni a quien solo lee', async () => {
+        const calls = useProduction()
+        const older = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+        await screen.findByRole('button', {name: 'Cambiar'})
+        await waitFor(() => expect(calls.some((call) => call.url.pathname === `${BASE}/vehicles`)).toBe(true))
+        await waitFor(() => expect(screen.queryByRole('button', {name: 'Vehículos'})).not.toBeInTheDocument())
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        older.unmount()
+
+        const submitted = useProduction({current: report({status: 'SUBMITTED'}), respond: {fleet}})
+        const sent = renderRoute(`/produccion/partes/${REPORT}`, {session: loginAs('produccion.encargado')})
+        await screen.findByLabelText('Vehículos del parte')
+        expect(screen.queryByRole('button', {name: 'Vehículos'})).not.toBeInTheDocument()
+        expect(submitted.some((call) => call.url.pathname === `${BASE}/vehicles`)).toBe(false)
+        sent.unmount()
+
+        const read = useProduction({respond: {fleet}})
+        renderRoute(`/produccion/partes/${REPORT}`, {session: sessionWith([P.PRODUCTION_READ])})
+        await screen.findByLabelText('Vehículos del parte')
+        expect(screen.queryByRole('button', {name: 'Vehículos'})).not.toBeInTheDocument()
+        expect(read.some((call) => call.url.pathname === `${BASE}/vehicles`)).toBe(false)
     })
 })
 

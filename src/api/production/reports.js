@@ -13,6 +13,7 @@ import {productionPath} from './values.js'
  *   metros de un cantón no pasan de su longitud (409 PRG-001).
  * - Quien figura en un equipo de construcción solo escribe los partes de sus equipos (403 SCP-403).
  * - Aprobar y rechazar piden production-supervise además de production-write.
+ * - Sus vehículos (vehicles) son de la flota que mto-production guarda de mto-resources; se cambian enteros.
  * - El material gastado sale de mto-stock al enviar el parte; lo que falle queda en su línea y se reintenta.
  */
 
@@ -59,6 +60,29 @@ export function deleteReport(id) {
 /** Quién trabajó: la lista entera, que sustituye a la anterior. Devuelve el parte. */
 export function replacePeople(id, people) {
     return apiFetch(productionPath('daily-reports', id, 'people'), {method: 'PUT', json: {people}})
+}
+
+/** Los vehículos que caben en un parte, como mucho. */
+export const MAX_REPORT_VEHICLES = 20
+
+/**
+ * Los vehículos con los que se trabajó: la lista entera de ids, que sustituye a la anterior y puede ir
+ * vacía (20 como mucho). Solo en un borrador (409 RPT-001); uno repetido, desconocido o retirado es un
+ * 400. Devuelve el parte.
+ */
+export function replaceVehicles(id, vehicleIds) {
+    return apiFetch(productionPath('daily-reports', id, 'vehicles'), {method: 'PUT', json: {vehicleIds: [...new Set(vehicleIds ?? [])]}})
+}
+
+/** Los vehículos de un parte ([{vehicleId, code, name}]); sin la clave (un servicio anterior), ninguno. */
+export function reportVehiclesOf(report) {
+    return Array.isArray(report?.vehicles) ? report.vehicles : []
+}
+
+/** Un vehículo de un parte o de la flota: «V-01 · Dresina», o «#V-01» si no se sabe su nombre. */
+export function reportVehicleLabel(vehicle) {
+    const name = typeof vehicle?.name === 'string' ? vehicle.name.trim() : ''
+    return name ? `${vehicle.code} · ${name}` : `#${vehicle?.code ?? ''}`
 }
 
 /** Registra una actividad sobre varios elementos, o unos metros sobre un cantón: 201 con las líneas creadas. */

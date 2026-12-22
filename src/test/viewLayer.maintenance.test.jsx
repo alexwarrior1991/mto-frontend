@@ -621,23 +621,18 @@ describe('los catálogos', () => {
         executionPackageIds: [5, 3], audit: null,
     })
 
-    it('un equipo se modifica entero: la base vaciada viaja a null y los paquetes ordenados', async () => {
+    it('un equipo local, de antes, se lee como «Local (ya no se usa)»: ni alta ni modificar, tampoco con maintenance-write', async () => {
         serveMaintenance({teams: [TEAM]})
-        const puts = recordWrites('put', `${BASE}/teams/${TEAM1}`, (body) => HttpResponse.json({...TEAM, ...body}))
-        const {user} = await open('/mantenimiento/equipos', loginAs('mantenimiento.tecnico'), 'Equipos', 1)
+        await open('/mantenimiento/equipos', loginAs('mantenimiento.responsable'), 'Equipos', 1)
 
         await waitFor(() => expect(textsOf(dataRows('Equipos')[0]).slice(0, 10))
-            .toEqual(['EQ-01', 'Brigada norte', 'Local', '', '', '', 'Base Norte', 'DR-2', 'PAQ NORTE, PAQ SUR', 'Activo']))
-        await user.click(screen.getByRole('button', {name: 'Modificar EQ-01'}))
-        const dialog = await screen.findByRole('dialog', {name: 'Modificar el equipo EQ-01'})
-        await typeInto(user, dialog, 'Base', '')
-        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
-        await waitFor(() => expect(puts).toHaveLength(1))
-        expect(puts[0].body).toEqual({code: 'EQ-01', name: 'Brigada norte', baseName: null, vehicle: 'DR-2', active: true, executionPackageIds: [3, 5]})
-        expect(await screen.findByText('Guardado EQ-01 - Brigada norte')).toBeInTheDocument()
+            .toEqual(['EQ-01', 'Brigada norte', 'Local (ya no se usa)', '', '', '', 'Base Norte', 'DR-2', 'PAQ NORTE, PAQ SUR', 'Activo']))
+        expect(actionsOf(rowOf('Equipos', 'EQ-01'))).toEqual([])
+        expect(screen.queryByRole('button', {name: 'Nuevo equipo'})).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', {name: 'Modificar EQ-01'})).not.toBeInTheDocument()
     })
 
-    it('uno de mto-resources se lee: su origen, su jefe, su supervisor y sus linemen, y la fila lleva a su unidad y a su vehículo', async () => {
+    it('uno de mto-resources se lee: su origen, su jefe, su supervisor, sus linemen y sus vehículos con el principal, y la fila lleva a su unidad y a su vehículo', async () => {
         const unit = '5e6f7081-0000-4000-8000-000000000001'
         const vehicleId = '9d0e1f20-0000-4000-8000-000000000001'
         const synced = {
@@ -647,18 +642,24 @@ describe('los catálogos', () => {
             supervisor: {id: 'p2', code: 'PER-000020', fullName: 'Dana Levi', username: null, category: 'SUPERVISOR'},
             members: [{id: 'p3', code: 'PER-000011', fullName: 'Lineman 1'}, {id: 'p4', code: 'PER-000012', fullName: 'Lineman 2'}],
             defaultVehicleId: vehicleId, audit: null,
+            vehicles: [{id: 'otro', code: 'BV-02', main: false}, {id: vehicleId, code: 'DR-01', main: true}],
         }
-        serveMaintenance({teams: [synced, TEAM]})
+        // Uno de un servicio anterior, sin vehicles: su texto de siempre y su vehículo por defecto.
+        const older = {...synced, id: '3c3c3c3c-0000-4000-8000-0000000000a2', code: 'B', name: 'Equipo B', vehicles: undefined}
+        serveMaintenance({teams: [synced, older, TEAM]})
         server.use(http.get('/api/resources/vehicles/:id', () => HttpResponse.json({id: vehicleId, code: 'DR-01', name: 'Dresina 1',
             type: {mobility: 'RAIL_ONLY'}, position: null, active: true, version: 1})), http.get('/api/resources/vehicles/:id/locations',
             () => HttpResponse.json({content: [], page: {number: 0, size: 20, totalElements: 0, totalPages: 0}})))
-        const {user} = await open('/mantenimiento/equipos', loginAs('mantenimiento.responsable'), 'Equipos', 2)
+        const {user} = await open('/mantenimiento/equipos', loginAs('mantenimiento.responsable'), 'Equipos', 3)
 
         await waitFor(() => expect(textsOf(dataRows('Equipos')[0]).slice(0, 8)).toEqual(['A', 'Equipo A', 'mto-resources', 'PER-000003 · Yossi Cohen',
-            'PER-000020 · Dana Levi', '2', '', 'DR-01']))
-        expect(textsOf(dataRows('Equipos')[1]).slice(2, 7)).toEqual(['Local', '', '', '', 'Base Norte'])
-        expect(actionsOf(rowOf('Equipos', 'A'))).toEqual(['Abrir A en el organigrama', 'Abrir el vehículo de A'])
-        expect(actionsOf(rowOf('Equipos', 'EQ-01'))).toEqual(['Modificar EQ-01'])
+            'PER-000020 · Dana Levi', '2', '', 'DR-01 (principal), BV-02']))
+        expect(textsOf(dataRows('Equipos')[1]).slice(0, 8)).toEqual(['B', 'Equipo B', 'mto-resources', 'PER-000003 · Yossi Cohen',
+            'PER-000020 · Dana Levi', '2', '', 'DR-01'])
+        expect(textsOf(dataRows('Equipos')[2]).slice(2, 7)).toEqual(['Local (ya no se usa)', '', '', '', 'Base Norte'])
+        expect(actionsOf(rowOf('Equipos', 'Equipo A'))).toEqual(['Abrir A en el organigrama', 'Abrir el vehículo de A'])
+        expect(actionsOf(rowOf('Equipos', 'Equipo B'))).toEqual(['Abrir B en el organigrama', 'Abrir el vehículo de B'])
+        expect(actionsOf(rowOf('Equipos', 'EQ-01'))).toEqual([])
         await user.click(screen.getByRole('button', {name: 'Abrir el vehículo de A'}))
         expect(await screen.findByRole('heading', {name: 'DR-01 · Dresina 1'})).toBeInTheDocument()
     })
@@ -1103,7 +1104,7 @@ const TASK1 = '3c3c3c3c-0000-4000-8000-000000000021'
 const TASK2 = '3c3c3c3c-0000-4000-8000-000000000022'
 const ITEM1 = '3c3c3c3c-0000-4000-8000-000000000033'
 const TEAMS = Object.freeze([{id: TEAM1, code: 'EQ-01', name: 'Brigada norte', baseName: 'Base Norte', vehicle: null, active: true,
-    executionPackageIds: [3], audit: null}])
+    executionPackageIds: [3], synchronizedFromResources: true, audit: null}])
 const TASK_TYPES = Object.freeze([
     {id: 't1', code: 'RG-01', description: 'Revisión visual', functionalGroup: 'STRUCTURAL_SUPPORTS', standardMinutesPerUnit: 10, unit: 'PROFILE',
         fixedMinutes: null, requiresFullPossession: false, diagnostic: false, active: true, orderIndex: 1},
@@ -1294,6 +1295,58 @@ describe('las órdenes', () => {
         await user.click(within(dialog).getByRole('button', {name: 'Asignar'}))
         await waitFor(() => expect(assigns.map((write) => write.body)).toEqual([{teamId: TEAM1, comment: 'Esta noche'}]))
         expect(await screen.findByText('MO-000001: asignada')).toBeInTheDocument()
+    })
+
+    it('los desplegables de equipo solo ofrecen los activos de mto-resources, y el que ya tenía la orden se ve aunque ya no se ofrezca', async () => {
+        const local = {id: 'local-1', code: 'L-01', name: 'Local de antes', active: true, executionPackageIds: [3], audit: null}
+        const retired = {id: 'ret-1', code: 'R-01', name: 'Retirado', active: false, synchronizedFromResources: true, executionPackageIds: [3]}
+        const {user} = await openOrder(loginAs('mantenimiento.tecnico'), order({status: 'PLANNED', team: {id: 'local-1', code: 'L-01', name: 'Local de antes'}}),
+            {teams: [...TEAMS, local, retired]})
+
+        await user.click(screen.getByRole('button', {name: 'Asignar'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Asignar MO-000001'})
+        await user.click(within(dialog).getByRole('combobox', {name: 'Equipo'}))
+        expect((await screen.findAllByRole('option')).map((option) => option.textContent))
+            .toEqual(['L-01 - Local de antes (ya no se ofrece)', 'EQ-01 - Brigada norte'])
+    })
+
+    it('la persona de una orden se elige entre las activas de Recursos con usuario, y viaja su usuario; sin resources-read, texto', async () => {
+        const people = []
+        server.use(http.get('/api/resources/people', ({request}) => {
+            people.push(new URL(request.url))
+            return HttpResponse.json({content: [
+                {id: 'p1', code: 'PER-000003', fullName: 'Yossi Cohen', username: 'equipo.jefe', category: 'TEAM_LEADER', active: true},
+                {id: 'p2', code: 'PER-000011', fullName: 'Lineman Uno', username: null, category: 'WORKER', active: true},
+            ], page: {number: 0, size: 50, totalElements: 2, totalPages: 1}})
+        }))
+        const assigns = recordWrites('post', `${BASE}/orders/${ORDER1}/assign`, (_body, count) => (count === 1
+            ? maintenanceError(400, 'VAL-001', 'assignedUser: no active person of mto-resources has the username equipo.jefe')
+            : HttpResponse.json(order({status: 'ASSIGNED'}))))
+        const first = await openOrder(loginAs('mantenimiento.tecnico'), order({status: 'PLANNED', team: null, assignedUser: 'de.antes'}))
+
+        await first.user.click(screen.getByRole('button', {name: 'Asignar'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Asignar MO-000001'})
+        // Lo leído se ve aunque nadie lo tenga ya.
+        expect(within(dialog).getByRole('combobox', {name: 'Persona'})).toHaveValue('de.antes')
+        await first.user.click(within(dialog).getByRole('combobox', {name: 'Persona'}))
+        await first.user.click(await screen.findByRole('option', {name: 'PER-000003 · Yossi Cohen (equipo.jefe)'}))
+        expect(screen.queryByRole('option', {name: /Lineman Uno/})).not.toBeInTheDocument()
+        expect(people.at(-1).searchParams.get('active')).toBe('true')
+        await first.user.click(within(dialog).getByRole('button', {name: 'Asignar'}))
+
+        await waitFor(() => expect(assigns.map((write) => write.body)).toEqual([{assignedUser: 'equipo.jefe'}]))
+        // El 400 VAL-001 de la persona cae en su campo, con el diálogo abierto.
+        expect(await within(dialog).findByText('no active person of mto-resources has the username equipo.jefe')).toBeInTheDocument()
+        expect(screen.getByRole('dialog', {name: 'Asignar MO-000001'})).toBeInTheDocument()
+        first.unmount()
+
+        const plain = await openOrder(sessionWith([P.MAINTENANCE_READ, P.MAINTENANCE_WRITE]), order({status: 'PLANNED', team: null, assignedUser: null}))
+        await plain.user.click(screen.getByRole('button', {name: 'Asignar'}))
+        const free = await screen.findByRole('dialog', {name: 'Asignar MO-000001'})
+        await typeInto(plain.user, free, 'Persona', ' quien.sea ')
+        await plain.user.click(within(free).getByRole('button', {name: 'Asignar'}))
+        await waitFor(() => expect(assigns.at(-1).body).toEqual({assignedUser: 'quien.sea'}))
+        expect(plain.requests.some((url) => url.pathname.startsWith('/api/resources'))).toBe(false)
     })
 
     it('el editor vacía lo que se vació, con la versión leída, y una versión vieja pide recargar con el diálogo abierto', async () => {
@@ -2312,9 +2365,12 @@ describe('los turnos', () => {
             actualStart: '2026-10-05T21:00:00Z'})))
         const closes = recordWrites('post', `${BASE}/shifts/${SHIFT1}/close`, () => HttpResponse.json(shift('CLOSED', {
             actualStart: '2026-10-05T21:00:00Z', actualEnd: '2026-10-06T03:00:00Z', netWorkMinutes: 240})))
-        const {user} = await openShift(loginAs('mantenimiento.tecnico'), shift('PLANNED'), {orders: [order({status: 'IN_PROGRESS'})],
+        const crew = {teamLeader: {id: 'p1', code: 'PER-000003', fullName: 'Yossi Cohen'},
+            linemen: [{id: 'p3', code: 'PER-000011', fullName: 'Lineman 1'}, {id: 'p4', code: 'PER-000012', fullName: 'Lineman 2'}]}
+        const {user} = await openShift(loginAs('mantenimiento.tecnico'), shift('PLANNED', crew), {orders: [order({status: 'IN_PROGRESS'})],
             shiftTasks: {[SHIFT1]: [task(TASK1, 1, 'PENDING', {shiftId: SHIFT1})]}})
 
+        expect(screen.queryByText(/El turno necesita su jefe y de 2 a 6 linemen/)).not.toBeInTheDocument()
         for (const name of ['Modificar', 'Asignar tareas', 'Iniciar', 'Cancelar']) {
             expect(screen.getByRole('button', {name})).toBeInTheDocument()
         }
@@ -2340,6 +2396,24 @@ describe('los turnos', () => {
         for (const name of ['Modificar', 'Asignar tareas', 'Cerrar', 'Cancelar']) {
             expect(screen.queryByRole('button', {name})).not.toBeInTheDocument()
         }
+    })
+
+    it('sin su jefe o con menos de 2 linemen, «Iniciar» no se puede pulsar y se dice por qué', async () => {
+        const leader = {id: 'p1', code: 'PER-000003', fullName: 'Yossi Cohen'}
+        const lineman = {id: 'p3', code: 'PER-000011', fullName: 'Lineman 1'}
+        const bare = await openShift(loginAs('mantenimiento.tecnico'), shift('PLANNED'))
+        expect(screen.getByRole('button', {name: 'Iniciar'})).toBeDisabled()
+        expect(screen.getByText(/El turno necesita su jefe y de 2 a 6 linemen/)).toBeInTheDocument()
+        bare.unmount()
+
+        const short = await openShift(loginAs('mantenimiento.tecnico'), shift('PLANNED', {teamLeader: leader, linemen: [lineman]}))
+        expect(screen.getByRole('button', {name: 'Iniciar'})).toBeDisabled()
+        short.unmount()
+
+        // A quien solo lee no se le dice nada: no puede iniciar.
+        await openShift(loginAs('mantenimiento.lector'), shift('PLANNED'))
+        expect(screen.queryByRole('button', {name: 'Iniciar'})).not.toBeInTheDocument()
+        expect(screen.queryByText(/El turno necesita su jefe/)).not.toBeInTheDocument()
     })
 
     it('un turno nuevo elige su dotación y sus vehículos en mto-resources, y lo que se deja vacío no viaja', async () => {
