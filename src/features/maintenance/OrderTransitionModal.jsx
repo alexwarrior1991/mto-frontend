@@ -9,7 +9,7 @@ import {errorMessage} from '../../ui/errors/messages.js'
 import {notifyApiError} from '../../ui/errors/notifyError.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
 import {DATE_FORMAT, parseTypedDate} from '../../ui/typedDates.js'
-import {orderSaveErrors} from './maintenanceErrors.js'
+import {assignedUserSaveErrors} from './maintenanceErrors.js'
 import {LEADER_HINT} from './maintenanceTexts.js'
 import {AssignedUserField, TeamSelect} from './MaintenancePickers.jsx'
 import {useOrderTransition, useTeams} from './useMaintenance.js'
@@ -57,7 +57,7 @@ export default function OrderTransitionModal({kind, order, canForce, onClose}) {
         },
     })
     const moving = useOrderTransition(order.id)
-    const fieldErrors = orderSaveErrors(form)
+    const fieldErrors = assignedUserSaveErrors(form)
 
     const confirm = form.onSubmit((values) => {
         moving.mutate({transition: kind, body: transitionRequest(kind, values)}, {

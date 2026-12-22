@@ -10,11 +10,11 @@ import {saveErrors as sharedSaveErrors} from '../../ui/errors/saveErrors.js'
 const ASSIGNED_USER_PREFIX = 'assignedUser:'
 
 /**
- * Como saveErrors, y además el 400 VAL-001 de la persona de una orden: mto-maintenance lo manda sin
- * errores por campo, con un detalle que empieza por «assignedUser:» (no es el usuario de nadie activo de
- * Recursos). Va a su campo, con el diálogo abierto.
+ * Como saveErrors, y además el 400 VAL-001 de la persona de una orden o de una tarea: mto-maintenance lo
+ * manda sin errores por campo, con un detalle que empieza por «assignedUser:» (no es el usuario de nadie
+ * activo de Recursos, o ese usuario está desactivado en Keycloak). Va a su campo, con el diálogo abierto.
  */
-export function orderSaveErrors(form) {
+export function assignedUserSaveErrors(form) {
     const fallback = sharedSaveErrors(form)
     return (error) => {
         const detail = error instanceof ValidationError && error.code === 'VAL-001' && !error.hasFieldErrors

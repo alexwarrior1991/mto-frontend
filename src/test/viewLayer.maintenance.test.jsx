@@ -1349,6 +1349,57 @@ describe('las órdenes', () => {
         expect(plain.requests.some((url) => url.pathname.startsWith('/api/resources'))).toBe(false)
     })
 
+    it('la persona de una tarea se elige como la de la orden, sin quien tiene el usuario desactivado; su rechazo cae en su campo; sin resources-read, texto', async () => {
+        server.use(http.get('/api/resources/people', () => HttpResponse.json({content: [
+            {id: 'p1', code: 'PER-000003', fullName: 'Yossi Cohen', username: 'equipo.jefe', category: 'TEAM_LEADER', active: true, userEnabled: true},
+            {id: 'p2', code: 'PER-000011', fullName: 'Lineman Uno', username: 'lineman.uno', category: 'WORKER', active: true, userEnabled: false},
+            {id: 'p3', code: 'PER-000012', fullName: 'Lineman Dos', username: 'lineman.dos', category: 'WORKER', active: true, userEnabled: null},
+            // Un servicio anterior no manda la clave: se ofrece.
+            {id: 'p4', code: 'PER-000013', fullName: 'Lineman Tres', username: 'lineman.tres', category: 'WORKER', active: true},
+        ], page: {number: 0, size: 50, totalElements: 4, totalPages: 1}})))
+        const creates = recordWrites('post', `${BASE}/orders/${ORDER1}/tasks`, (_body, count) => (count === 1
+            ? maintenanceError(400, 'VAL-001', 'assignedUser: the user equipo.jefe of PER-000003 is disabled in Keycloak (Usuarios): it cannot sign in')
+            : HttpResponse.json(task(TASK2, 3, 'PENDING'), {status: 201})))
+        const patches = recordWrites('patch', `${BASE}/orders/${ORDER1}/tasks/${TASK1}`, () => HttpResponse.json(task(TASK1, 1, 'PENDING')))
+        const first = await openOrder(loginAs('mantenimiento.tecnico'), order({status: 'DRAFT'}),
+            {tasks: {[ORDER1]: [{...task(TASK1, 1, 'PENDING'), assignedUser: 'de.antes'}]}})
+
+        await first.user.click(await screen.findByRole('button', {name: 'Añadir tarea'}))
+        const add = await screen.findByRole('dialog', {name: 'Nueva tarea en MO-000001'})
+        // El «vacía: el jefe del equipo» es de la orden: en una tarea, vacía es nadie.
+        expect(add).not.toHaveTextContent('el jefe del equipo')
+        await typeInto(first.user, add, 'Descripción', 'Revisar la ménsula')
+        await first.user.click(within(add).getByRole('combobox', {name: 'Asignada a'}))
+        await waitFor(() => expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+            'PER-000003 · Yossi Cohen (equipo.jefe)', 'PER-000012 · Lineman Dos (lineman.dos)', 'PER-000013 · Lineman Tres (lineman.tres)']))
+        await first.user.click(screen.getByRole('option', {name: 'PER-000003 · Yossi Cohen (equipo.jefe)'}))
+        await first.user.click(within(add).getByRole('button', {name: 'Guardar'}))
+
+        await waitFor(() => expect(creates.map((write) => write.body)).toEqual([{description: 'Revisar la ménsula', assignedUser: 'equipo.jefe'}]))
+        // El 400 VAL-001 de la persona cae en su campo, con el diálogo abierto.
+        expect(await within(add).findByText('the user equipo.jefe of PER-000003 is disabled in Keycloak (Usuarios): it cannot sign in')).toBeInTheDocument()
+        expect(screen.getByRole('dialog', {name: 'Nueva tarea en MO-000001'})).toBeInTheDocument()
+        await first.user.click(within(add).getByRole('button', {name: 'Cancelar'}))
+
+        // Lo leído se ve aunque nadie lo tenga ya, y sin tocarlo no viaja.
+        await first.user.click(screen.getByRole('button', {name: 'Modificar la tarea 1'}))
+        const edit = await screen.findByRole('dialog', {name: 'Tarea 1 de MO-000001'})
+        expect(within(edit).getByRole('combobox', {name: 'Asignada a'})).toHaveValue('de.antes')
+        await typeInto(first.user, edit, 'Notas', 'Falta la llave')
+        await first.user.click(within(edit).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(patches.map((write) => write.body)).toEqual([{notes: 'Falta la llave', version: 2}]))
+        first.unmount()
+
+        const plain = await openOrder(sessionWith([P.MAINTENANCE_READ, P.MAINTENANCE_WRITE]), order({status: 'DRAFT'}))
+        await plain.user.click(await screen.findByRole('button', {name: 'Añadir tarea'}))
+        const free = await screen.findByRole('dialog', {name: 'Nueva tarea en MO-000001'})
+        await typeInto(plain.user, free, 'Descripción', 'Revisar la ménsula')
+        await typeInto(plain.user, free, 'Asignada a', ' quien.sea ')
+        await plain.user.click(within(free).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(creates.at(-1).body).toEqual({description: 'Revisar la ménsula', assignedUser: 'quien.sea'}))
+        expect(plain.requests.some((url) => url.pathname.startsWith('/api/resources'))).toBe(false)
+    })
+
     it('el editor vacía lo que se vació, con la versión leída, y una versión vieja pide recargar con el diálogo abierto', async () => {
         const patches = recordWrites('patch', `${BASE}/orders/${ORDER1}`, () => maintenanceError(409, 'CON-001',
             'Maintenance order MO-000001 was changed by someone else'))
