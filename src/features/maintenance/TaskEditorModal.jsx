@@ -1,11 +1,11 @@
-import {Button, Checkbox, Group, Modal, SimpleGrid, Stack, Textarea, TextInput} from '@mantine/core'
+import {Button, Checkbox, Group, Modal, SimpleGrid, Stack, Textarea} from '@mantine/core'
 import {useForm} from '@mantine/form'
 import {activeTaskTypes} from '../../api/maintenance/catalogs.js'
 import {taskPatch, taskRequest} from '../../api/maintenance/tasks.js'
 import {notifySuccess} from '../../ui/notifySuccess.js'
 import {maxLength, requiredText} from './maintenanceForms.js'
-import {saveErrors} from './maintenanceErrors.js'
-import {AssetPicker, TaskTypesSelect} from './MaintenancePickers.jsx'
+import {assignedUserSaveErrors} from './maintenanceErrors.js'
+import {AssetPicker, AssignedUserField, TaskTypesSelect} from './MaintenancePickers.jsx'
 import {useSaveTask, useTaskTypes} from './useMaintenance.js'
 
 const DESCRIPTION_LENGTH = 500
@@ -15,7 +15,9 @@ const USER_LENGTH = 100
  * El alta o la modificación de una tarea abierta de una orden (el port de TaskEditorDialog). El activo
  * se elige en el alta, buscado en el servidor, y ya no cambia. Los tipos son los del plan, y si cambian
  * van enteros; uno que ya no está en el catálogo sigue en la tarea mientras nadie lo quite. En la
- * modificación se añaden las notas y los defectos encontrados, y solo viaja lo que cambió.
+ * modificación se añaden las notas y los defectos encontrados, y solo viaja lo que cambió. La persona es,
+ * como la de la orden, el usuario de alguien activo de Recursos (AssignedUserField); aquí vacía es nadie:
+ * el servicio no pone al jefe del equipo en una tarea.
  *
  * @param {object|null} task la tarea que se modifica, o null para un alta
  */
@@ -51,7 +53,7 @@ export default function TaskEditorModal({order, task, onClose}) {
                 notifySuccess(creating ? `Tarea ${saved?.sequence ?? ''} añadida a ${order.code}` : `Tarea ${task.sequence} guardada`)
                 onClose()
             },
-            onError: saveErrors(form),
+            onError: assignedUserSaveErrors(form),
         })
     })
 
@@ -66,7 +68,7 @@ export default function TaskEditorModal({order, task, onClose}) {
                             <AssetPicker label="Activo" description="Opcional: el perfil, seccionador o aislador en el que se trabaja"
                                          {...form.getInputProps('assetId')}/>
                         )}
-                        <TextInput label="Asignada a" maxLength={USER_LENGTH} {...form.getInputProps('assignedUser')}/>
+                        <AssignedUserField label="Asignada a" maxLength={USER_LENGTH} {...form.getInputProps('assignedUser')}/>
                     </SimpleGrid>
                     <TaskTypesSelect label="Tipos de tarea" types={activeTaskTypes(types.data)} {...form.getInputProps('taskTypeCodes')}/>
                     {creating

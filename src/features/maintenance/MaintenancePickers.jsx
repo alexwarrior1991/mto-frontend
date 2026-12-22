@@ -92,20 +92,29 @@ export function TaskTypesSelect({types, value, onChange, ...props}) {
                         nothingFoundMessage="Ningún tipo de tarea"/>
 }
 
-/** La persona de una orden como opción: su valor es su nombre de usuario. */
+/** La persona de una orden o de una tarea como opción: su valor es su nombre de usuario. */
 function assignedUserOption(person) {
     return {value: person.username, label: `${personLabel(person)} (${person.username})`}
 }
 
+/**
+ * A quién se le puede asignar: tiene usuario y el servicio no dice que esté desactivado en Keycloak
+ * (userEnabled: false). Quien no lo dice (null, o un servicio anterior, sin la clave) se ofrece.
+ */
+function canBeAssigned(person) {
+    return String(person.username ?? '').trim() !== '' && person.userEnabled !== false
+}
+
 async function searchPeopleWithUser(text, {signal}) {
     const page = await searchPeople({search: text, active: true, size: PEOPLE_RESULTS}, {signal})
-    return page.content.filter((person) => String(person.username ?? '').trim() !== '').map(assignedUserOption)
+    return page.content.filter(canBeAssigned).map(assignedUserOption)
 }
 
 /**
- * La persona a la que se asigna una orden: su nombre de usuario. Con resources-read se elige entre las
- * personas activas de Recursos que tienen usuario (otra cosa sería el 400 VAL-001 del servicio); lo que
- * ya tenía la orden se ve y se conserva aunque no se encuentre. Sin resources-read, el texto de siempre.
+ * La persona a la que se asigna una orden o una tarea: su nombre de usuario. Con resources-read se elige
+ * entre las personas activas de Recursos que tienen usuario y no lo tienen desactivado (otra cosa sería el
+ * 400 VAL-001 del servicio); lo que ya tenía el campo se ve y se conserva aunque no se encuentre. Sin
+ * resources-read, el texto de siempre.
  *
  * @param {string} value el nombre de usuario, o '' sin nadie
  * @param {Function} onChange (nombre de usuario | '')

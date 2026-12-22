@@ -10,7 +10,7 @@ import {notifySuccess} from '../../ui/notifySuccess.js'
 import {DATE_FORMAT, parseTypedDate} from '../../ui/typedDates.js'
 import StockPicker from '../stock/StockPicker.jsx'
 import {maxLength, required, requiredText} from './maintenanceForms.js'
-import {orderSaveErrors} from './maintenanceErrors.js'
+import {assignedUserSaveErrors} from './maintenanceErrors.js'
 import {LEADER_HINT} from './maintenanceTexts.js'
 import {AssetPicker, AssignedUserField, TeamSelect} from './MaintenancePickers.jsx'
 import {useStockNames} from './useMaintenanceNames.js'
@@ -97,7 +97,7 @@ function OrderEditorForm({order, full, readsStock, project, projectLocked, onClo
                 onClose()
                 onSaved(saved)
             },
-            onError: orderSaveErrors(form),
+            onError: assignedUserSaveErrors(form),
         })
     })
 

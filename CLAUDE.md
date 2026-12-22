@@ -1095,11 +1095,14 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   antes, se ve como «Local (ya no se usa)». Los desplegables de equipo de un trabajo (una orden, asignarla, un
   turno, la orden correctiva de una inspección; `TeamSelect`) ofrecen solo los activos de `mto-resources`
   (`isAssignableTeam`), y el que ya tenía el campo se ve aunque ya no se ofrezca.
-- **La persona de una orden es el usuario de alguien activo de Recursos** (`AssignedUserField`, en el editor y
-  al asignar): con `resources-read` se elige entre las personas activas con usuario y viaja su usuario; lo
-  leído se ve y se conserva aunque no se encuentre; sin `resources-read`, el texto de siempre. Si no lo es, el
-  400 `VAL-001` del servicio, cuyo detalle empieza por `assignedUser:`, cae en su campo con el diálogo abierto
-  (`orderSaveErrors`).
+- **La persona de una orden y la de una tarea son el usuario de alguien activo de Recursos**
+  (`AssignedUserField`, en el editor de la orden, al asignarla y en el editor de una tarea): con
+  `resources-read` se elige entre las personas activas con usuario y viaja su usuario; quien tiene el usuario
+  desactivado en Keycloak (`userEnabled: false`) no se ofrece, y quien no lo dice, sí; lo leído se ve y se
+  conserva aunque no se encuentre; sin `resources-read`, el texto de siempre. Si no lo es, o su usuario está
+  desactivado, el 400 `VAL-001` del servicio, cuyo detalle empieza por `assignedUser:`, cae en su campo con el
+  diálogo abierto (`assignedUserSaveErrors`). En una tarea, vacía es nadie: el jefe del equipo solo lo pone
+  el servicio en una orden.
 - **Un turno no se inicia sin su jefe y 2 linemen** (`hasCrewToStart`): «Iniciar» no se puede pulsar y la ficha
   dice por qué («El turno necesita su jefe y de 2 a 6 linemen»); si aun así llega, el 409 `SHF-001` de siempre.
 - **La dotación, los vehículos y los instrumentos de un turno son de `mto-resources`.** Con
