@@ -404,7 +404,9 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await page.getByRole('link', {name: new RegExp(TRACK_NAME)}).first().click()
     await expect(page).toHaveURL(new RegExp(`/produccion/vias/${created.track.id}$`))
     await expect(page.getByRole('img', {name: 'Tira de avance: Perfil'})).toBeVisible()
-    await expect(page.getByText('C-01').first()).toBeVisible()
+    // El cantón, en su tabla y por su código exacto: un perfil de esta pasada puede llamarse `E2E-C-01…` (el sufijo es
+    // aleatorio), y su `<title>` oculto en la tira casaría antes con «C-01» a secas.
+    await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('C-01', {exact: true})).toBeVisible()
 
     // La misma pantalla en el backoffice, sin volver a entrar.
     const [backoffice] = await Promise.all([
@@ -413,7 +415,7 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     ])
     await expect(backoffice).toHaveURL(new RegExp(`/produccion/vias/${created.track.id}(\\?|$)`), FIRST_VISIT)
     expect(backoffice.url().startsWith(BACKOFFICE_URL)).toBe(true)
-    await expect(backoffice.getByText('C-01').first()).toBeVisible(FIRST_VISIT)
+    await expect(backoffice.getByText('C-01', {exact: true}).first()).toBeVisible(FIRST_VISIT)
 
     // Y la ficha del parte allí, con su estado.
     await backoffice.goto(`${BACKOFFICE_URL}/produccion/partes/${reportId}`)
@@ -435,7 +437,7 @@ test('un parte diario de punta a punta: cantones, avance, material, envío y apr
     await expect(map.locator('[data-kind="span"]').nth(1)).toHaveAttribute('data-state', 'PENDING')
     await expect(map.locator('[data-kind="wire-run-segment"]')).toHaveCount(1)
     await expect(map.locator('[data-kind="wire-run-segment"]')).toHaveAttribute('data-assumed', 'false')
-    await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('C-01')).toBeVisible()
+    await expect(page.getByRole('table', {name: /^Cantones de /}).getByText('C-01', {exact: true})).toBeVisible()
 
     // Y el mismo mapa en el backoffice, con la vía en la URL.
     await backoffice.goto(`${BACKOFFICE_URL}/produccion/mapa?trackId=${created.track.id}`)
