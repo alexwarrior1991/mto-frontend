@@ -20,6 +20,17 @@ import {formatQuantity} from '../../ui/format.js'
  *   columna por ménsula, la altura del hilo y la del sistema; debajo, en una fila cada una, la distancia del eje
  *   al poste y el descentramiento de cada ménsula.
  *
+ * No todo perfil es un poste (supportStructure): el tipo de soporte del perfil (o, si no lo dice, el tipo de poste,
+ * donde el maestro apunta a veces el soporte) decide qué sujeta la catenaria, y eso es lo que se dibuja:
+ * - MAST, un poste con su macizo: lo de siempre;
+ * - PORTAL, un pendolón colgado del dintel de un pórtico o de una viga (S1, S2, S3, C-272…): el dintel arriba y el
+ *   tubo que baja de él hasta su base, railPoleDistance mm por encima del carril, con la ménsula articulada en él;
+ * - TUNNEL, un pendolón colgado de la bóveda de un túnel (S1T, S2T, S3T): lo mismo, bajo la bóveda;
+ * - WALL, un soporte atornillado a un muro o al hastial (S-1T-W, S-1T-H, S-1T-R…): el muro con su placa;
+ * - RIGID, catenaria rígida (OCR SUPPORT): ni poste ni ménsula. De la bóveda cuelgan dos varillas con su
+ *   travesaño, y de él, por su aislador, el carril conductor con el hilo de contacto en su boca. No hay sustentador
+ *   ni altura de sistema: sus cotas son la altura del hilo y su descentramiento.
+ *
  * Ningún texto pisa a otro: las cotas verticales van cada una en su columna y las horizontales cada una en su
  * fila, y los números de las ménsulas se apartan entre sí. Lo que el perfil no trae se dibuja con un valor típico,
  * a trazos y sin cota; lo que se sale de lo razonable se dibuja en el tope y su cota dice el valor de verdad. El
@@ -45,6 +56,18 @@ export const ARM_COLORS = Object.freeze(['#1565c0', '#2e7d32', '#ef6c00'])
 /** La mitad del ancho de vía, en mm (1.435 entre caras activas). */
 export const RAIL_HALF = 717.5
 const POLE_WIDTH = 300
+/** El tubo de un pendolón, más fino que un poste, en mm. */
+const DROP_TUBE_WIDTH = 160
+/** El canto del dintel de un pórtico y el grosor de la bóveda de un túnel, como se dibujan, en mm. */
+export const BEAM_DEPTH = 450
+export const VAULT_DEPTH = 420
+/** Lo que baja la bóveda de su clave a los bordes del dibujo, en mm. */
+const VAULT_SAG = 700
+/** El soporte de catenaria rígida, en mm: el carril conductor, su aislador, el travesaño y sus varillas. */
+export const RIGID = Object.freeze({railHeight: 130, railWidth: 70, insulator: 320, barHalf: 550, barDepth: 70, rodOffset: 420, rod: 600})
+
+/** Qué sujeta la catenaria en un perfil. */
+export const STRUCTURE = Object.freeze({MAST: 'MAST', PORTAL: 'PORTAL', TUNNEL: 'TUNNEL', WALL: 'WALL', RIGID: 'RIGID'})
 /** El macizo de un mástil: su media anchura y su canto, en mm. */
 export const FOUNDATION_HALF = 450
 export const FOUNDATION_DEPTH = 900
@@ -57,16 +80,84 @@ export const TYPICAL = Object.freeze({
     gauge: 2500, railToBase: 550, supportHeight: 6000, tunnelSupportHeight: 200,
     cwHeight: 5500, systemHeight: 1400, stagger: 0, armLength: 1150, armAngle: 8,
 })
+/** Lo típico de lo que no es un poste: la base, por encima del carril, y el soporte, corto. */
+const TYPICAL_HANGING = Object.freeze({...TYPICAL, gauge: 1800, railToBase: -5200, supportHeight: 200})
+const TYPICAL_WALL = Object.freeze({...TYPICAL, gauge: 2500, railToBase: -4500, supportHeight: 900})
+const TYPICAL_OF = Object.freeze({MAST: TYPICAL, PORTAL: TYPICAL_HANGING, TUNNEL: TYPICAL_HANGING, WALL: TYPICAL_WALL, RIGID: TYPICAL})
+
 const LIMITS = Object.freeze({
     gauge: [800, 7000], railToBase: [-8000, 3000], supportHeight: [100, 12000],
     cwHeight: [3000, 8000], systemHeight: [200, 3000], stagger: [-800, 800], armLength: [300, 2500], armAngle: [0, 45],
 })
 
-export const DRAWING_LEGEND = 'Sección por el poste, a escala: la vía con sus dos carriles y su eje, el poste a la izquierda (el '
-    + 'maestro no dice a qué lado está) y cada ménsula en su color, con el sustentador arriba y el hilo de contacto abajo. '
-    + 'Las cotas en negro son las del poste (distancia del eje, desnivel del carril a la base y altura del soporte) y las '
-    + 'de color, las de cada ménsula (altura del hilo, altura del sistema y descentramiento). Lo que el perfil no trae se '
-    + 'dibuja a trazos con un valor típico, sin cota.'
+const LEGEND_END = ' Lo que el perfil no trae se dibuja a trazos con un valor típico, sin cota.'
+const LEGEND_ARMS = ' y cada ménsula en su color, con el sustentador arriba y el hilo de contacto abajo. Las cotas en negro son las '
+    + 'del soporte (distancia del eje, desnivel del carril a su base y altura de la ménsula) y las de color, las de cada '
+    + 'ménsula (altura del hilo, altura del sistema y descentramiento).'
+const LEGENDS = Object.freeze({
+    MAST: 'Sección por el poste, a escala: la vía con sus dos carriles y su eje, el poste a la izquierda (el maestro no dice '
+        + 'a qué lado está)' + LEGEND_ARMS + LEGEND_END,
+    PORTAL: 'Sección por el pórtico, a escala: la vía con sus dos carriles y su eje, el dintel arriba y el pendolón que cuelga '
+        + 'de él, a la izquierda del eje (el maestro no dice a qué lado está)' + LEGEND_ARMS + LEGEND_END,
+    TUNNEL: 'Sección por el túnel, a escala: la vía con sus dos carriles y su eje, la bóveda y el pendolón que cuelga de ella, '
+        + 'a la izquierda del eje (el maestro no dice a qué lado está)' + LEGEND_ARMS + LEGEND_END,
+    WALL: 'Sección por el soporte, a escala: la vía con sus dos carriles y su eje, el muro con el soporte atornillado, a la '
+        + 'izquierda (el maestro no dice a qué lado está)' + LEGEND_ARMS + LEGEND_END,
+    RIGID: 'Sección por el soporte de catenaria rígida, a escala: la vía con sus dos carriles y su eje, la bóveda y, colgado de '
+        + 'ella, el travesaño con su aislador y el carril conductor, con el hilo de contacto en su boca. No lleva poste, ménsula '
+        + 'ni sustentador: las cotas son la altura del hilo y su descentramiento.' + LEGEND_END,
+})
+
+/** Lo que dice la ficha debajo del dibujo, según qué sujete la catenaria. */
+export function drawingLegend(profile) {
+    return LEGENDS[supportStructure(profile)]
+}
+
+/** La leyenda de un poste, la de siempre. */
+export const DRAWING_LEGEND = LEGENDS.MAST
+
+function codeOf(reference) {
+    return String(reference?.code ?? '').trim().toUpperCase().replace(/\s+/g, ' ')
+}
+
+/** Qué estructura nombra un código del catálogo de soportes (o de postes, donde a veces se apunta el soporte). */
+function structureOfCode(code) {
+    if (code === 'OCR SUPPORT') {
+        return STRUCTURE.RIGID
+    }
+    // Soporte en túnel para una, dos o tres ménsulas: cuelga de la bóveda.
+    if (/^S-?[123]T$/.test(code)) {
+        return STRUCTURE.TUNNEL
+    }
+    // Soporte en muro (tipos W, H, R y L), también con su suplemento («SUPL-5 + S-1T-W»).
+    if (/(^|\s)S-?[123]T-?[WHRL]$/.test(code)) {
+        return STRUCTURE.WALL
+    }
+    // Soporte en el dintel de un pórtico o de un semipórtico, silleta en una viga de estación, o en la marquesina.
+    if (/^S[123](\/B7|\(DIAG\)|-CLAMP|-R)?$/.test(code) || /^C-27[2-5]B?$/.test(code) || /^S-?[123]T-?B\d$/.test(code)
+        || code === 'SF-2PR' || code === 'BEAM SUPPORT' || code === 'CANOPY') {
+        return STRUCTURE.PORTAL
+    }
+    return null
+}
+
+/**
+ * Qué sujeta la catenaria en un perfil: lo dice su tipo de soporte y, si no, su tipo de poste. Sin ninguno que lo
+ * diga, catenaria rígida si todas sus ménsulas lo son (tipo OCR), un soporte de muro si la base está por encima del
+ * carril, y un poste en otro caso.
+ */
+export function supportStructure(profile) {
+    const named = structureOfCode(codeOf(profile?.supportType)) ?? structureOfCode(codeOf(profile?.poleType))
+    if (named) {
+        return named
+    }
+    const cantilevers = cantileversOf(profile)
+    if (cantilevers.length > 0 && cantilevers.every((cantilever) => codeOf(cantilever?.cantileverType) === 'OCR')) {
+        return STRUCTURE.RIGID
+    }
+    const railToBase = toNumber(profile?.railPoleDistance)
+    return railToBase !== null && railToBase < 0 ? STRUCTURE.WALL : STRUCTURE.MAST
+}
 
 /** Un número de lo que manda el servicio (texto o número), o null. */
 export function toNumber(value) {
@@ -81,11 +172,11 @@ export function toNumber(value) {
  * Una medida para dibujar: su valor en mm (o null si no viene), lo que se dibuja (el valor dentro de sus topes, o
  * el típico si no viene) y si se supone.
  */
-function measure(raw, factor, key) {
+function measure(raw, factor, key, typical = TYPICAL) {
     const number = toNumber(raw)
     const value = number === null ? null : number * factor
     const [min, max] = LIMITS[key]
-    const drawn = value === null ? TYPICAL[key] : Math.max(min, Math.min(max, value))
+    const drawn = value === null ? typical[key] : Math.max(min, Math.min(max, value))
     return {value, drawn, assumed: value === null, outOfScale: value !== null && drawn !== value}
 }
 
@@ -155,51 +246,100 @@ function armGeometry(cantilever, index, gauge, hingeY) {
 }
 
 /**
+ * El soporte de catenaria rígida de una «ménsula»: el hilo de contacto en la boca del carril conductor, el aislador
+ * encima, el travesaño y las dos varillas que lo cuelgan de la bóveda (hasta dónde suben lo dice el dibujo entero).
+ */
+function rigidGeometry(cantilever, index) {
+    const cw = measure(cantilever.cwHeight, 1000, 'cwHeight')
+    const stagger = measure(cantilever.stagger, 10, 'stagger')
+    const s = stagger.drawn
+    const contact = {x: s, y: cw.drawn}
+    const railTop = contact.y + RIGID.railHeight
+    const barY = railTop + RIGID.insulator
+    return {
+        index, cantilever, color: ARM_COLORS[index % ARM_COLORS.length], rigid: true,
+        cw, stagger, contact, railTop,
+        bar: {x1: s - RIGID.barHalf, x2: s + RIGID.barHalf, y: barY},
+        rods: [s - RIGID.rodOffset, s + RIGID.rodOffset],
+    }
+}
+
+/**
  * Las cuentas del dibujo: el tamaño, la escala, cada pieza en px y cada cota con su texto y su caja.
  *
  * @param {object} profile el perfil con la forma de su detalle (ProfileDTO)
  */
 export function profileDrawing(profile) {
-    const gauge = measure(profile?.poleGaugeLocation, 1, 'gauge')
-    const railToBase = measure(profile?.railPoleDistance, 1, 'railToBase')
+    const structure = supportStructure(profile)
+    const rigid = structure === STRUCTURE.RIGID
+    const hanging = structure === STRUCTURE.PORTAL || structure === STRUCTURE.TUNNEL
+    const typical = TYPICAL_OF[structure]
+    const gauge = measure(profile?.poleGaugeLocation, 1, 'gauge', typical)
+    const railToBase = measure(profile?.railPoleDistance, 1, 'railToBase', typical)
+    // Lo que no es un poste tiene la base por encima del carril: un dato que diga lo contrario se dibuja con lo típico.
+    if (structure !== STRUCTURE.MAST && railToBase.drawn >= 0) {
+        railToBase.drawn = typical.railToBase
+    }
     const tunnel = railToBase.drawn < 0
-    const supportHeight = measure(profile?.heightCantileverSupport, 1, 'supportHeight')
+    const supportHeight = measure(profile?.heightCantileverSupport, 1, 'supportHeight', typical)
     if (supportHeight.assumed && tunnel) {
-        supportHeight.drawn = TYPICAL.tunnelSupportHeight
+        supportHeight.drawn = typical === TYPICAL ? TYPICAL.tunnelSupportHeight : typical.supportHeight
     }
     const G = gauge.drawn
     const baseY = -railToBase.drawn
     const hingeY = baseY + supportHeight.drawn
-    const arms = cantileversOf(profile).map((cantilever, index) => armGeometry(cantilever, index, G, hingeY))
+    const arms = cantileversOf(profile).map((cantilever, index) => (rigid
+        ? rigidGeometry(cantilever, index) : armGeometry(cantilever, index, G, hingeY)))
 
-    const highest = Math.max(hingeY, ...arms.map((arm) => arm.upperHinge.y), TYPICAL.cwHeight + TYPICAL.systemHeight)
-    const topY = highest + 400
+    const supportWidth = hanging ? DROP_TUBE_WIDTH : POLE_WIDTH
+    const highest = rigid
+        ? Math.max(TYPICAL.cwHeight + RIGID.railHeight + RIGID.insulator, ...arms.map((arm) => arm.bar.y))
+        : Math.max(hingeY, ...arms.map((arm) => arm.upperHinge.y), TYPICAL.cwHeight + TYPICAL.systemHeight)
+    // De dónde cuelga: el dintel o la clave de la bóveda, por encima de todo lo demás.
+    const structureY = highest + (rigid ? RIGID.rod : hanging ? 500 : 400)
+    const overhead = structure === STRUCTURE.PORTAL ? BEAM_DEPTH : (structure === STRUCTURE.TUNNEL || rigid) ? VAULT_DEPTH : 0
+    const topY = structureY
     const groundY = -800
-    const foundationBottom = tunnel ? groundY : Math.min(groundY, baseY - FOUNDATION_DEPTH)
-    const xs = [-G - POLE_WIDTH - (tunnel ? 200 : FOUNDATION_HALF), 2600, RAIL_HALF + 600,
-        ...arms.flatMap((arm) => [arm.registration.to.x, arm.bracketEnd.x, arm.messenger.x + 200])]
+    const foundationBottom = structure === STRUCTURE.MAST && !tunnel ? Math.min(groundY, baseY - FOUNDATION_DEPTH) : groundY
+    const xs = [2600, RAIL_HALF + 600, ...(rigid
+        ? [-2600, ...arms.flatMap((arm) => [arm.bar.x1 - 300, arm.bar.x2 + 300])]
+        : [-G - supportWidth - (structure === STRUCTURE.MAST && !tunnel ? FOUNDATION_HALF : 200),
+            ...arms.flatMap((arm) => [arm.registration.to.x, arm.bracketEnd.x, arm.messenger.x + 200])])]
     const geoLeft = Math.min(...xs) - 200
     const geoRight = Math.max(...xs) + 200
     const geoBottom = foundationBottom - 150
-    const geoTop = topY + 150
+    const geoTop = topY + overhead + 150
     const k = Math.min(TARGET_HEIGHT / (geoTop - geoBottom), TARGET_WIDTH / (geoRight - geoLeft))
+    // La bóveda: su intradós, con la clave sobre el centro del dibujo y los bordes algo más bajos.
+    const vaultY = (x) => structureY - VAULT_SAG * (2 * ((x - geoLeft) / (geoRight - geoLeft)) - 1) ** 2
+    if (rigid) {
+        arms.forEach((arm) => {
+            arm.rods = arm.rods.map((x) => ({x, from: arm.bar.y, to: vaultY(x)}))
+        })
+    }
+    // El tubo de un pendolón, de su base al dintel o a la bóveda.
+    const tube = hanging
+        ? {x1: -G - DROP_TUBE_WIDTH, x2: -G, from: baseY, to: structure === STRUCTURE.TUNNEL ? vaultY(-G - DROP_TUBE_WIDTH / 2) : structureY}
+        : null
 
     // Las columnas de las cotas verticales: dos a la izquierda (las del poste) y una por ménsula a la derecha.
     const leftDims = []
-    if (!railToBase.assumed && railToBase.value !== 0) {
+    // La catenaria rígida no tiene poste: ni su distancia, ni su base, ni la altura de su ménsula.
+    if (!rigid && !railToBase.assumed && railToBase.value !== 0) {
         leftDims.push({key: 'railToBase', from: 0, to: baseY, text: measureText(profile.railPoleDistance, 'mm'),
-            title: 'Desnivel de la cabeza del carril a la base del soporte', fromX: -RAIL_HALF, toX: -G - POLE_WIDTH})
+            title: 'Desnivel de la cabeza del carril a la base del soporte', fromX: -RAIL_HALF, toX: -G - supportWidth})
     }
-    if (!supportHeight.assumed) {
+    if (!rigid && !supportHeight.assumed) {
         leftDims.push({key: 'supportHeight', from: baseY, to: hingeY, text: measureText(profile.heightCantileverSupport, 'mm'),
-            title: 'Altura del soporte de la ménsula, desde su base', fromX: -G - POLE_WIDTH, toX: -G - POLE_WIDTH})
+            title: 'Altura del soporte de la ménsula, desde su base', fromX: -G - supportWidth, toX: -G - supportWidth})
     }
     const columnWidth = (texts) => Math.ceil(Math.max(0, ...texts.map((text) => textWidth(text))) + 14)
     const leftWidths = leftDims.map((dim) => columnWidth([dim.text]))
     const rightDims = arms.map((arm) => [
         arm.cw.assumed ? null : {key: `cwHeight-${arm.index}`, from: 0, to: arm.contact.y, text: measureText(arm.cantilever.cwHeight, 'm'),
-            title: `Altura del hilo de contacto de la ménsula ${arm.index + 1}`, fromX: RAIL_HALF, toX: arm.contact.x},
-        arm.system.assumed ? null : {key: `systemHeight-${arm.index}`, from: arm.contact.y, to: arm.messenger.y,
+            title: arm.rigid ? `Altura del hilo de contacto ${arm.index + 1}` : `Altura del hilo de contacto de la ménsula ${arm.index + 1}`,
+            fromX: RAIL_HALF, toX: arm.contact.x},
+        arm.rigid || arm.system.assumed ? null : {key: `systemHeight-${arm.index}`, from: arm.contact.y, to: arm.messenger.y,
             text: measureText(arm.cantilever.catenaryHeight, 'm'), title: `Altura del sistema de la ménsula ${arm.index + 1}`,
             fromX: arm.contact.x, toX: arm.messenger.x},
     ].filter(Boolean))
@@ -213,21 +353,23 @@ export function profileDrawing(profile) {
 
     // Las cotas de abajo, cada una en su fila: la distancia del eje al poste y el descentramiento de cada ménsula.
     const bottomDims = []
-    if (!gauge.assumed) {
+    if (!rigid && !gauge.assumed) {
         bottomDims.push({key: 'gauge', from: -G, to: 0, text: measureText(profile.poleGaugeLocation, 'mm'), color: null,
             title: 'Distancia del eje de la vía a la cara del poste'})
     }
     arms.forEach((arm) => {
         if (!arm.stagger.assumed) {
             bottomDims.push({key: `stagger-${arm.index}`, from: 0, to: arm.contact.x, text: measureText(arm.cantilever.stagger, 'cm'),
-                color: arm.color, title: `Descentramiento de la ménsula ${arm.index + 1} (negativo, hacia el poste)`})
+                color: arm.color, title: arm.rigid
+                    ? `Descentramiento del hilo ${arm.index + 1} respecto al eje de la vía`
+                    : `Descentramiento de la ménsula ${arm.index + 1} (negativo, hacia el poste)`})
         }
     })
 
     const texts = []
     const dimensions = []
     // Columnas de la izquierda, de la más cercana al poste hacia fuera.
-    let leftEdge = X(-G - POLE_WIDTH) - 6
+    let leftEdge = X(-G - supportWidth) - 6
     leftDims.forEach((dim, i) => {
         const lineX = leftEdge - 6
         const y1 = Y(dim.from)
@@ -292,7 +434,9 @@ export function profileDrawing(profile) {
     return {
         width, height, k,
         X: (x) => X(x) + shift, Y,
-        tunnel, gauge, railToBase, supportHeight, baseY, hingeY, topY, groundY, foundationBottom,
+        structure, tunnel, gauge, railToBase, supportHeight, baseY, hingeY, topY, groundY, foundationBottom,
+        // De dónde cuelga lo que no es un poste: el dintel (PORTAL) o la bóveda (TUNNEL, RIGID), y el tubo del pendolón.
+        structureY, geoLeft, geoRight, vaultY, tube,
         arms,
         dimensions: dimensions.map((dim) => shifted(dim, shift)),
         texts: texts.map((text) => ({...text, x: text.x + shift})),
