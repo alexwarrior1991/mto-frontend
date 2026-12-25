@@ -651,6 +651,18 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     que falta y lo que se sale). Lo que el perfil no trae se dibuja con un valor típico, a trazos y sin cota; lo
     que se sale de lo razonable, en el tope y con su valor de verdad en la cota. El maestro no dice a qué lado
     está el poste: se dibuja a la izquierda.
+  - **Qué sujeta la catenaria decide qué se dibuja** (`supportStructure`, `STRUCTURE`): lo dice el tipo de soporte
+    (`supportType.code`) y, si no, el de poste (`poleType.code`, donde a veces se apunta el soporte). Un **poste**
+    (`MAST`), con su macizo, es lo de siempre. Un **pendolón de pórtico** (`PORTAL`: `S1`, `S2`, `S3` y sus variantes,
+    `C-272`…`C-275`, `SF-2PR`, `Beam Support`, `S-1T-B1`, `CANOPY`) es un tubo que cuelga del dintel, una celosía de
+    lado a lado; un **pendolón de túnel** (`TUNNEL`: `S1T`, `S2T`, `S3T`), el mismo tubo colgado de la bóveda, una
+    banda rayada (`vaultY`); un **soporte de muro** (`WALL`: `S-1T-W/H/R/L`, `S-2T-…`, o sin código y con la base por
+    encima del carril), el muro con su placa. La **catenaria rígida** (`RIGID`: `OCR SUPPORT`, o todas sus ménsulas de
+    tipo `OCR`) no lleva poste, ménsula ni sustentador: de la bóveda cuelgan dos varillas, el travesaño, el aislador
+    y el carril conductor con el hilo en su boca (`rigidGeometry`, `RigidSupport`), y sus cotas son solo la altura de
+    cada hilo y su descentramiento. Lo que no es un poste y no trae medidas se dibuja con las típicas de lo suyo
+    (`TYPICAL_HANGING`, `TYPICAL_WALL`), y la leyenda de la ficha es la de su estructura (`drawingLegend`). Un código
+    nuevo de soporte se añade a `structureOfCode`, aquí, en el backoffice y en `mto-mobile`.
   - **El esquema de una vía es en planta, como el layout, y no pisa ningún texto** (`schematicLayout.js`,
     `SchematicSvg`). La catenaria vista desde arriba: la vía en horizontal con sus dos carriles y el hilo de
     contacto en zigzag (lo que se aparta en cada ménsula sale de su `stagger`, en cm, `staggerOffset`: 3 cm por
