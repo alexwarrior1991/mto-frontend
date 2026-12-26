@@ -2,18 +2,16 @@ import {Checkbox, Select, SimpleGrid, TextInput} from '@mantine/core'
 import {useForm} from '@mantine/form'
 import {masterBody} from '../../api/configuration/masters.js'
 import {kindOptions, sideOptions} from './accessPointKinds.js'
-import {optionalDecimal, required, requiredText, toId, toNumber, toOption, toText} from './formValues.js'
+import {COORDINATES_VALIDATION, optionalDecimal, required, requiredText, toId, toNumber, toOption, toText} from './formValues.js'
 import {MASTERS} from './masterResources.js'
 import MasterEditorModal from './MasterEditorModal.jsx'
 import {withCurrent} from './references.js'
 
 const NAME_MAX_LENGTH = 200
 // Las columnas del servicio (README_API.md §4 quinquies): el KP es numeric(12,3), los pesos
-// numeric(8,3) y las coordenadas numeric(9,6), con su rango.
+// numeric(8,3) y las coordenadas numeric(9,6), con su rango (COORDINATES_VALIDATION, las de un perfil).
 const KP = optionalDecimal({integers: 9, decimals: 3})
 const WEIGHT = optionalDecimal({integers: 5, decimals: 3})
-const LATITUDE = optionalDecimal({integers: 3, decimals: 6, signed: true, limit: 90})
-const LONGITUDE = optionalDecimal({integers: 3, decimals: 6, signed: true, limit: 180})
 
 /**
  * Alta o modificación de un punto de acceso a la vía (mto-configuration V28): por donde un vehículo
@@ -48,9 +46,7 @@ export default function TrackAccessPointEditor({row, references, onClose}) {
             side: required('Hay que decir por qué lado se entra'),
             maxAxleLoadT: WEIGHT,
             maxGrossWeightT: WEIGHT,
-            // Si llega una sin la otra, el servicio responde 400 sobre la que falta: aquí, igual.
-            latitude: (value, values) => LATITUDE(value) ?? missingPair(value, values.longitude, 'Con la longitud va también la latitud'),
-            longitude: (value, values) => LONGITUDE(value) ?? missingPair(value, values.latitude, 'Con la latitud va también la longitud'),
+            ...COORDINATES_VALIDATION,
         },
     })
 
@@ -94,9 +90,4 @@ export default function TrackAccessPointEditor({row, references, onClose}) {
             <Checkbox label="Activo" {...form.getInputProps('enabled', {type: 'checkbox'})}/>
         </MasterEditorModal>
     )
-}
-
-/** Una coordenada vacía cuando la otra no lo está: las dos o ninguna. */
-function missingPair(own, other, message) {
-    return !String(own ?? '').trim() && String(other ?? '').trim() ? message : null
 }

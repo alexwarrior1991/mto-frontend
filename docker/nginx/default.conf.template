@@ -44,7 +44,7 @@ server {
         include /etc/nginx/conf.d/security-headers.inc;
         add_header Cache-Control "no-store" always;
         default_type application/json;
-        return 200 '{"oidc":{"authority":"${MTO_OIDC_AUTHORITY}","clientId":"${MTO_OIDC_CLIENT_ID}"},"environment":"${MTO_ENVIRONMENT}","backofficeUrl":"${MTO_BACKOFFICE_URL}"}';
+        return 200 '{"oidc":{"authority":"${MTO_OIDC_AUTHORITY}","clientId":"${MTO_OIDC_CLIENT_ID}"},"environment":"${MTO_ENVIRONMENT}","backofficeUrl":"${MTO_BACKOFFICE_URL}","mapTilesUrl":"${MTO_MAP_TILES_URL}","mapTilesAttribution":"${MTO_MAP_TILES_ATTRIBUTION}"}';
     }
 
     # La API, al gateway por el mismo origen. Sin Origin, el gateway no ve una peticion CORS y la SPA

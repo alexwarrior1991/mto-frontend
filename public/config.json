@@ -4,5 +4,7 @@
     "clientId": "mto-frontend"
   },
   "environment": "local",
-  "backofficeUrl": "http://localhost:8085"
+  "backofficeUrl": "http://localhost:8085",
+  "mapTilesUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  "mapTilesAttribution": "© OpenStreetMap contributors"
 }

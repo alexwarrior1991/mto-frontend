@@ -25,6 +25,9 @@ services:
       MTO_GATEWAY_URL: ${MTO_GATEWAY_URL:-http://gateway:8090}
       MTO_ENVIRONMENT: ${MTO_ENVIRONMENT:-local}
       MTO_BACKOFFICE_URL: ${MTO_BACKOFFICE_URL:-http://localhost:8085}
+      # Las teselas del mapa cartográfico: vacías, el mapa va sobre un fondo liso.
+      MTO_MAP_TILES_URL: ${MTO_MAP_TILES_URL:-}
+      MTO_MAP_TILES_ATTRIBUTION: ${MTO_MAP_TILES_ATTRIBUTION:-}
     networks: [platform]
     restart: unless-stopped
 

@@ -1,0 +1,333 @@
+/*
+ * El estilo del mapa cartográfico de la catenaria: lo que pinta geoMapLeaflet.js dentro de su contenedor
+ * (.mto-geomap). Va detrás de leaflet/dist/leaflet.css y, con geoMapLeaflet.js y geoMapModel.js, se copia
+ * tal cual a otro proyecto (mto-backoffice lo lleva igual). No pide nada de fuera: ni fuentes ni imágenes.
+ */
+.mto-geomap {
+    --mto-geomap-font: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --mto-geomap-ink: #14261c;
+    --mto-geomap-muted: #5c6b63;
+    --mto-geomap-line: #d5e0d9;
+    --mto-geomap-brand: #17804a;
+    --mto-geomap-brand-dark: #0a5531;
+    width: 100%;
+    height: 100%;
+    background: #f4f7f5;
+    font-family: var(--mto-geomap-font);
+    color: var(--mto-geomap-ink);
+    outline-offset: -2px;
+}
+
+/* Sin teselas, una trama muy tenue da escala al fondo liso sin competir con las líneas. */
+.mto-geomap:not(.mto-geomap--tiles) {
+    background-color: #f4f7f5;
+    background-image: radial-gradient(circle, #dbe5df 1px, transparent 1.2px);
+    background-size: 22px 22px;
+}
+
+.mto-geomap:focus-visible {
+    outline: 2px solid var(--mto-geomap-brand);
+}
+
+/* Las teselas, desaturadas: mandan las líneas de la catenaria. */
+.mto-geomap .leaflet-tile-pane {
+    filter: grayscale(0.55) brightness(1.04);
+}
+
+.mto-geomap.leaflet-container {
+    font-family: var(--mto-geomap-font);
+    font-size: 12px;
+}
+
+.mto-geomap .leaflet-bar {
+    border: 1px solid var(--mto-geomap-line);
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgb(16 40 28 / 12%);
+    overflow: hidden;
+}
+
+.mto-geomap .leaflet-bar a {
+    width: 32px;
+    height: 32px;
+    line-height: 32px;
+    color: var(--mto-geomap-brand-dark);
+    font-family: var(--mto-geomap-font);
+    border-bottom-color: var(--mto-geomap-line);
+}
+
+.mto-geomap .leaflet-bar a:hover,
+.mto-geomap .leaflet-bar a:focus-visible {
+    background: #eaf7ef;
+    color: var(--mto-geomap-brand-dark);
+}
+
+.mto-geomap .leaflet-control-attribution {
+    background: rgb(255 255 255 / 80%);
+    color: var(--mto-geomap-muted);
+    font-size: 10px;
+    padding: 1px 6px;
+    border-top-left-radius: 6px;
+}
+
+.mto-geomap .leaflet-control-scale {
+    margin-bottom: 6px;
+    margin-right: 10px;
+}
+
+.mto-geomap .leaflet-control-scale-line {
+    border: 1.5px solid var(--mto-geomap-muted);
+    border-top: none;
+    background: rgb(255 255 255 / 75%);
+    color: var(--mto-geomap-ink);
+    font-size: 10px;
+    line-height: 1.2;
+    padding: 1px 5px;
+    text-shadow: none;
+}
+
+/* La etiqueta de un poste (desde el zoom 18): su código, con un halo blanco para leerse sobre cualquier fondo. */
+.mto-geomap .mto-geomap-label {
+    background: none;
+    border: none;
+    pointer-events: none;
+}
+
+.mto-geomap .mto-geomap-label-text {
+    display: block;
+    height: 16px;
+    line-height: 16px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgb(255 255 255 / 86%);
+    color: var(--mto-geomap-ink);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    text-align: center;
+    box-shadow: 0 0 0 1px rgb(20 38 28 / 8%);
+}
+
+/* Un acceso a vía: un rombo del verde oscuro de la marca con borde blanco. */
+.mto-geomap .mto-geomap-access {
+    background: none;
+    border: none;
+    display: grid;
+    place-items: center;
+}
+
+.mto-geomap .mto-geomap-access-mark {
+    display: block;
+    width: 10px;
+    height: 10px;
+    transform: rotate(45deg);
+    border: 1.5px solid #fff;
+    border-radius: 1.5px;
+    box-shadow: 0 0 0 0.5px rgb(10 85 49 / 45%), 0 1px 3px rgb(0 0 0 / 30%);
+}
+
+.mto-geomap .mto-geomap-tooltip {
+    border: none;
+    border-radius: 6px;
+    background: var(--mto-geomap-ink);
+    color: #fff;
+    font-family: var(--mto-geomap-font);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 4px 8px;
+    box-shadow: 0 3px 10px rgb(0 0 0 / 22%);
+    white-space: nowrap;
+}
+
+.mto-geomap .mto-geomap-tooltip::before {
+    border-top-color: var(--mto-geomap-ink);
+}
+
+/* El popup de un poste. */
+.mto-geomap .mto-geomap-popup .leaflet-popup-content-wrapper {
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgb(16 40 28 / 22%);
+    border: 1px solid var(--mto-geomap-line);
+    padding: 0;
+}
+
+.mto-geomap .mto-geomap-popup .leaflet-popup-content {
+    margin: 0;
+    font-family: var(--mto-geomap-font);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--mto-geomap-ink);
+}
+
+.mto-geomap .mto-geomap-popup .leaflet-popup-tip {
+    box-shadow: 0 6px 12px rgb(16 40 28 / 18%);
+}
+
+.mto-geomap .mto-geomap-popup a.leaflet-popup-close-button {
+    top: 6px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    font: 18px/26px var(--mto-geomap-font);
+    color: var(--mto-geomap-muted);
+    border-radius: 6px;
+}
+
+.mto-geomap .mto-geomap-popup a.leaflet-popup-close-button:hover,
+.mto-geomap .mto-geomap-popup a.leaflet-popup-close-button:focus-visible {
+    background: #eaf7ef;
+    color: var(--mto-geomap-brand-dark);
+}
+
+.mto-geomap-popup-body {
+    padding: 12px 14px 12px;
+}
+
+.mto-geomap-popup-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 26px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--mto-geomap-brand-dark);
+}
+
+.mto-geomap-popup-swatch {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1.5px solid transparent;
+}
+
+.mto-geomap-popup-note {
+    margin-top: 4px;
+    color: #b54708;
+    font-size: 11px;
+}
+
+.mto-geomap-popup-rows {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 12px;
+    margin: 10px 0 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mto-geomap-line);
+}
+
+.mto-geomap-popup-rows dt {
+    color: var(--mto-geomap-muted);
+}
+
+.mto-geomap-popup-rows dd {
+    margin: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.mto-geomap-popup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.mto-geomap .mto-geomap-button {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--mto-geomap-line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--mto-geomap-brand-dark);
+    font: 600 12px/1 var(--mto-geomap-font);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.mto-geomap .mto-geomap-button:hover {
+    background: #eaf7ef;
+}
+
+.mto-geomap .mto-geomap-button:focus-visible {
+    outline: 2px solid var(--mto-geomap-brand);
+    outline-offset: 2px;
+}
+
+.mto-geomap .mto-geomap-button--primary {
+    border-color: var(--mto-geomap-brand);
+    background: var(--mto-geomap-brand);
+    color: #fff;
+}
+
+.mto-geomap .mto-geomap-button--primary:hover {
+    background: #106b3d;
+}
+
+/* La leyenda, abajo a la izquierda. */
+.mto-geomap .mto-geomap-legend {
+    display: grid;
+    gap: 5px;
+    margin: 0 0 10px 10px;
+    padding: 8px 11px;
+    border: 1px solid var(--mto-geomap-line);
+    border-radius: 8px;
+    background: rgb(255 255 255 / 94%);
+    box-shadow: 0 2px 8px rgb(16 40 28 / 12%);
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: var(--mto-geomap-ink);
+    max-width: min(280px, calc(100vw - 96px));
+}
+
+.mto-geomap .mto-geomap-legend[hidden] {
+    display: none;
+}
+
+.mto-geomap-legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.mto-geomap-legend-swatch {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 12px;
+}
+
+.mto-geomap-legend-swatch--line > span {
+    flex: 1;
+    height: 0;
+}
+
+.mto-geomap-legend-swatch--line > span:first-child {
+    border-top-left-radius: 2px;
+}
+
+.mto-geomap-legend-swatch--pole > span {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgb(20 38 28 / 18%);
+}
+
+.mto-geomap-legend-swatch--access > span {
+    width: 9px;
+    height: 9px;
+    transform: rotate(45deg);
+    border-radius: 1.5px;
+    box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgb(20 38 28 / 18%);
+}
+
+@media (max-width: 480px) {
+    .mto-geomap .mto-geomap-legend {
+        font-size: 10.5px;
+        padding: 6px 8px;
+    }
+}
