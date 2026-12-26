@@ -39,9 +39,14 @@ function mapTilesOf(raw) {
     return Object.freeze({url, attribution: url && attribution ? attribution : null})
 }
 
-/** Una URL http(s) con sus tres huecos y sin subdominios ({s}): la CSP solo admite su origen. */
+/** Una URL http(s) con sus tres huecos y ninguno más, ni {s}: la CSP solo admite su origen. */
 function isTilesUrl(value) {
-    return isHttpUrl(value) && ['{z}', '{x}', '{y}'].every((slot) => value.includes(slot)) && !value.includes('{s}')
+    return isHttpUrl(value)
+        && ['{z}', '{x}', '{y}'].every((slot) => value.includes(slot))
+        // Ningún otro hueco: Leaflet falla al pedir una tesela con uno que no sabe rellenar.
+        && !/[{}]/.test(value.replace(/\{[zxy]\}/g, ''))
+        // Los tres en la ruta, nunca en el host: el origen que entra en la CSP es uno.
+        && !/[{}]/.test(value.trim().split('/')[2] ?? '')
 }
 
 function isHttpUrl(value) {

@@ -2888,8 +2888,17 @@ describe('el mapa cartográfico de la catenaria', () => {
             expect(sheetButton).toHaveFocus()
             expect(within(popup).getByRole('link', {name: 'Mapa de producción'})).toHaveAttribute('href', '/produccion/mapa?executionPackageId=100&trackId=3')
 
+            // El popup abierto sobrevive a un repintado (otro color, un mapa de producción que llega): sigue ahí,
+            // con los datos de ahora.
+            await user.click(screen.getByRole('radio', {name: 'Avance'}))
+            await waitFor(() => expect([...region.querySelectorAll('.mto-geomap-popup-body dt')].map((term) => term.textContent))
+                .toContain('Estado de obra'))
+            await user.click(screen.getByRole('radio', {name: 'Por vía'}))
+            await waitFor(() => expect([...region.querySelectorAll('.mto-geomap-popup-body dt')].map((term) => term.textContent))
+                .not.toContain('Estado de obra'))
+
             // «Ficha» avisa a la página, que abre la ficha del perfil que ya existe, por su id.
-            await user.click(sheetButton)
+            await user.click(within(region.querySelector('.mto-geomap-popup-body')).getByRole('button', {name: 'Ficha'}))
             expect(await screen.findByRole('dialog', {name: 'Perfil P-02 · KP 17+570'})).toBeInTheDocument()
             expect(sheets).toEqual([102])
             expect(Object.fromEntries(cellsOrHeaders(within(screen.getByRole('dialog')).getByRole('table', {name: 'Datos del perfil'}))))

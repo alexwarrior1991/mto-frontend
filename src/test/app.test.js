@@ -129,7 +129,12 @@ describe('la configuracion de cada entorno', () => {
         // Vacías (como las deja nginx sin las variables), sin las claves o con algo que no vale: sin fondo, y no impide arrancar.
         expect(tiles({mapTilesUrl: '', mapTilesAttribution: ''})).toEqual({url: null, attribution: null})
         expect(tiles({})).toEqual({url: null, attribution: null})
-        for (const url of ['https://{s}.tile.example.org/{z}/{x}/{y}.png', 'https://tile.example.org/{z}/{x}.png', 'javascript:{z}{x}{y}', 7]) {
+        // Un host con guion bajo (un servicio de compose) vale.
+        expect(tiles({mapTilesUrl: 'http://tile_server:8080/{z}/{x}/{y}.png'}).url).toBe('http://tile_server:8080/{z}/{x}/{y}.png')
+        // Solo {z}, {x} e {y}, y en la ruta: con otro hueco Leaflet falla al pedir la tesela.
+        for (const url of ['https://{s}.tile.example.org/{z}/{x}/{y}.png', 'https://tile.example.org/{z}/{x}.png', 'javascript:{z}{x}{y}', 7,
+            'https://tile.example.org/{z}/{x}/{y}/{foo}.png', 'https://tile.example.org/{z}/{x}/{y}.png?key={apikey}',
+            'https://{z}.tile.example.org/{x}/{y}.png', 'https://tile.example.org/{z}/{x}/{y}}.png']) {
             expect(tiles({mapTilesUrl: url, mapTilesAttribution: '© Mapas'}), String(url)).toEqual({url: null, attribution: null})
         }
     })
@@ -150,6 +155,9 @@ describe('la configuracion de cada entorno', () => {
         expect(check).toMatch(/for name in MTO_OIDC_AUTHORITY MTO_OIDC_CLIENT_ID MTO_GATEWAY_URL; do/)
         expect(check).toMatch(/for name in MTO_ENVIRONMENT MTO_BACKOFFICE_URL MTO_MAP_TILES_URL MTO_MAP_TILES_ATTRIBUTION; do/)
         expect(check).toContain('MTO_MAP_TILES_URL no admite {s}')
+        expect(check).toContain('MTO_MAP_TILES_URL solo admite los huecos {z}, {x} e {y}')
+        // Una sola línea: grep y sed miran línea a línea, y un salto colaría lo demás en la CSP o en el JSON.
+        expect(check.match(/check_one_line "\$name" "\$value"/g)).toHaveLength(2)
         // El entrypoint de nginx carga los .envsh en orden: detrás de la comprobación y delante de las plantillas.
         expect(dockerfile).toContain('docker/entrypoint/15-mto-map-tiles.envsh')
         expect(dockerfile).toMatch(/MTO_MAP_TILES_URL=""/)

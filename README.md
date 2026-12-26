@@ -654,7 +654,7 @@ configuración llega por variables y nginx la sirve en `/config.json`.
 | `MTO_OIDC_CLIENT_ID` | `mto-frontend` (por defecto) |
 | `MTO_ENVIRONMENT` | La etiqueta del entorno en la cabecera (vacía en producción) |
 | `MTO_BACKOFFICE_URL` | El backoffice, tal como lo ve el navegador: «Abrir en el backoffice», en la barra, lleva a la misma pantalla allí. Vacía, la barra no lo ofrece |
-| `MTO_MAP_TILES_URL` | Las teselas de fondo del mapa cartográfico (Infraestructura > Mapa): una URL XYZ `http(s)://host[:puerto]/…{z}/{x}/{y}…`, de **un solo host** (sin `{s}`). Opcional: vacía, el mapa se dibuja sobre un fondo liso. Con ella, la CSP admite las imágenes de ese origen (`img-src`) y de ningún otro |
+| `MTO_MAP_TILES_URL` | Las teselas de fondo del mapa cartográfico (Infraestructura > Mapa): una URL XYZ `http(s)://host[:puerto]/…{z}/{x}/{y}…`, de **un solo host** (sin `{s}` ni otro hueco que `{z}`, `{x}` e `{y}`). Opcional: vacía, el mapa se dibuja sobre un fondo liso. Con ella, la CSP admite las imágenes de ese origen (`img-src`) y de ningún otro |
 | `MTO_MAP_TILES_ATTRIBUTION` | La atribución que exige el proveedor de esas teselas, como texto («© OpenStreetMap contributors»); se enseña en una esquina del mapa. Opcional, y solo con `MTO_MAP_TILES_URL` |
 
 Sin las dos obligatorias, o con un valor que no vale, el contenedor no arranca y dice por qué. En el

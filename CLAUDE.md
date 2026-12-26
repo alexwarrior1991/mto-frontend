@@ -790,7 +790,7 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     coordenadas (`NO_COORDINATES_NOTICE`).
   - **Las teselas de fondo son del entorno, y opcionales** (`mapTilesUrl` y `mapTilesAttribution` de `/config.json`;
     `MTO_MAP_TILES_URL` y `MTO_MAP_TILES_ATTRIBUTION` en la imagen): una URL XYZ de un solo host (con `{z}`, `{x}` e
-    `{y}`, sin `{s}`). Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y no pide nada fuera de
+    `{y}` y ningún otro hueco, ni `{s}`; sin saltos de línea). Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y no pide nada fuera de
     su origen. La CSP de nginx añade a `img-src` el origen de esa URL y nada más (`15-mto-map-tiles.envsh`, que el
     entrypoint de nginx carga entre la comprobación y las plantillas); sin teselas queda como estaba.
 - **El error de un maestro llega con la ruta de su campo, y ninguno se pierde.** `mto-configuration`
