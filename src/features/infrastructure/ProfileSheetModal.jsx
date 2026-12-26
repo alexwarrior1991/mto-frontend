@@ -6,7 +6,7 @@ import {IconChevronLeft, IconChevronRight} from '@tabler/icons-react'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {useState} from 'react'
 import {profileSheet} from '../../api/configuration/masters.js'
-import {ARM_COLORS, DRAWING_LEGEND} from './profileDrawing.js'
+import {ARM_COLORS, drawingLegend} from './profileDrawing.js'
 import ProfileDrawing from './ProfileDrawing.jsx'
 import {
     cantileverRows, measureFacts, neighbourText, positionText, profileFacts, profileSheetKey, sheetTitle,
@@ -77,7 +77,7 @@ export default function ProfileSheetModal({profileId, references, onClose}) {
                                         <ProfileDrawing profile={profile}/>
                                     </Box>
                                 </ScrollArea>
-                                <Text size="xs" c="dimmed">{DRAWING_LEGEND}</Text>
+                                <Text size="xs" c="dimmed">{drawingLegend(profile)}</Text>
                             </Stack>
                             <Stack gap="md">
                                 <Facts title="Datos del perfil" rows={profileFacts(profile, references)}/>

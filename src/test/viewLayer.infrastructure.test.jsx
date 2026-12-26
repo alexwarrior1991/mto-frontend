@@ -5,8 +5,11 @@ import {buildMenu} from '../app/navigation.js'
 import {P} from '../auth/permissions.js'
 import {MASTER_HISTORY} from '../features/infrastructure/masterHistory.js'
 import {deleteWarning, MASTERS} from '../features/infrastructure/masterResources.js'
-import {BADGE_R, box, profileDrawing, TYPICAL} from '../features/infrastructure/profileDrawing.js'
+import {
+    BADGE_R, box, drawingLegend, profileDrawing, RIGID, STRUCTURE, supportStructure, TYPICAL,
+} from '../features/infrastructure/profileDrawing.js'
 import {buildReferenceCatalog} from '../features/infrastructure/references.js'
+import ProfileDrawing from '../features/infrastructure/ProfileDrawing.jsx'
 import SchematicSvg from '../features/infrastructure/SchematicSvg.jsx'
 import {
     BRANCH_MARK, BRANCH_RISE, BRANCH_RUN, CHAR_EM, DISCONNECTOR_HALF, DISCONNECTOR_STEP, GAP, heightsLabel, insulatorPlace, insulatorSlot, insulatorX, kpLabel, LANE, MARGIN,
@@ -1039,7 +1042,17 @@ describe('los perfiles', () => {
         const wild = {profileId: 'W', poleGaugeLocation: '99999', railPoleDistance: '9125', heightCantileverSupport: '1',
             cantilevers: [arm('EMT-1', '-999', {cwHeight: '9.999', catenaryHeight: '0.001'})]}
 
-        for (const profile of [mast, tunnel, empty, wild, {profileId: 'sin ménsulas'}]) {
+        // Lo que no es un poste: un pendolón de pórtico, uno de túnel, un soporte de muro y la catenaria rígida.
+        const portal = {profileId: 'P', poleGaugeLocation: '1782', railPoleDistance: '-5327', heightCantileverSupport: '200',
+            supportType: {code: 'S2'}, poleType: {code: 'HEB-300'}, cantilevers: [arm('EMT-1P', '-20'), arm('EMT-2P', '20')]}
+        const drop = {profileId: 'D', poleGaugeLocation: '1499', railPoleDistance: '-5114', heightCantileverSupport: '200',
+            poleType: {code: 'S1T'}, cantilevers: [arm('EMT-1T', '-25', {cwHeight: '5.100', catenaryHeight: '0.900'})]}
+        const rigid = {profileId: 'R', supportType: {code: 'OCR SUPPORT'}, poleType: {code: 'Parafil'},
+            cantilevers: [{cantileverType: {code: 'OCR'}, cwHeight: '4.600', stagger: '-20'},
+                {cantileverType: {code: 'OCR'}, cwHeight: '4.650', stagger: '25'}]}
+        const bareRigid = {profileId: 'R0', supportType: {code: 'OCR SUPPORT'}, cantilevers: [{cantileverType: {code: 'OCR'}}]}
+
+        for (const profile of [mast, tunnel, empty, wild, portal, drop, rigid, bareRigid, {profileId: 'sin ménsulas'}]) {
             const layout = profileDrawing(profile)
             const boxes = layout.texts.map(box)
             const overlaps = []
@@ -1077,6 +1090,76 @@ describe('los perfiles', () => {
         expect(inTunnel.tunnel).toBe(true)
         expect(inTunnel.baseY).toBe(4960)
         expect(inTunnel.dimensions.find((dim) => dim.key === 'railToBase').text).toBe('-4960 mm')
+
+        // Qué sujeta la catenaria lo dice el tipo de soporte y, si no, el tipo de poste (donde a veces se apunta).
+        const structureOf = (supportType, poleType, extra = {}) => supportStructure({
+            supportType: supportType ? {code: supportType} : null, poleType: poleType ? {code: poleType} : null, ...extra})
+        expect(structureOf(null, 'HEB-240')).toBe(STRUCTURE.MAST)
+        expect(structureOf('FLEXIBLE', 'HEB-240')).toBe(STRUCTURE.MAST)
+        // Un suplemento de ménsula en poste sigue siendo un poste.
+        expect(structureOf('S2-PS', 'HEB-240')).toBe(STRUCTURE.MAST)
+        expect(['S1', 'S2', 'S3', 'S1/B7', 'S1(Diag)', 's1-clamp', 'C-272', 'C-273b', 'SF-2PR', 'Beam Support', 'S-1T-B1']
+            .map((code) => structureOf(code, 'HEB-300'))).toEqual(Array(11).fill(STRUCTURE.PORTAL))
+        expect(['S1T', 'S2T', 'S3T'].map((code) => structureOf(null, code))).toEqual(Array(3).fill(STRUCTURE.TUNNEL))
+        expect(['S-1T-W', 'S-1T-H', 'S-2T-R', 'S-1T-L', 'SUPL-5 + S-1T-W'].map((code) => structureOf(null, code)))
+            .toEqual(Array(5).fill(STRUCTURE.WALL))
+        expect(structureOf(' ocr  support ', 'Parafil')).toBe(STRUCTURE.RIGID)
+        // Sin soporte que lo diga: rígida si todas sus ménsulas lo son; de muro si la base está por encima del carril.
+        expect(structureOf(null, null, {cantilevers: [{cantileverType: {code: 'OCR'}}]})).toBe(STRUCTURE.RIGID)
+        expect(structureOf(null, null, {railPoleDistance: '-4960'})).toBe(STRUCTURE.WALL)
+        expect(structureOf(null, null)).toBe(STRUCTURE.MAST)
+
+        // Un pendolón: el tubo baja del dintel (o de la bóveda) hasta su base, por encima del carril, sin macizo.
+        const hung = profileDrawing(portal)
+        expect([hung.structure, hung.tunnel, hung.baseY]).toEqual([STRUCTURE.PORTAL, true, 5327])
+        expect(hung.tube.from).toBe(5327)
+        expect(hung.tube.to).toBe(hung.structureY)
+        expect(hung.tube.to).toBeGreaterThan(Math.max(...hung.arms.map((each) => each.upperHinge.y)))
+        expect(hung.foundationBottom).toBe(hung.groundY)
+        expect(hung.dimensions.map((dim) => dim.key)).toEqual(expect.arrayContaining(['railToBase', 'supportHeight', 'gauge']))
+        const underVault = profileDrawing(drop)
+        expect(underVault.structure).toBe(STRUCTURE.TUNNEL)
+        // Bajo la bóveda, que en los bordes es más baja que en su clave.
+        expect(underVault.tube.to).toBeLessThan(underVault.structureY)
+        expect(underVault.tube.to).toBe(underVault.vaultY(-1499 - 80))
+        // Sin medidas, un pendolón se dibuja con las típicas de un pendolón, no con las de un poste.
+        const bareDrop = profileDrawing({supportType: {code: 'S1'}, cantilevers: [arm('EMT-1P', '-20')]})
+        expect([bareDrop.baseY, bareDrop.gauge.drawn, bareDrop.hingeY]).toEqual([5200, 1800, 5400])
+        expect(bareDrop.dimensions.map((dim) => dim.key)).toEqual(['cwHeight-0', 'systemHeight-0', 'stagger-0'])
+
+        // La catenaria rígida: ni poste, ni ménsula, ni sustentador. El hilo en la boca del carril conductor, colgado
+        // de la bóveda por su aislador, su travesaño y sus dos varillas.
+        const onRail = profileDrawing(rigid)
+        expect(onRail.structure).toBe(STRUCTURE.RIGID)
+        expect(onRail.tube).toBeNull()
+        const [first, second] = onRail.arms
+        expect([first.rigid, first.contact, first.railTop]).toEqual([true, {x: -200, y: 4600}, 4600 + RIGID.railHeight])
+        expect(first.messenger).toBeUndefined()
+        expect(first.bar.y).toBe(first.railTop + RIGID.insulator)
+        expect(first.rods.map((rod) => [rod.from, rod.to])).toEqual(first.rods.map((rod) => [first.bar.y, onRail.vaultY(rod.x)]))
+        expect(first.rods.every((rod) => rod.to > rod.from)).toBe(true)
+        expect(second.contact).toEqual({x: 250, y: 4650})
+        // Sus cotas: la altura de cada hilo y su descentramiento; nada del poste ni del sistema.
+        expect(onRail.dimensions.map((dim) => dim.key)).toEqual(['cwHeight-0', 'cwHeight-1', 'stagger-0', 'stagger-1'])
+        expect(profileDrawing(bareRigid).dimensions).toEqual([])
+        expect(drawingLegend(rigid)).toContain('carril conductor')
+        expect(drawingLegend(portal)).toContain('pendolón')
+        expect(drawingLegend(mast)).toContain('el poste a la izquierda')
+
+        // Y se pinta así: sin poste ni ménsula, con su carril conductor; un pendolón, bajo su dintel.
+        const painted = (profile) => render(<ProfileDrawing profile={profile}/>).container
+        const rigidSvg = painted(rigid)
+        expect(rigidSvg.querySelector('[data-support="rigid"]')).not.toBeNull()
+        expect(rigidSvg.querySelectorAll('[data-kind="rigid-support"]')).toHaveLength(2)
+        expect(rigidSvg.querySelectorAll('[data-kind="conductor-rail"]')).toHaveLength(2)
+        expect(rigidSvg.querySelector('[data-kind="cantilever"]')).toBeNull()
+        expect(rigidSvg.querySelector('[data-kind="messenger"]')).toBeNull()
+        expect(rigidSvg.querySelector('[data-support="mast"]')).toBeNull()
+        const portalSvg = painted(portal)
+        expect(portalSvg.querySelector('[data-support="portal-drop"] [data-kind="beam"]')).not.toBeNull()
+        expect(portalSvg.querySelectorAll('[data-kind="cantilever"]')).toHaveLength(2)
+        expect(painted(drop).querySelector('[data-support="tunnel-drop"] [data-kind="vault"]')).not.toBeNull()
+        expect(painted(mast).querySelector('[data-support="mast"]')).not.toBeNull()
 
         // Lo que falta se supone, a trazos, y no lleva cota.
         const missing = profileDrawing(empty)
