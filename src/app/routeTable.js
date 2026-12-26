@@ -46,6 +46,7 @@ export const ROUTES = Object.freeze([
     {path: 'infraestructura/seccionadores', title: 'Seccionadores', page: 'disconnectors', requires: CONFIG, menu: {group: 'infraestructura', order: 14, icon: 'disconnectors'}},
     {path: 'infraestructura/aisladores', title: 'Aisladores de sección', page: 'sectionInsulators', requires: CONFIG, menu: {group: 'infraestructura', order: 15, icon: 'insulators'}},
     {path: 'infraestructura/accesos', title: 'Accesos a vía', page: 'trackAccessPoints', requires: CONFIG, menu: {group: 'infraestructura', order: 16, icon: 'accessPoints'}},
+    {path: 'infraestructura/mapa', title: 'Mapa', page: 'geoMap', requires: CONFIG, menu: {group: 'infraestructura', order: 17, icon: 'geoMap'}},
 
     {path: 'trabajos', title: 'Trabajos', page: 'jobs', requires: CONFIG, menu: {order: 30, icon: 'jobs'}},
 

@@ -110,12 +110,66 @@ describe('la configuracion de cada entorno', () => {
             oidc: {authority: 'http://auth.mto.local:8082/realms/mto', clientId: 'mto-frontend'},
             environment: 'local',
             backofficeUrl: 'http://localhost:8085',
+            mapTiles: {url: null, attribution: null},
         })
         expect(validateRuntimeConfig({oidc: {authority: 'https://sso.example/realms/mto', clientId: 'mto-frontend'}, backofficeUrl: ''}))
             .toMatchObject({environment: '', backofficeUrl: null})
         expect(() => validateRuntimeConfig({oidc: {clientId: 'mto-frontend'}})).toThrow(/authority/)
         expect(() => validateRuntimeConfig({oidc: {authority: 'javascript:alert(1)', clientId: 'x'}})).toThrow(/authority/)
         expect(() => validateRuntimeConfig({oidc: {authority: 'http://auth/realms/mto', clientId: ''}})).toThrow(/clientId/)
+    })
+
+    it('las teselas del mapa son opcionales: una URL XYZ de un solo host y su atribución, o nada', () => {
+        const base = {oidc: {authority: 'https://sso.example/realms/mto', clientId: 'mto-frontend'}}
+        const tiles = (extra) => validateRuntimeConfig({...base, ...extra}).mapTiles
+
+        expect(tiles({mapTilesUrl: ' https://tile.example.org/{z}/{x}/{y}.png ', mapTilesAttribution: ' © Mapas '}))
+            .toEqual({url: 'https://tile.example.org/{z}/{x}/{y}.png', attribution: '© Mapas'})
+        expect(tiles({mapTilesUrl: 'https://tile.example.org/{z}/{x}/{y}.png'})).toEqual({url: 'https://tile.example.org/{z}/{x}/{y}.png', attribution: null})
+        // Vacías (como las deja nginx sin las variables), sin las claves o con algo que no vale: sin fondo, y no impide arrancar.
+        expect(tiles({mapTilesUrl: '', mapTilesAttribution: ''})).toEqual({url: null, attribution: null})
+        expect(tiles({})).toEqual({url: null, attribution: null})
+        for (const url of ['https://{s}.tile.example.org/{z}/{x}/{y}.png', 'https://tile.example.org/{z}/{x}.png', 'javascript:{z}{x}{y}', 7]) {
+            expect(tiles({mapTilesUrl: url, mapTilesAttribution: '© Mapas'}), String(url)).toEqual({url: null, attribution: null})
+        }
+    })
+
+    it('la imagen admite las teselas sin exigirlas: config.json las dice y la CSP solo añade su origen a img-src', () => {
+        const server = read('docker/nginx/default.conf.template')
+        const headers = read('docker/nginx/security-headers.inc.template')
+        const check = read('docker/entrypoint/10-mto-check-env.sh')
+        const origin = read('docker/entrypoint/15-mto-map-tiles.envsh')
+        const dockerfile = read('Dockerfile')
+
+        expect(server).toContain('"mapTilesUrl":"${MTO_MAP_TILES_URL}","mapTilesAttribution":"${MTO_MAP_TILES_ATTRIBUTION}"')
+        // Sin teselas la variable queda vacía y img-src sale como siempre; con ellas, solo su origen.
+        expect(headers).toContain("img-src 'self' data: blob:${MTO_MAP_TILES_IMG_SRC};")
+        expect(origin).toContain('MTO_MAP_TILES_IMG_SRC=""')
+        expect(origin).toContain('export MTO_MAP_TILES_IMG_SRC')
+        // Opcionales: no están entre las que faltan, pero se comprueban si vienen.
+        expect(check).toMatch(/for name in MTO_OIDC_AUTHORITY MTO_OIDC_CLIENT_ID MTO_GATEWAY_URL; do/)
+        expect(check).toMatch(/for name in MTO_ENVIRONMENT MTO_BACKOFFICE_URL MTO_MAP_TILES_URL MTO_MAP_TILES_ATTRIBUTION; do/)
+        expect(check).toContain('MTO_MAP_TILES_URL no admite {s}')
+        // El entrypoint de nginx carga los .envsh en orden: detrás de la comprobación y delante de las plantillas.
+        expect(dockerfile).toContain('docker/entrypoint/15-mto-map-tiles.envsh')
+        expect(dockerfile).toMatch(/MTO_MAP_TILES_URL=""/)
+        expect(dockerfile).toMatch(/MTO_MAP_TILES_ATTRIBUTION=""/)
+        expect(read('.gitattributes')).toContain('*.envsh text eol=lf')
+        // La de desarrollo trae unas, bien formadas.
+        expect(validateRuntimeConfig(JSON.parse(read('public/config.json'))).mapTiles.url).toMatch(/^https:\/\/[^/{]+\/.*\{z\}/)
+    })
+
+    it('el mapa no pide nada fuera del mismo origen salvo sus teselas: ni iconos de marcador ni hojas ajenas', () => {
+        const core = read('src/features/infrastructure/geoMap/geoMapLeaflet.js')
+        const model = read('src/features/infrastructure/geoMap/geoMapModel.js')
+        // El núcleo del dibujo se copia tal cual a un proyecto sin React: solo importa Leaflet, y el modelo, nada.
+        expect([...core.matchAll(/^import .* from '(.*)'$/gm)].map((match) => match[1])).toEqual(['leaflet'])
+        expect(model).not.toMatch(/^import /m)
+        // Solo formas vectoriales: nada de L.marker con sus imágenes por defecto, y ningún dato como HTML.
+        expect(core).not.toMatch(/L\.Icon\.Default|L\.icon\(|innerHTML|insertAdjacentHTML/)
+        expect(core.match(/L\.marker\(/g)).toHaveLength(core.match(/L\.divIcon\(/g).length)
+        expect(core).not.toMatch(/https?:\/\//)
+        expect(read('src/features/infrastructure/geoMap/geoMap.css')).not.toMatch(/url\(/)
     })
 
     it('se lee de /config.json, y la de desarrollo es valida', async () => {

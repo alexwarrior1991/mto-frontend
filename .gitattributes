@@ -6,3 +6,4 @@
 *.template text eol=lf
 *.png binary
 *.ico binary
+*.envsh text eol=lf

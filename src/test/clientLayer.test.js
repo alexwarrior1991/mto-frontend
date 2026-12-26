@@ -87,6 +87,7 @@ import {
     masterRevisionsPath,
     profileSheet,
     trackSchematic,
+    tracksMap,
     updateMaster,
 } from '../api/configuration/masters.js'
 import {fileNameFromDisposition, downloadFile} from '../api/download.js'
@@ -1838,6 +1839,56 @@ describe('configuration/masters.js: los maestros de infraestructura', () => {
         expect(sheets[0].headers.get('authorization')).toBe('Bearer token-1')
         expect(sheet).toMatchObject({position: 2, count: 3, next: null, previous: {id: 6, profileId: '17-1.19', kp: '17473.500'}})
         expect(sheet.profile.cantilevers[0].stagger).toBe(-30)
+    })
+
+    it('el mapa cartográfico: GET /tracks/map con el paquete y trackId repetido, y sin ninguno toda la obra', async () => {
+        useToken()
+        const body = {
+            profiles: 120, located: 2,
+            tracks: [{
+                id: 7, name: 'TRACK 1', enabled: true, executionPackageId: 4, executionPackageName: 'EP RUBI', profiles: 120, located: 2,
+                poles: [
+                    {id: 101, code: 'P-01', kp: '17525.000', latitude: 41.160812, longitude: -8.628512, poleType: 'HEB 200', enabled: true,
+                        index: 0, joinsPrevious: false},
+                    {id: 103, code: 'P-03', kp: '17605.500', latitude: 41.1605, longitude: -8.6281, enabled: true, index: 2, joinsPrevious: true},
+                ],
+            }],
+            accessPoints: [{id: 3, name: 'PN km 0+900', kind: 'PREPARED_ACCESS', trackId: 7, trackName: 'TRACK 1', kp: '900.100',
+                latitude: 41.15, longitude: -8.61, enabled: true}],
+        }
+        const maps = record('get', '/api/configuration/tracks/map', () => HttpResponse.json(body))
+
+        const selected = await tracksMap({executionPackageId: 4, trackIds: [7, 8]})
+        await tracksMap()
+        await tracksMap({executionPackageId: null, trackIds: []})
+
+        expect(maps[0].url.search).toBe('?executionPackageId=4&trackId=7&trackId=8')
+        expect(maps[0].headers.get('authorization')).toBe('Bearer token-1')
+        // Lo que no se elige no viaja: toda la obra.
+        expect(maps[1].url.search).toBe('')
+        expect(maps[2].url.search).toBe('')
+        // Las coordenadas llegan como números y el KP, como texto; lo que no viene (poleType) no está.
+        expect(selected.tracks[0].poles[0]).toMatchObject({latitude: 41.160812, longitude: -8.628512, kp: '17525.000', joinsPrevious: false})
+        expect(selected.tracks[0].poles[1]).toMatchObject({index: 2, joinsPrevious: true})
+        expect(selected.tracks[0].poles[1].poleType).toBeUndefined()
+        expect(selected.accessPoints[0]).toMatchObject({kind: 'PREPARED_ACCESS', latitude: 41.15})
+    })
+
+    it('las coordenadas de un perfil viajan como números JSON y vuelven como se leyeron con el resto de la fila', async () => {
+        useToken()
+        const updates = record('put', '/api/configuration/profiles/7', () => HttpResponse.json({id: 7, versionNumber: 3}))
+        const read = {id: 7, profileId: 'P-01', kp: '17525.000', trackId: 3, latitude: 41.160812, longitude: -8.628512, cantilevers: [{id: 21}],
+            versionNumber: 2, fieldOfTomorrow: 1}
+
+        // Quien no las toca las devuelve como las leyó; quien las vacía, las dos a null.
+        await updateMaster('profiles', masterBody('profiles', read, {kp: '17526.000'}))
+        await updateMaster('profiles', masterBody('profiles', read, {latitude: null, longitude: null}))
+        await updateMaster('profiles', masterBody('profiles', read, {latitude: 41.2, longitude: -8.6}))
+
+        expect(json(updates[0])).toEqual({...read, kp: '17526.000', cantilevers: null})
+        expect(json(updates[1])).toMatchObject({latitude: null, longitude: null, versionNumber: 2, fieldOfTomorrow: 1})
+        expect(json(updates[2])).toMatchObject({latitude: 41.2, longitude: -8.6})
+        expect(updates[2].body).toContain('"latitude":41.2')
     })
 
     it('una vía se borra entera con cascade=true, y el 409 de lo que cuelga trae su detalle y sus dependents', async () => {

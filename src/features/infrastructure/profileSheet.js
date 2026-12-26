@@ -78,7 +78,23 @@ export function profileFacts(profile, references) {
         ['Anclajes', entriesText(profile.anchorages)],
         ['Aparatos de seccionamiento y alimentación', entriesText(profile.sectioningFeedings)],
         ['Seccionadores en el poste', disconnectorsText(profile)],
+        ['Coordenadas', coordinatesText(profile)],
     ].map(([label, value]) => ({label, value: String(value)}))
+}
+
+/** «41.160812, -8.628512»: la latitud y la longitud del poste con seis decimales; sin las dos, la raya. */
+export function coordinatesText(profile) {
+    const latitude = coordinateOf(profile?.latitude)
+    const longitude = coordinateOf(profile?.longitude)
+    return latitude === null || longitude === null ? NONE : `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
+}
+
+function coordinateOf(value) {
+    if (value === null || value === undefined || value === '') {
+        return null
+    }
+    const number = Number(value)
+    return Number.isFinite(number) ? number : null
 }
 
 /** Las medidas del perfil, con sus unidades. */

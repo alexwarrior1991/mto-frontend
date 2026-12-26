@@ -63,6 +63,15 @@ Noveno repositorio del dominio, hermano e independiente de [`mto-configuration`]
     cochera), su lado, si admite biviales, sus pesos máximos y sus coordenadas. Necesita
     `mto-configuration` con su `V28`; `mto-resources` lo recibe por evento y lo ofrece al registrar
     dónde está un vehículo.
+  - **Mapa** (`infraestructura/mapa`): el mapa cartográfico de la catenaria. Dibuja las vías de un
+    paquete (o de toda la obra, o las que se elijan) por las coordenadas de sus postes, que se ponen en
+    el editor de cada perfil («Latitud» y «Longitud») o al importar el maestro: la línea de cada vía,
+    sus postes y los accesos a vía, con un color por vía o, con `production-read`, con el estado de la
+    obra de cada poste y de cada vano. La lista de la derecha dice cuántos postes de cada vía están
+    situados, encuadra y resalta cada una y busca un poste; el popup de un poste abre su ficha y su
+    mapa de producción. Necesita `mto-configuration` con `GET /tracks/map`. El fondo (unas teselas)
+    es opcional y de cada entorno: `MTO_MAP_TILES_URL`, en *Desplegar*; en `npm run dev`, las de
+    `public/config.json`.
 - **Fase 3 · Trabajos**: los trabajos en segundo plano de `mto-configuration` (`trabajos`).
   - Exportar los perfiles de una vía, importar el maestro de perfiles o el catálogo de LOV (de
     verdad o en simulación) y republicar datos maestros (también los puntos de acceso, acotados por
@@ -645,6 +654,8 @@ configuración llega por variables y nginx la sirve en `/config.json`.
 | `MTO_OIDC_CLIENT_ID` | `mto-frontend` (por defecto) |
 | `MTO_ENVIRONMENT` | La etiqueta del entorno en la cabecera (vacía en producción) |
 | `MTO_BACKOFFICE_URL` | El backoffice, tal como lo ve el navegador: «Abrir en el backoffice», en la barra, lleva a la misma pantalla allí. Vacía, la barra no lo ofrece |
+| `MTO_MAP_TILES_URL` | Las teselas de fondo del mapa cartográfico (Infraestructura > Mapa): una URL XYZ `http(s)://host[:puerto]/…{z}/{x}/{y}…`, de **un solo host** (sin `{s}`). Opcional: vacía, el mapa se dibuja sobre un fondo liso. Con ella, la CSP admite las imágenes de ese origen (`img-src`) y de ningún otro |
+| `MTO_MAP_TILES_ATTRIBUTION` | La atribución que exige el proveedor de esas teselas, como texto («© OpenStreetMap contributors»); se enseña en una esquina del mapa. Opcional, y solo con `MTO_MAP_TILES_URL` |
 
 Sin las dos obligatorias, o con un valor que no vale, el contenedor no arranca y dice por qué. En el
 realm de ese entorno, el cliente `mto-frontend` necesita la URL pública de la SPA como *redirect

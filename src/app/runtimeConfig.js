@@ -27,7 +27,21 @@ export function validateRuntimeConfig(raw) {
         environment: typeof raw.environment === 'string' ? raw.environment.trim() : '',
         // La raiz del backoffice, para «Abrir en el backoffice» de la barra; sin ella, la barra no lo ofrece.
         backofficeUrl: isHttpUrl(raw.backofficeUrl) ? raw.backofficeUrl.trim().replace(/\/+$/, '') : null,
+        // Las teselas del mapa cartografico (infraestructura/mapa): una URL XYZ de un solo host, con {z}, {x} e
+        // {y}, y su atribucion. Sin URL, o con una que no vale, el mapa se dibuja sin fondo.
+        mapTiles: mapTilesOf(raw),
     })
+}
+
+function mapTilesOf(raw) {
+    const url = isTilesUrl(raw.mapTilesUrl) ? raw.mapTilesUrl.trim() : null
+    const attribution = typeof raw.mapTilesAttribution === 'string' ? raw.mapTilesAttribution.trim() : ''
+    return Object.freeze({url, attribution: url && attribution ? attribution : null})
+}
+
+/** Una URL http(s) con sus tres huecos y sin subdominios ({s}): la CSP solo admite su origen. */
+function isTilesUrl(value) {
+    return isHttpUrl(value) && ['{z}', '{x}', '{y}'].every((slot) => value.includes(slot)) && !value.includes('{s}')
 }
 
 function isHttpUrl(value) {

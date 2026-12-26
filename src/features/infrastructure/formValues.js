@@ -75,6 +75,28 @@ export function optionalDecimal({integers, decimals, signed = false, limit = nul
     }
 }
 
+/**
+ * Las coordenadas de un perfil y de un punto de acceso a la vía (WGS 84, grados decimales): la columna del
+ * servicio es numeric(9,6), con la latitud entre -90 y 90 y la longitud entre -180 y 180.
+ */
+export const LATITUDE = optionalDecimal({integers: 3, decimals: 6, signed: true, limit: 90})
+export const LONGITUDE = optionalDecimal({integers: 3, decimals: 6, signed: true, limit: 180})
+
+/**
+ * Lo que comprueban los dos campos de unas coordenadas en un formulario (values.latitude y values.longitude):
+ * cada una con su columna y su rango, y las dos o ninguna. Si llega una sin la otra, el servicio responde 400
+ * sobre la que falta: aquí, igual.
+ */
+export const COORDINATES_VALIDATION = Object.freeze({
+    latitude: (value, values) => LATITUDE(value) ?? missingPair(value, values.longitude, 'Con la longitud va también la latitud'),
+    longitude: (value, values) => LONGITUDE(value) ?? missingPair(value, values.latitude, 'Con la latitud va también la longitud'),
+})
+
+/** Una coordenada vacía cuando la otra no lo está: las dos o ninguna. */
+function missingPair(own, other, message) {
+    return !String(own ?? '').trim() && String(other ?? '').trim() ? message : null
+}
+
 /** De un número del DTO al campo de texto. */
 export function toText(value) {
     return value === null || value === undefined ? '' : String(value)

@@ -27,7 +27,8 @@ import {prefixOf} from '../services.js'
  *   count}]. Una vía se puede borrar entera, con todo lo suyo (deleteWholeTrack).
  * - Las cifras de un aislador y de un punto de acceso (su KP, sus pesos, sus coordenadas) viajan como
  *   números JSON; las de un perfil y el KP propio de un seccionador, como texto (README_API.md §4
- *   quinquies: el texto lo obligaba la caché de esos maestros).
+ *   quinquies: el texto lo obligaba la caché de esos maestros). Las coordenadas de un perfil (latitude y
+ *   longitude, las dos o ninguna) son la excepción: números JSON, como las de un punto de acceso.
  */
 
 /** Las colecciones de hijos de cada maestro (README_API.md §4: «Dónde aplica»). */
@@ -111,6 +112,21 @@ export function masterRevisionsPath(resource, id) {
  */
 export function trackSchematic(trackId, {signal} = {}) {
     return apiFetch(`${base('tracks')}/${trackId}/schematic`, {signal})
+}
+
+/**
+ * El mapa cartográfico de la catenaria en una llamada (GET /tracks/map, con config-read y cacheado como el
+ * esquema): las vías del filtro con algún perfil, y de cada una sus postes con coordenadas en el orden físico,
+ * con su puesto entre todos los de la vía (index) y si la línea los une con el anterior (joinsPrevious, que lo
+ * decide el servicio); y los puntos de acceso a vía que tienen coordenadas. Sin paquete ni vías, toda la obra.
+ * Las vías viajan como trackId repetido. Las coordenadas llegan como números y el KP, como texto.
+ *
+ * @param {object} [selection]
+ * @param {number|null} [selection.executionPackageId]
+ * @param {number[]} [selection.trackIds]
+ */
+export function tracksMap({executionPackageId = null, trackIds = []} = {}, {signal} = {}) {
+    return apiFetch(`${base('tracks')}/map`, {query: {executionPackageId, trackId: trackIds}, signal})
 }
 
 /**

@@ -1,5 +1,6 @@
 import CataloguePage from '../features/catalogues/CataloguePage.jsx'
 import DisconnectorsPage from '../features/infrastructure/DisconnectorsPage.jsx'
+import GeoMapPage from '../features/infrastructure/geoMap/GeoMapPage.jsx'
 import ExecutionPackagesPage from '../features/infrastructure/ExecutionPackagesPage.jsx'
 import ProfilesPage from '../features/infrastructure/ProfilesPage.jsx'
 import SectionInsulatorsPage from '../features/infrastructure/SectionInsulatorsPage.jsx'
@@ -73,6 +74,7 @@ export const PAGES = Object.freeze({
     disconnectors: DisconnectorsPage,
     sectionInsulators: SectionInsulatorsPage,
     trackAccessPoints: TrackAccessPointsPage,
+    geoMap: GeoMapPage,
     jobs: JobsPage,
     users: UsersPage,
     userProfiles: UserProfilesPage,

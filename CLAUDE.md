@@ -83,7 +83,7 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `configuration/lovResources.js` (los 17 catálogos, y en tres el tipo que exigen: `parent`) y
   `configuration/lovs.js` (sus endpoints y cómo viaja una entrada: `newLovEntry`, `changedLovEntry`,
   `lovEntryWithEnabled`; y `lovRevisionsPath`, el historial de una entrada) y `configuration/masters.js`
-  (los siete maestros: `filterMasters`, el CRUD, `trackSchematic`, `listBusinessEntities`,
+  (los siete maestros: `filterMasters`, el CRUD, `trackSchematic`, `tracksMap`, el mapa cartográfico, `listBusinessEntities`,
   `masterRevisionsPath`, el historial de una fila, y cómo viaja uno: `masterBody`, `MASTER_CHILDREN`,
   `lovRef`, `CLEARED_LOV_REF`) y `configuration/jobs.js` (los trabajos en segundo plano: `JOB_TYPE`
   y `JOB_STATUS` tolerantes, `JOB_FAMILIES` y `familyOf`, `isTerminal`, `isDownloadable`,
@@ -246,8 +246,15 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   - `ProfileSheetModal` (la ficha de un perfil, con sus flechas a los vecinos de su vía), `ProfileDrawing` y
     `profileDrawing.js` (las cuentas puras de su sección a escala y de sus cotas) y `profileSheet.js` (lo que dice la
     ficha fuera del dibujo);
+  - `geoMap/`, el mapa cartográfico de la catenaria (`infraestructura/mapa`): `geoMapModel.js` (las cuentas puras: de
+    la respuesta del servicio y del avance al modelo de dibujo, plano y sin importar nada), `geoMapLeaflet.js` (el
+    núcleo del dibujo sobre Leaflet, sin React ni Mantine: `createGeoMap(contenedor, opciones)`) y `geoMap.css`, los
+    tres copiables tal cual a un proyecto sin React (el backoffice los copia); y encima, `GeoMap.jsx` (monta el núcleo
+    en una `ref`), `GeoMapPage.jsx` (los controles, la lista de vías y las consultas) y `useGeoMap.js` (la clave
+    `['configuration', 'tracks', 'map', selección]` y el avance de cada vía, de cuatro en cuatro);
   - `masterResources.js`, `references.js` (nombres de las referencias y `#id`), `formValues.js` (de
-    DTO a formulario y vuelta, y `optionalDecimal`, una cifra con su columna), `useMasters.js` (listas,
+    DTO a formulario y vuelta, `optionalDecimal`, una cifra con su columna, y `COORDINATES_VALIDATION`, la latitud y
+    la longitud de un perfil y de un punto de acceso), `useMasters.js` (listas,
     escrituras y referencias), `useCatalogues.js` (varios catálogos para los desplegables, con la caché
     de `catalogues/`) y los enumerados de cada maestro, que vuelven como se leyeron
     (`installationTypes.js`, `disconnectorStates.js`, `accessPointKinds.js`);
@@ -390,7 +397,10 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `#id` en `ui/format.js`, y la ruta de un turno, que recursos enlaza desde una ubicación, en
   `features/links.js` (`maintenanceRoutes.js` la reexporta), como la del avance de una vía, que Infraestructura
   enlaza desde su lista de vías (`productionRoutes.js` la reexporta). Producción usa los nombres de
-  `infrastructure/`, el `StockPicker` de almacén y `useStockNames` de mantenimiento (el material de un parte).
+  `infrastructure/`, el `StockPicker` de almacén y `useStockNames` de mantenimiento (el material de un parte). El mapa
+  cartográfico de Infraestructura usa de producción los colores y los nombres de sus estados (`productionMap.js`), su
+  clave de consulta y `trackMap`. Las pantallas no importan `app/`: la configuración del entorno le llega a cada una
+  en su prop `config`, que pone `RouteScreen`.
 - `main.jsx` — el arranque: `/config.json`, el `UserManager`, `configureHttp` y el render.
 
 Fuera de `src/`: `docker/` (las plantillas de nginx y el script que comprueba las variables al
@@ -702,6 +712,11 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     tocan las cajas de sus textos ni las de los postes y los seccionadores. La ventana ocupa la pantalla entera
     en un móvil, y el dibujo se ve a su tamaño real, de la mitad al doble («Alejar», «Acercar», «Tamaño real»)
     o ajustado al ancho, con desplazamiento en las dos direcciones.
+  - **Un perfil dice dónde está su poste** (`latitude` y `longitude`, opcionales, en grados decimales WGS 84): en su
+    editor, «Latitud» y «Longitud», con las comprobaciones y los mensajes del punto de acceso
+    (`COORDINATES_VALIDATION`: `numeric(9,6)`, ±90 y ±180, seis decimales, las dos o ninguna, y el error en la que
+    falta, «Con la latitud va también la longitud»), y viajan como números JSON, vaciadas a `null` y, sin tocar, como
+    se leyeron. Su ficha las dice en «Coordenadas» («41.160812, -8.628512», `coordinatesText`), o una raya.
   - Un punto de acceso a la vía (`infraestructura/accesos`, `V28`) es un maestro más, sin hijos: su vía
     es obligatoria y su estación no; su tipo (`PREPARED_ACCESS`, `LEVEL_CROSSING`, `DEPOT`) y su lado
     (`LEFT`, `RIGHT`, `BOTH`) vuelven como se leyeron, también uno que esta pantalla no conoce. Sus
@@ -738,6 +753,46 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   - Las listas se paginan en el
     servicio (`POST /filter`, 50 por página); paquetes, estaciones y vías se cargan enteros (1000
     filas) solo para nombrar las referencias.
+- **El mapa cartográfico dibuja lo que da el servicio, y aquí solo se pinta** (`infraestructura/mapa`, «Mapa» en
+  Infraestructura detrás de «Accesos a vía», con `config-read`; el port es `GeoMapView` del backoffice, que copia
+  `geoMapModel.js`, `geoMapLeaflet.js` y `geoMap.css`).
+  - `GET /tracks/map` (`tracksMap`) da, de la selección, cada vía con sus postes situados en su orden físico, sus
+    totales (`profiles`, `located`) y los accesos a vía con coordenadas. La selección viaja en la URL
+    (`?executionPackageId=4&trackId=7,8&color=progress`; `color` solo si es el avance) y en la llamada (`trackId`
+    repetido); sin paquete es toda la obra, sin vías son todas, y cambiar de paquete olvida las vías. «Actualizar» lo
+    vuelve a pedir, sin sondeo; si no llega, se dice en su sitio con «Reintentar».
+  - **Nada se calcula aquí**: la línea de una vía une cada poste con el anterior solo si el servicio lo dice
+    (`joinsPrevious`: él decide dónde se corta, por un salto de la kilometración o por postes sin situar entre medias);
+    los recuentos («118 de 120 postes», «12 vías · 873 de 2.400 postes situados») son los suyos. El modelo
+    (`buildGeoMapModel`) es plano y pasa por JSON: los colores, los tramos, el texto de cada tooltip y las filas de
+    cada popup ya compuestos; el formato del KP, los nombres de los estados y los enlaces le llegan por parámetro.
+  - «Por vía», un color por vía en el orden de la respuesta (`TRACK_PALETTE`, en ciclo; una sin postes situados
+    conserva el suyo). «Avance» existe solo con `production-read` (sin él, `color=progress` no hace nada): pide el
+    mapa de producción de cada vía con algún poste situado (`trackMap`, cuatro a la vez como mucho,
+    `limitConcurrency`; la misma clave que el mapa de producción, sin reintento y sin aviso), y cada poste toma el
+    estado del de producción con su mismo código, y cada tramo, el del vano cuyos dos postes son esos códigos. Los
+    colores y los nombres son los del mapa de producción (`STATE_COLORS`, el trazo; `MAP_STATE`). Lo que no casa, o
+    un vano sin cantón, va en gris a trazos y el poste hueco, «Sin datos de obra»; mientras llega, todo en gris; la
+    vía que falla se queda en gris y lo dice su fila, sin aviso aparte. El porcentaje de la fila es el `ratio` del
+    servicio.
+  - El dibujo (`createGeoMap`): cada línea con su borde blanco debajo; los postes, círculos (`circleMarker`, nunca
+    un marcador con imagen), ocultos por debajo del zoom 14, de radio 3 hasta el 16 y 5 desde el 17, con su código al
+    lado desde el 18 donde no pise a otro ni a un poste (`labelSpot`), y uno desactivado con el relleno al 35 %; los
+    accesos a vía, rombos, que se quitan con su interruptor; la leyenda abajo a la izquierda y la escala métrica
+    abajo a la derecha. El popup de un poste da «Ficha» (la `ProfileSheetModal` de siempre, por su id) y, con
+    `production-read`, «Mapa de producción» (`produccion/mapa` con su paquete y su vía). **Ningún dato pasa por
+    HTML**: los tooltips, los popups, las etiquetas y la leyenda son nodos con `textContent`, y la atribución de las
+    teselas se escapa.
+  - La lista de vías hace con el teclado lo que el ratón hace en el mapa: cada fila encuadra su vía y, enfocada o
+    con el ratón encima, la resalta; «Buscar un poste» abre el popup de uno, con el foco en «Ficha»; «Ajustar»
+    encuadra todo. Las vías sin ningún poste situado van al final, atenuadas, con «Sin coordenadas». El mapa es una
+    `region`, «Mapa de la catenaria». Sin ningún poste situado no hay mapa sino un aviso que dice dónde se ponen las
+    coordenadas (`NO_COORDINATES_NOTICE`).
+  - **Las teselas de fondo son del entorno, y opcionales** (`mapTilesUrl` y `mapTilesAttribution` de `/config.json`;
+    `MTO_MAP_TILES_URL` y `MTO_MAP_TILES_ATTRIBUTION` en la imagen): una URL XYZ de un solo host (con `{z}`, `{x}` e
+    `{y}`, sin `{s}`). Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y no pide nada fuera de
+    su origen. La CSP de nginx añade a `img-src` el origen de esa URL y nada más (`15-mto-map-tiles.envsh`, que el
+    entrypoint de nginx carga entre la comprobación y las plantillas); sin teselas queda como estaba.
 - **El error de un maestro llega con la ruta de su campo, y ninguno se pierde.** `mto-configuration`
   dice el `field` de cada error de un 400 `VAL-000` como ruta desde la raíz del cuerpo (también el
   `BUS-001` de una referencia a catálogo informada que no existe), y `applyServerErrors` lo lleva al
@@ -1341,6 +1396,10 @@ Todo corre en Node con Vitest y jsdom, sin Docker:
 - `src/test/app.test.js` — licencias, paridad de rutas y enlaces, configuración, nginx y el proxy de
   Vite, `.run/`.
 
+El mapa cartográfico se prueba con el núcleo de Leaflet de verdad: jsdom no tiene `canvas` y el núcleo dibuja
+entonces los postes en SVG, y como tampoco da tamaño a nada, el caso se lo da al contenedor (`clientWidth` y
+`clientHeight`). Las cuentas del modelo, aparte y sin pantalla, en `viewLayer.infrastructure`.
+
 `setup.js` hace fallar el test que llame a algo sin manejador (`onUnhandledFrame` de MSW 3; la opción
 `onUnhandledRequest` ya no existe) y limpia avisos, sesión caducada, almacenamiento y `configureHttp`
 tras cada caso. `e2e/` (Playwright) recorre cada fase contra la plataforma real: en local con `npm run
@@ -1354,7 +1413,9 @@ el esquema de su vía con un perfil y su ménsula en las dos aplicaciones, abre 
 su vía en la SPA) en las dos, y da de alta en pantalla un
 punto de acceso en una vía de usar y tirar que sale en la lista de las dos aplicaciones. También pone por la API una vía con
 un perfil y un punto de acceso: «Borrar» no la borra y avisa de qué cuelga, y «Borrar la vía entera», con su nombre
-escrito, se la lleva con todo lo suyo (solo en la SPA). `resources.spec.js` crea un
+escrito, se la lleva con todo lo suyo (solo en la SPA). Y una vía con tres perfiles con coordenadas, puestos por la
+API, se dibuja en el mapa cartográfico de las dos aplicaciones, con «3 de 3 postes» en su lista (se salta si el
+`mto-configuration` levantado no tiene todavía `GET /tracks/map`). `resources.spec.js` crea un
 equipo con la regla de 2 a 6, un modelo bivial 9A y un vehículo puesto en vía que sale en el tablero, y
 lleva un equipo de `mto-resources` a un turno de mantenimiento que, al cerrarse, deja su vehículo
 aparcado como del turno en `mto-resources` (`expect.poll`, porque llega por evento); usa códigos E2E,

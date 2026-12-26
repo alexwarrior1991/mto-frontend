@@ -18,9 +18,11 @@ FROM nginxinc/nginx-unprivileged:1.30-alpine
 ENV MTO_OIDC_CLIENT_ID=mto-frontend \
     MTO_ENVIRONMENT="" \
     MTO_BACKOFFICE_URL="" \
+    MTO_MAP_TILES_URL="" \
+    MTO_MAP_TILES_ATTRIBUTION="" \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     NGINX_ENVSUBST_FILTER="^(MTO_|NGINX_)"
-COPY --chmod=755 docker/entrypoint/10-mto-check-env.sh /docker-entrypoint.d/
+COPY --chmod=755 docker/entrypoint/10-mto-check-env.sh docker/entrypoint/15-mto-map-tiles.envsh /docker-entrypoint.d/
 COPY docker/nginx/default.conf.template docker/nginx/security-headers.inc.template /etc/nginx/templates/
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080

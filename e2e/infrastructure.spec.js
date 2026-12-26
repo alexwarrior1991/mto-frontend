@@ -28,6 +28,11 @@ import {signIn} from './keycloak.js'
  * la API): «Borrar» no la borra y el aviso es el detalle del servicio, que dice qué cuelga; «Borrar la vía
  * entera», con su nombre escrito, se la lleva con todo lo suyo. Solo en la SPA: el backoffice lo prueban
  * sus tests de vista.
+ *
+ * Y el mapa cartográfico: una vía de usar y tirar con tres perfiles con sus coordenadas, puestos por la API,
+ * se dibuja en Infraestructura > Mapa, elegido su paquete, y su lista dice «3 de 3 postes»; lo mismo en el
+ * backoffice, en la misma ruta. Sus perfiles, su vía y su paquete se quitan al acabar. Si el
+ * mto-configuration levantado es anterior al mapa (no tiene GET /tracks/map), el caso se salta.
  */
 
 const SUFFIX = Date.now().toString(36).toUpperCase()
@@ -74,7 +79,7 @@ async function catalogueEntry(api, catalogue, code, description) {
 }
 
 /** El perfil del esquema en la vía, con su ménsula: el estado y el tipo viajan por su código. */
-async function createProfile(api, trackName, code = PROFILE.code) {
+async function createProfile(api, trackName, code = PROFILE.code, extra = {}) {
     const [track] = (await api.post('/api/configuration/tracks/filter?page=0&size=1', {searchText: trackName})).content
     if (!track) {
         throw new Error(`La vía ${trackName} no sale en su lista`)
@@ -85,6 +90,7 @@ async function createProfile(api, trackName, code = PROFILE.code) {
         profileId: code, kp: PROFILE.kp, trackId: track.id,
         profileStatus: {id: status.id, code: status.code},
         cantilevers: [{cantileverType: {id: armType.id, code: armType.code}}],
+        ...extra,
     })
     return {track, profile}
 }
@@ -381,6 +387,75 @@ test('una vía con algo colgando no se borra, y «Borrar la vía entera» se la 
         // En el orden que el servicio acepta, por si la prueba se quedó a medias.
         await remove('profiles', created.profile)
         await remove('track-access-points', created.accessPoint)
+        await remove('tracks', created.track)
+        await remove('execution-packages', created.package)
+        await api.dispose()
+    }
+})
+
+test('el mapa cartográfico: una vía con tres postes con coordenadas se dibuja en las dos aplicaciones', async ({page, context, playwright}) => {
+    test.setTimeout(120_000)
+    const packageName = `E2E-GEP-${SUFFIX}`
+    const trackName = `E2E-GTR-${SUFFIX}`
+    const api = await apiAs(playwright, 'config.responsable')
+    const created = {profiles: []}
+    const remove = (path, entry) => (entry ? api.delete(`/api/configuration/${path}/${entry.id}`).catch(() => undefined) : undefined)
+    try {
+        // Un servicio anterior al mapa no tiene esta ruta: nada que recorrer.
+        const available = await api.get('/api/configuration/tracks/map?trackId=0').then(() => true, () => false)
+        test.skip(!available, 'mto-configuration no tiene todavía GET /tracks/map')
+
+        const [company] = await api.get('/api/configuration/business-entities')
+        created.package = await api.post('/api/configuration/execution-packages', {
+            name: packageName, companyId: company.id, length: 1000, startDate: '2026-01-01', endDate: '2026-12-31', initialPackage: false,
+            enabled: true, tracks: null, stations: null,
+        })
+        created.track = await api.post('/api/configuration/tracks', {
+            name: trackName, executionPackageId: created.package.id, stationIds: [], enabled: true, profiles: null,
+        })
+        // Tres postes seguidos, a unos 45 m uno de otro.
+        const poles = [['100.000', 41.1608, -8.6285], ['145.000', 41.1604, -8.6284], ['190.000', 41.16, -8.6283]]
+        for (const [index, [kp, latitude, longitude]] of poles.entries()) {
+            created.profiles.push((await createProfile(api, trackName, `E2E-G${index + 1}-${SUFFIX}`, {kp, latitude, longitude})).profile)
+        }
+        // El servicio las guarda y las devuelve como números.
+        expect(created.profiles[0]).toMatchObject({latitude: 41.1608, longitude: -8.6285})
+
+        await page.goto(`/infraestructura/mapa?executionPackageId=${created.package.id}`)
+        await signIn(page, 'config.responsable')
+        await expect(page.getByRole('heading', {name: 'Mapa', exact: true})).toBeVisible()
+        await expect(page.getByRole('region', {name: 'Mapa de la catenaria'})).toBeVisible()
+        const tracks = page.getByRole('list', {name: 'Vías'})
+        await expect(tracks.getByRole('listitem')).toHaveCount(1)
+        await expect(tracks.getByRole('listitem')).toContainText(trackName)
+        await expect(tracks.getByRole('listitem')).toContainText('3 de 3 postes')
+        await expect(page.getByLabel('Resumen del mapa')).toHaveText('1 vía · 3 de 3 postes situados')
+        // La línea de la vía está dibujada, y su fila la encuadra.
+        await expect(page.locator('.mto-geomap path.mto-geomap-line')).toHaveCount(1)
+        await tracks.getByRole('button').click()
+        // Un poste se busca desde la lista y abre su ficha, con sus coordenadas.
+        await page.getByRole('combobox', {name: 'Buscar un poste'}).click()
+        await page.getByRole('option', {name: new RegExp(`^E2E-G2-${SUFFIX}`)}).click()
+        await page.getByRole('region', {name: 'Mapa de la catenaria'}).getByRole('button', {name: 'Ficha', exact: true}).click()
+        const sheet = page.getByRole('dialog', {name: new RegExp(`^Perfil E2E-G2-${SUFFIX}`)})
+        await expect(sheet).toContainText('41.160400, -8.628400')
+        await sheet.getByRole('button', {name: 'Cerrar'}).last().click()
+
+        // El mismo mapa en el backoffice, en la misma ruta y con su paquete.
+        const [backoffice] = await Promise.all([
+            context.waitForEvent('page'),
+            page.getByRole('link', {name: 'Abrir en el backoffice'}).click(),
+        ])
+        await expect(backoffice.getByRole('region', {name: 'Mapa de la catenaria'})).toBeVisible(FIRST_VISIT)
+        expect(backoffice.url().startsWith(`${BACKOFFICE_URL}/infraestructura/mapa`)).toBe(true)
+        expect(backoffice.url()).toContain(`executionPackageId=${created.package.id}`)
+        await expect(backoffice.getByText(trackName, {exact: true}).first()).toBeVisible()
+        await expect(backoffice.getByText('3 de 3 postes', {exact: true})).toBeVisible()
+        await backoffice.close()
+    } finally {
+        for (const profile of created.profiles) {
+            await remove('profiles', profile)
+        }
         await remove('tracks', created.track)
         await remove('execution-packages', created.package)
         await api.dispose()

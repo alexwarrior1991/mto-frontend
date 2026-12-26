@@ -1,0 +1,12 @@
+#!/bin/sh
+# El origen de las teselas del mapa cartografico, para la CSP. El entrypoint de nginx carga los .envsh
+# (no los ejecuta), asi que lo que se exporta aqui llega a las plantillas. Va detras de
+# 10-mto-check-env.sh, que ya comprobo la forma de MTO_MAP_TILES_URL, y delante de las plantillas.
+#
+# Sin teselas queda vacio y img-src sale como siempre; con ellas, un espacio y su origen, y nada mas:
+# ni un comodin ni otro host.
+MTO_MAP_TILES_IMG_SRC=""
+if [ -n "${MTO_MAP_TILES_URL:-}" ]; then
+    MTO_MAP_TILES_IMG_SRC=" $(echo "$MTO_MAP_TILES_URL" | sed -E 's#^(https?://[^/]+)/.*$#\1#')"
+fi
+export MTO_MAP_TILES_IMG_SRC

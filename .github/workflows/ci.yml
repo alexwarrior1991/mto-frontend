@@ -139,6 +139,9 @@ jobs:
           grep -i '^content-security-policy:' /tmp/index.headers > /tmp/csp.txt
           grep -q "script-src 'self';" /tmp/csp.txt
           grep -q "connect-src 'self' http://localhost:8082/realms/mto/;" /tmp/csp.txt
+          echo "sin teselas, img-src es el de siempre"
+          grep -q "img-src 'self' data: blob:;" /tmp/csp.txt
+          grep -q '"mapTilesUrl":""' /tmp/config.json
 
           echo "cualquier ruta es la SPA"
           curl -fsS "$BASE/mantenimiento/ordenes/123" > /tmp/spa.html
@@ -167,6 +170,8 @@ jobs:
           docker run -d --name mto-frontend-mute --user 1000680000:0 -p 4201:8080 \
             -e MTO_OIDC_AUTHORITY=http://localhost:8082/realms/mto \
             -e MTO_GATEWAY_URL=http://$HOST_IP:9998 \
+            -e 'MTO_MAP_TILES_URL=https://tiles.example.org/{z}/{x}/{y}.png' \
+            -e 'MTO_MAP_TILES_ATTRIBUTION=© Mapas de ejemplo' \
             "$IMAGE"
           trap 'kill $MUTE_PID 2> /dev/null || true; docker logs mto-frontend-smoke || true; docker rm -f mto-frontend-smoke mto-frontend-mute > /dev/null 2>&1 || true' EXIT
           for i in $(seq 1 30); do
@@ -178,6 +183,13 @@ jobs:
           if [ "$RESULT" != "504 application/problem+json" ]; then echo "Respuesta: $RESULT"; docker logs mto-frontend-mute; exit 1; fi
           grep -q '"service":"mto-gateway"' /tmp/mute.json
           if grep -qi '^retry-after:' /tmp/mute.headers; then echo "El 504 no lleva Retry-After"; exit 1; fi
+
+          echo "con teselas, img-src admite su origen y config.json las dice"
+          curl -fsSI "http://localhost:4201/" > /tmp/tiles.headers
+          grep -i '^content-security-policy:' /tmp/tiles.headers > /tmp/tiles-csp.txt
+          grep -q "img-src 'self' data: blob: https://tiles.example.org;" /tmp/tiles-csp.txt
+          curl -fsS "http://localhost:4201/config.json" > /tmp/tiles-config.json
+          grep -q '"mapTilesUrl":"https://tiles.example.org/{z}/{x}/{y}.png"' /tmp/tiles-config.json
 
           echo "sin su configuracion no arranca"
           set +e

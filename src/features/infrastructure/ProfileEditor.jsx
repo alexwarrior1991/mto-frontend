@@ -6,7 +6,7 @@ import {formatQuantity} from '../../ui/format.js'
 import CantileverModal from './CantileverModal.jsx'
 import ChildrenTable from './ChildrenTable.jsx'
 import {
-    codeOf, KP_MESSAGE, KP_PATTERN, lovChange, lovListChange, lovListOptions, lovOptions, lovValue, lovValues,
+    codeOf, COORDINATES_VALIDATION, KP_MESSAGE, KP_PATTERN, lovChange, lovListChange, lovListOptions, lovOptions, lovValue, lovValues,
     optionalNumber, required, requiredText, toId, toNumber, toOption, toText,
 } from './formValues.js'
 import {MASTERS} from './masterResources.js'
@@ -67,6 +67,9 @@ const CATALOGUES = Object.freeze([
  *   anterior, disconnector): el servicio los ignora al escribir un perfil. El vínculo es de cada
  *   seccionador y se cambia en su editor (README_API.md §4).
  * - El orden en la vía lo fija la importación del maestro y vuelve como se leyó.
+ * - Las coordenadas del poste (latitud y longitud, WGS 84) son opcionales, las dos o ninguna, y viajan como
+ *   números JSON, con las mismas comprobaciones que las de un punto de acceso a la vía. Con ellas el poste sale
+ *   en el mapa (infraestructura/mapa).
  */
 export default function ProfileEditor({row, references, onClose}) {
     const catalogues = useCatalogues(CATALOGUES)
@@ -83,6 +86,8 @@ export default function ProfileEditor({row, references, onClose}) {
             ...Object.fromEntries(SINGLE_LOVS.map((lov) => [lov.field, lovValue(row?.[lov.field])])),
             ...Object.fromEntries(MULTI_LOVS.map((lov) => [lov.field, lovValues(row?.[lov.field])])),
             ...Object.fromEntries(MEASURES.map((measure) => [measure.field, toText(row?.[measure.field])])),
+            latitude: toText(row?.latitude),
+            longitude: toText(row?.longitude),
         },
         validate: {
             profileId: requiredText('El identificador es obligatorio', PROFILE_ID_MAX_LENGTH),
@@ -99,6 +104,7 @@ export default function ProfileEditor({row, references, onClose}) {
             trackId: required('La vía es obligatoria'),
             profileStatus: required('El estado es obligatorio'),
             ...Object.fromEntries(MEASURES.map((measure) => [measure.field, measure.validate])),
+            ...COORDINATES_VALIDATION,
         },
     })
 
@@ -110,6 +116,8 @@ export default function ProfileEditor({row, references, onClose}) {
             ...Object.fromEntries(SINGLE_LOVS.map((lov) => [lov.field, lovChange(row?.[lov.field], values[lov.field], catalogues[lov.path])])),
             ...Object.fromEntries(MULTI_LOVS.map((lov) => [lov.field, lovListChange(row?.[lov.field], values[lov.field], catalogues[lov.path])])),
             ...Object.fromEntries(MEASURES.map((measure) => [measure.field, toNumber(values[measure.field])])),
+            latitude: toNumber(values.latitude),
+            longitude: toNumber(values.longitude),
         }
         return masterBody(MASTERS.profiles.path, row ?? {}, changes, cantilevers.touched ? {cantilevers: cantilevers.items} : {})
     }
@@ -139,6 +147,8 @@ export default function ProfileEditor({row, references, onClose}) {
                 {MEASURES.map((measure) => (
                     <TextInput key={measure.field} label={measure.label} {...form.getInputProps(measure.field)}/>
                 ))}
+                <TextInput label="Latitud" description="Grados decimales (WGS 84)" {...form.getInputProps('latitude')}/>
+                <TextInput label="Longitud" description="Grados decimales (WGS 84)" {...form.getInputProps('longitude')}/>
             </SimpleGrid>
             <TextInput label="Seccionadores" readOnly value={disconnectorsText(disconnectorsOf(row))}
                        description="Los que cuelgan de este perfil, que pueden ser varios. Cada uno se vincula desde Seccionadores, en su editor."/>

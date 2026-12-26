@@ -10,6 +10,7 @@
     "infraestructura/seccionadores",
     "infraestructura/aisladores",
     "infraestructura/accesos",
+    "infraestructura/mapa",
     "trabajos",
     "usuarios",
     "usuarios/perfiles",

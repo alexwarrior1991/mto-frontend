@@ -1,8 +1,14 @@
 import {render, screen, waitFor, within} from '@testing-library/react'
 import {http, HttpResponse} from 'msw'
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {buildMenu} from '../app/navigation.js'
 import {P} from '../auth/permissions.js'
+import {labelSpot} from '../features/infrastructure/geoMap/geoMapLeaflet.js'
+import {
+    ACCESS_POINT_COLOR, boundsOf, buildGeoMapModel, DISABLED_OPACITY, groupThousands, TRACK_PALETTE, trackColor,
+} from '../features/infrastructure/geoMap/geoMapModel.js'
+import {NO_COORDINATES_NOTICE} from '../features/infrastructure/geoMap/GeoMapPage.jsx'
+import {limitConcurrency, MAX_PROGRESS_REQUESTS} from '../features/infrastructure/geoMap/useGeoMap.js'
 import {MASTER_HISTORY} from '../features/infrastructure/masterHistory.js'
 import {deleteWarning, MASTERS} from '../features/infrastructure/masterResources.js'
 import {
@@ -17,7 +23,7 @@ import {
     TOP, ZONE_HALF,
 } from '../features/infrastructure/schematicLayout.js'
 import {formatDateTime} from '../ui/format.js'
-import {renderRoute} from './render.jsx'
+import {renderRoute, TEST_CONFIG} from './render.jsx'
 import {server} from './server.js'
 import {loginAs, sessionWith} from './session.js'
 
@@ -32,6 +38,9 @@ import {loginAs, sessionWith} from './session.js'
  */
 
 const BASE = '/api/configuration'
+/** Un entorno con teselas: su atribución llega del /config.json. */
+const TEST_CONFIG_WITH_TILES = Object.freeze({...TEST_CONFIG,
+    mapTiles: {url: 'http://tiles.test/{z}/{x}/{y}.png', attribution: '© <i>Mapas</i>'}})
 const WRITER = [P.CONFIG_READ, P.CONFIG_WRITE]
 const MANAGER = [P.CONFIG_READ, P.CONFIG_WRITE, P.CONFIG_DELETE]
 
@@ -243,8 +252,9 @@ describe('el menú y las rutas', () => {
         serveGateway()
         const infrastructure = buildMenu(loginAs('config.lector')).find((item) => item.key === 'infraestructura')
         expect(infrastructure.children.map((child) => child.label)).toEqual(['Paquetes de ejecución', 'Estaciones', 'Vías',
-            'Perfiles', 'Seccionadores', 'Aisladores de sección', 'Accesos a vía'])
-        expect(infrastructure.children.at(-1).path).toBe('/infraestructura/accesos')
+            'Perfiles', 'Seccionadores', 'Aisladores de sección', 'Accesos a vía', 'Mapa'])
+        expect(infrastructure.children.at(-2).path).toBe('/infraestructura/accesos')
+        expect(infrastructure.children.at(-1).path).toBe('/infraestructura/mapa')
         expect(buildMenu(loginAs('almacen.lector')).some((item) => item.key === 'infraestructura')).toBe(false)
 
         renderRoute('/infraestructura/aisladores', {session: loginAs('config.lector')})
@@ -695,9 +705,71 @@ describe('los perfiles', () => {
             portal: null, returnSupport: null, supportType: null, assemblyConfiguration: null,
             sectionings: [], anchorages: [], sectioningFeedings: [],
             span: 47.97, heightCantileverSupport: null, poleGaugeLocation: null, railPoleDistance: null,
+            latitude: null, longitude: null,
             cantilevers: null,
         })
         expect(creates[0]).not.toHaveProperty('disconnector')
+    })
+
+    it('las coordenadas del poste: las dos o ninguna, en su rango y con seis decimales, y viajan como números', async () => {
+        const row = {...profileWithOneCantilever(), latitude: 41.160812, longitude: -8.628512}
+        serveGateway({profiles: [row]})
+        const updates = recordWrites('put', `${BASE}/profiles/7`, (body) => HttpResponse.json(body))
+        const {user} = await open('/infraestructura/perfiles', sessionWith(WRITER), 'Perfiles', 1)
+
+        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 0+012.345)'}))
+        const dialog = await screen.findByRole('dialog', {name: /Modificar/})
+        expect(within(dialog).getByRole('textbox', {name: 'Latitud'})).toHaveValue('41.160812')
+        expect(within(dialog).getByRole('textbox', {name: 'Longitud'})).toHaveValue('-8.628512')
+
+        // Una sin la otra: el error cae en la que falta, como el 400 del servicio.
+        await typeInto(user, dialog, 'Longitud', '')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('Con la latitud va también la longitud')).toBeInTheDocument()
+        await typeInto(user, dialog, 'Latitud', '')
+        await typeInto(user, dialog, 'Longitud', '-8.6')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('Con la longitud va también la latitud')).toBeInTheDocument()
+        // Su rango y su columna.
+        await typeInto(user, dialog, 'Latitud', '90.5')
+        await typeInto(user, dialog, 'Longitud', '-8.6285121')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('Entre -90 y 90')).toBeInTheDocument()
+        expect(within(dialog).getByText('Como mucho 6 decimales')).toBeInTheDocument()
+        await typeInto(user, dialog, 'Latitud', '41,16')
+        await typeInto(user, dialog, 'Longitud', '181')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        expect(await within(dialog).findByText('Un número con punto decimal, como 12.5')).toBeInTheDocument()
+        expect(within(dialog).getByText('Entre -180 y 180')).toBeInTheDocument()
+        expect(updates).toHaveLength(0)
+
+        await typeInto(user, dialog, 'Latitud', '41.2')
+        await typeInto(user, dialog, 'Longitud', '-8.61')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(updates).toHaveLength(1))
+        expect(updates[0]).toMatchObject({id: 7, versionNumber: 2, latitude: 41.2, longitude: -8.61, cantilevers: null})
+    })
+
+    it('vaciar las dos coordenadas las manda a null, y quien no las toca las devuelve como las leyó', async () => {
+        const row = {...profileWithOneCantilever(), latitude: 41.160812, longitude: -8.628512}
+        serveGateway({profiles: [row]})
+        const updates = recordWrites('put', `${BASE}/profiles/7`, (body) => HttpResponse.json(body))
+        const {user} = await open('/infraestructura/perfiles', sessionWith(WRITER), 'Perfiles', 1)
+
+        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 0+012.345)'}))
+        let dialog = await screen.findByRole('dialog', {name: /Modificar/})
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(updates).toHaveLength(1))
+        expect(updates[0]).toMatchObject({latitude: 41.160812, longitude: -8.628512})
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        await user.click(screen.getByRole('button', {name: 'Modificar P-007 (kp 0+012.345)'}))
+        dialog = await screen.findByRole('dialog', {name: /Modificar/})
+        await typeInto(user, dialog, 'Latitud', '')
+        await typeInto(user, dialog, 'Longitud', '')
+        await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
+        await waitFor(() => expect(updates).toHaveLength(2))
+        expect(updates[1]).toMatchObject({latitude: null, longitude: null})
     })
 
     it('un KP con letras no llega al servicio', async () => {
@@ -934,7 +1006,7 @@ describe('los perfiles', () => {
             disconnectors: [{id: 5, name: 'SEC-1'}, {id: 6, name: 'SEC-2'}],
             ...extra,
         })
-        const track = [detail(6, '17-1.19', '17473.500'), detail(7, '17-1.20', '17525.000'),
+        const track = [detail(6, '17-1.19', '17473.500'), detail(7, '17-1.20', '17525.000', {latitude: 41.160812, longitude: -8.6285}),
             detail(8, '17-1.21', '17580.000', {cantilevers: [], disconnectors: [], poleGaugeLocation: null})]
         serveGateway({profiles: [track[1]]})
         const sheets = []
@@ -968,7 +1040,7 @@ describe('los perfiles', () => {
         const facts = Object.fromEntries(cellsOrHeaders(within(dialog).getByRole('table', {name: 'Datos del perfil'})))
         expect(facts).toMatchObject({'Identificador': '17-1.20', 'KP': '17+525', 'Vía': 'VIA 1 (EP4)', 'Orden en la vía': '7',
             'Estado': 'OK · Correcto', 'Tipo de poste': 'PT1 · Poste tipo 1', 'Pórtico': '—', 'Seccionamientos': 'A/S',
-            'Seccionadores en el poste': 'SEC-1, SEC-2'})
+            'Seccionadores en el poste': 'SEC-1, SEC-2', 'Coordenadas': '41.160812, -8.628500'})
         expect(Object.fromEntries(cellsOrHeaders(within(dialog).getByRole('table', {name: 'Medidas'})))).toEqual({
             'Vano hasta el siguiente': '47.97 m', 'Distancia del eje de la vía al poste': '2500 mm',
             'Desnivel del carril a la base del soporte': '550 mm', 'Altura del soporte de la ménsula': '6000 mm'})
@@ -984,6 +1056,8 @@ describe('los perfiles', () => {
         expect(last).toHaveTextContent('Perfil 3 de 3 de la vía')
         expect(within(last).getByRole('button', {name: 'Perfil siguiente'})).toBeDisabled()
         expect(within(last).getByText('Este perfil no tiene ménsulas.')).toBeInTheDocument()
+        // Sin coordenadas, una raya.
+        expect(Object.fromEntries(cellsOrHeaders(within(last).getByRole('table', {name: 'Datos del perfil'})))).toMatchObject({'Coordenadas': '—'})
         // Sin la distancia al poste, se dibuja con la típica y sin su cota.
         expect(within(last).getByRole('img').querySelector('[data-dim="gauge"]')).toBeNull()
         await user.keyboard('{ArrowLeft}')
@@ -2392,5 +2466,483 @@ describe('el esquema de una vía', () => {
         const svg = container.querySelector('svg')
         expect([...svg.querySelectorAll('[data-row="heights"]')].map((text) => text.textContent)).toEqual(['Alt. 5.3 m', 'Alt. 5.3 / 5.45 m'])
         expect([...svg.querySelectorAll('[data-row="staggers"]')].map((text) => text.textContent)).toEqual(['Desc. -25 cm', 'Desc. +25 / -10 cm'])
+    })
+})
+
+describe('el mapa cartográfico de la catenaria', () => {
+    const pole = (id, code, kp, latitude, longitude, extra = {}) => ({id, code, kp, latitude, longitude, enabled: true, index: id % 100, joinsPrevious: true, ...extra})
+
+    /** Lo que responde GET /tracks/map: dos vías con postes, una sin ninguno situado y un acceso. */
+    function geoMap() {
+        return {
+            profiles: 2400, located: 7,
+            tracks: [
+                {
+                    id: 3, name: 'VIA 1', enabled: true, executionPackageId: 100, executionPackageName: 'EP4', profiles: 5, located: 4,
+                    poles: [
+                        pole(101, 'P-01', '17525.000', 41.1608, -8.6285, {poleType: 'HEB 200', joinsPrevious: false, index: 0}),
+                        pole(102, 'P-02', '17570.000', 41.1604, -8.6283, {index: 1}),
+                        pole(104, 'P-04', '17660.000', 41.1596, -8.6279, {index: 3, enabled: false}),
+                        // Un salto de más de 1.500 m: la línea se corta.
+                        pole(105, 'P-05', '19900.000', 41.1396, -8.6179, {index: 4, joinsPrevious: false}),
+                    ],
+                },
+                {id: 5, name: 'VIA MUERTA', enabled: false, executionPackageId: 100, executionPackageName: 'EP4', profiles: 12, located: 0, poles: []},
+                {
+                    id: 4, name: 'VIA 2', enabled: true, executionPackageId: 100, executionPackageName: 'EP4', profiles: 3, located: 3,
+                    poles: [
+                        pole(201, 'Q-01', '100.000', 41.1708, -8.6385, {joinsPrevious: false, index: 0}),
+                        pole(202, 'Q-02', '150.000', 41.1704, -8.6383, {index: 1}),
+                        pole(203, 'Q-03', '200.000', 41.1700, -8.6381, {index: 2}),
+                    ],
+                },
+            ],
+            accessPoints: [{id: 9, name: 'PN km 0+900', kind: 'PREPARED_ACCESS', trackId: 3, trackName: 'VIA 1', kp: '900.100',
+                latitude: 41.15, longitude: -8.61, enabled: true}],
+        }
+    }
+
+    /** El mapa de producción de una vía: sus postes por código y sus vanos por su puesto. */
+    function production(codes, poleStates, spanStates, ratio = 0.5) {
+        return {
+            trackId: 3, ratio,
+            poles: codes.map((code, index) => ({id: `e${index}`, code, kp: 0, state: poleStates[index]})),
+            spans: spanStates.map((state, index) => ({index, lengthM: 45, state, wireRuns: []})),
+        }
+    }
+
+    const STATES = {DONE: {label: 'Hecho', color: '#2b8a3e'}, IN_PROGRESS: {label: 'En curso', color: '#e67700'},
+        PENDING: {label: 'Pendiente', color: '#adb5bd'}}
+    const NO_STATE = {label: 'Sin datos de obra', color: '#ced4da', border: '#868e96'}
+    const kpText = (kp) => `kp:${Number(kp)}`
+
+    describe('las cuentas puras del modelo', () => {
+        it('por vía: un color por vía en el orden de la respuesta, los tramos que corta el servicio y las que no tienen coordenadas al final', () => {
+            const model = buildGeoMapModel(geoMap(), {formatKp: kpText, accessPointKindLabel: () => 'Acceso preparado',
+                productionMapHref: (trackId, packageId) => `/produccion/mapa?executionPackageId=${packageId}&trackId=${trackId}`})
+
+            expect(model.colorBy).toBe('track')
+            expect(model.empty).toBe(false)
+            // Los totales son los del servicio, con los miles con punto.
+            expect(model.summary).toBe('3 vías · 7 de 2.400 postes situados')
+            // La que no tiene ningún poste situado va al final, pero conserva el color de su puesto en la respuesta.
+            expect(model.tracks.map((track) => [track.name, track.color, track.countText])).toEqual([
+                ['VIA 1', TRACK_PALETTE[0], '4 de 5 postes'], ['VIA 2', TRACK_PALETTE[2], '3 de 3 postes'], ['VIA MUERTA', TRACK_PALETTE[1], 'Sin coordenadas']])
+            expect(model.tracks[2]).toMatchObject({hasCoordinates: false, segments: [], poles: [], bounds: null, productionMapHref: null, progressText: null})
+
+            // La línea une cada poste con el anterior solo si lo dice joinsPrevious: aquí, un tramo de tres y un poste suelto.
+            const [first] = model.tracks
+            expect(first.segments).toEqual([{color: TRACK_PALETTE[0], dashed: false, points: [[41.1608, -8.6285], [41.1604, -8.6283], [41.1596, -8.6279]]}])
+            expect(model.tracks[1].segments[0].points).toHaveLength(3)
+
+            // Cada poste, con su tooltip y su popup ya compuestos.
+            expect(first.poles[0]).toMatchObject({id: 101, trackId: 3, executionPackageId: 100, code: 'P-01', lat: 41.1608, lng: -8.6285,
+                color: TRACK_PALETTE[0], border: '#ffffff', opacity: 1, tooltip: 'P-01 · kp:17525 · VIA 1'})
+            expect(first.poles[0].popup).toEqual({
+                title: 'P-01', note: null, productionMapHref: '/produccion/mapa?executionPackageId=100&trackId=3',
+                rows: [['Código', 'P-01'], ['KP', 'kp:17525'], ['Vía', 'VIA 1'], ['Paquete', 'EP4'], ['Tipo de poste', 'HEB 200'],
+                    ['Latitud', '41.160800'], ['Longitud', '-8.628500']],
+            })
+            // Sin tipo de poste, una raya; uno desactivado, con el relleno al 35 % y dicho en su popup.
+            expect(first.poles[1].popup.rows[4]).toEqual(['Tipo de poste', '—'])
+            expect(first.poles[2]).toMatchObject({opacity: DISABLED_OPACITY, enabled: false})
+            expect(first.poles[2].popup.note).toBe('Desactivado en el maestro')
+
+            expect(model.accessPoints).toEqual([{id: 9, trackId: 3, lat: 41.15, lng: -8.61, enabled: true, color: ACCESS_POINT_COLOR,
+                tooltip: 'PN km 0+900 · Acceso preparado'}])
+            expect(model.legend.map((entry) => [entry.kind, entry.label])).toEqual([
+                ['line', 'Catenaria (un color por vía)'], ['pole', 'Poste'], ['access', 'Acceso a vía']])
+            // Los límites, de todos los postes y de cada vía.
+            expect(model.bounds).toEqual([[41.1396, -8.6385], [41.1708, -8.6179]])
+            expect(first.bounds).toEqual([[41.1396, -8.6285], [41.1608, -8.6179]])
+            // El modelo es plano: pasa por JSON sin perder nada.
+            expect(JSON.parse(JSON.stringify(model))).toEqual(model)
+        })
+
+        it('la paleta se repite en ciclo, y los miles llevan punto', () => {
+            expect(TRACK_PALETTE).toEqual(['#1b7f5c', '#1c7ed6', '#e8590c', '#9c36b5', '#e03131', '#0c8599', '#f08c00', '#5f3dc4', '#2b8a3e', '#c2255c'])
+            expect(trackColor(10)).toBe(TRACK_PALETTE[0])
+            expect(trackColor(23)).toBe(TRACK_PALETTE[3])
+            expect([groupThousands(873), groupThousands(2400), groupThousands(12839), groupThousands(1234567)]).toEqual(['873', '2.400', '12.839', '1.234.567'])
+            expect(boundsOf([])).toBeNull()
+            expect(buildGeoMapModel({profiles: 1, located: 1, tracks: [{id: 1, name: 'A', profiles: 1, located: 1,
+                poles: [pole(1, 'P', '0', 1, 2)]}]}).summary).toBe('1 vía · 1 de 1 poste situado')
+        })
+
+        it('sin ningún poste situado, o sin respuesta, no hay nada que dibujar', () => {
+            const none = buildGeoMapModel({profiles: 12, located: 0, tracks: [geoMap().tracks[1]], accessPoints: []})
+            expect(none).toMatchObject({empty: true, bounds: null, summary: '1 vía · 0 de 12 postes situados'})
+            expect(none.tracks[0].countText).toBe('Sin coordenadas')
+            expect(buildGeoMapModel(null)).toMatchObject({empty: true, tracks: [], accessPoints: [], bounds: null, summary: '0 vías · 0 de 0 postes situados'})
+            expect(buildGeoMapModel({tracks: []}).empty).toBe(true)
+            // Lo que llega sin coordenadas legibles no se dibuja.
+            const broken = buildGeoMapModel({tracks: [{id: 1, name: 'A', profiles: 2, poles: [pole(1, 'P', '0', null, 2), pole(2, 'Q', '0', 'x', 2)]}],
+                accessPoints: [{id: 1, name: 'X', latitude: null, longitude: 3}]})
+            expect(broken).toMatchObject({empty: true, accessPoints: []})
+        })
+
+        it('por avance: el poste toma el estado del de producción con su mismo código, y el tramo, el del vano entre esos dos códigos', () => {
+            // En producción hay un poste más (P-03, sin coordenadas aquí) entre P-02 y P-04.
+            const map = production(['P-01', 'P-02', 'P-03', 'P-04', 'P-05'], ['DONE', 'IN_PROGRESS', 'DONE', 'PENDING', 'DE_MAÑANA'],
+                ['DONE', 'IN_PROGRESS', 'PENDING', null], 0.4731)
+            const model = buildGeoMapModel(geoMap(), {
+                colorBy: 'progress', states: STATES, noState: NO_STATE, formatKp: kpText, formatRatio: (ratio) => `${(ratio * 100).toFixed(2)} %`,
+                progress: {3: {status: 'ready', map}, 4: {status: 'error'}},
+            })
+            const [first, second] = model.tracks
+
+            expect(model.colorBy).toBe('progress')
+            expect(first.poles.map((item) => [item.code, item.color, item.border])).toEqual([
+                ['P-01', '#2b8a3e', '#ffffff'], ['P-02', '#e67700', '#ffffff'], ['P-04', '#adb5bd', '#ffffff'],
+                // Un estado que esta aplicación no conoce no casa: hueco, con el borde gris.
+                ['P-05', '#ffffff', '#868e96']])
+            expect(first.poles[0].popup.rows.at(-1)).toEqual(['Estado de obra', 'Hecho'])
+            expect(first.poles[3].popup.rows.at(-1)).toEqual(['Estado de obra', 'Sin datos de obra'])
+            // P-01–P-02 es el vano 0 de producción (hecho). P-02–P-04 no son seguidos allí: no casa, gris a trazos.
+            expect(first.segments).toEqual([
+                {color: '#2b8a3e', dashed: false, points: [[41.1608, -8.6285], [41.1604, -8.6283]]},
+                {color: '#868e96', dashed: true, points: [[41.1604, -8.6283], [41.1596, -8.6279]]},
+            ])
+            expect(first).toMatchObject({progressText: '47.31 %', progressStatus: 'ready', color: '#e67700'})
+
+            // La que falló se queda en gris y lo dice su fila; la que no tiene postes no pide nada.
+            expect(second).toMatchObject({progressText: 'Sin datos de obra', progressStatus: 'error', color: '#ced4da'})
+            expect(second.segments).toEqual([{color: '#ced4da', dashed: false, points: [[41.1708, -8.6385], [41.1704, -8.6383], [41.17, -8.6381]]}])
+            expect(second.poles.every((item) => item.color === '#ced4da' && item.border === '#ffffff')).toBe(true)
+            expect(model.tracks[2]).toMatchObject({progressText: null, progressStatus: null})
+            expect(model.legend.map((entry) => [entry.label, entry.colors[0], entry.dashed ?? null])).toEqual([
+                ['Hecho', '#2b8a3e', false], ['En curso', '#e67700', false], ['Pendiente', '#adb5bd', false],
+                ['Sin datos de obra', '#868e96', true], ['Acceso a vía', ACCESS_POINT_COLOR, null]])
+        })
+
+        it('por avance: un vano sin cantón va a trazos, los tramos seguidos del mismo estado se funden y mientras llega todo va en gris', () => {
+            const response = {tracks: [{id: 4, name: 'VIA 2', profiles: 4, located: 4, poles: [
+                pole(1, 'A', '0', 1, 1, {joinsPrevious: false}), pole(2, 'B', '40', 1.001, 1), pole(3, 'C', '80', 1.002, 1), pole(4, 'D', '120', 1.003, 1)]}]}
+            const options = {colorBy: 'progress', states: STATES, noState: NO_STATE}
+
+            const loading = buildGeoMapModel(response, options).tracks[0]
+            expect(loading).toMatchObject({progressText: 'Cargando…', progressStatus: 'loading', color: '#ced4da'})
+            expect(loading.segments).toEqual([{color: '#ced4da', dashed: false, points: [[1, 1], [1.001, 1], [1.002, 1], [1.003, 1]]}])
+            expect(loading.poles[0].popup.rows.at(-1)).toEqual(['Estado de obra', 'Cargando…'])
+
+            const ready = buildGeoMapModel(response, {...options,
+                progress: {4: {status: 'ready', map: production(['A', 'B', 'C', 'D'], ['DONE', 'DONE', 'DONE', null], ['DONE', 'DONE', null], 1)}}}).tracks[0]
+            expect(ready.segments).toEqual([
+                {color: '#2b8a3e', dashed: false, points: [[1, 1], [1.001, 1], [1.002, 1]]},
+                {color: '#868e96', dashed: true, points: [[1.002, 1], [1.003, 1]]},
+            ])
+            // Un poste de producción sin estado (nada que hacer) tampoco casa.
+            expect(ready.poles[3]).toMatchObject({color: '#ffffff', border: '#868e96'})
+            expect(ready.color).toBe('#2b8a3e')
+
+            // El mismo código dos veces en una vía: casa el de su mismo KP, y el vano, el que tiene detrás al siguiente.
+            const twice = {tracks: [{id: 4, name: 'VIA 2', profiles: 2, located: 2, poles: [
+                pole(1, 'A', '500', 1, 1, {joinsPrevious: false}), pole(2, 'B', '540', 1.001, 1)]}]}
+            const map = {ratio: 0, poles: [{code: 'A', kp: 100, state: 'DONE'}, {code: 'X', kp: 140, state: 'DONE'}, {code: 'A', kp: 500, state: 'PENDING'},
+                {code: 'B', kp: 540, state: 'PENDING'}], spans: [{index: 0, state: 'DONE'}, {index: 1, state: 'DONE'}, {index: 2, state: 'IN_PROGRESS'}]}
+            const repeated = buildGeoMapModel(twice, {...options, progress: {4: {status: 'ready', map}}}).tracks[0]
+            expect(repeated.poles[0].color).toBe('#adb5bd')
+            expect(repeated.segments[0].color).toBe('#e67700')
+            expect(repeated).toMatchObject({progressText: '0 %', color: '#adb5bd'})
+        })
+
+        it('una etiqueta se pone donde no pisa a otra ni a un poste: encima, debajo, a un lado, o no se pone', () => {
+            const point = {x: 100, y: 100}
+            const obstacle = (x, y) => ({x, y, width: 10, height: 10})
+            const [top, bottom, east, west] = [obstacle(95, 78), obstacle(95, 112), obstacle(112, 95), obstacle(78, 95)]
+            const above = labelSpot(point, 'P-01', [])
+            expect(above.box.y + above.box.height).toBeLessThan(point.y)
+            expect(above.box.x + above.box.width / 2).toBe(point.x)
+            const below = labelSpot(point, 'P-01', [top])
+            expect(below.box.y).toBeGreaterThan(point.y)
+            const right = labelSpot(point, 'P-01', [top, bottom])
+            expect(right.box.x).toBeGreaterThan(point.x)
+            const left = labelSpot(point, 'P-01', [top, bottom, east])
+            expect(left.box.x + left.box.width).toBeLessThan(point.x)
+            expect(labelSpot(point, 'P-01', [top, bottom, east, west])).toBeNull()
+            // El ancla lleva la etiqueta a su caja desde el punto del poste, y el ancho sale de sus caracteres.
+            expect([point.x - above.anchor[0], point.y - above.anchor[1]]).toEqual([above.box.x, above.box.y])
+            expect(labelSpot(point, 'P-0001-LARGO', []).width).toBeGreaterThan(above.width)
+        })
+
+        it('las peticiones de avance van de cuatro en cuatro, en su orden, y una cancelada antes de su turno no llega a salir', async () => {
+            expect(MAX_PROGRESS_REQUESTS).toBe(4)
+            const turn = limitConcurrency(2)
+            const started = []
+            const gates = []
+            const task = (name) => () => new Promise((resolve) => {
+                started.push(name)
+                gates.push(() => resolve(name))
+            })
+            const cancelled = new AbortController()
+            const results = [turn(task('a')), turn(task('b')), turn(task('c'), {signal: cancelled.signal}), turn(task('d'))]
+            await Promise.resolve()
+            await Promise.resolve()
+            expect(started).toEqual(['a', 'b'])
+
+            cancelled.abort()
+            gates[0]()
+            await expect(results[0]).resolves.toBe('a')
+            await expect(results[2]).rejects.toThrow()
+            await waitFor(() => expect(started).toEqual(['a', 'b', 'd']))
+            gates[1]()
+            gates[2]()
+            await expect(Promise.all([results[1], results[3]])).resolves.toEqual(['b', 'd'])
+        })
+    })
+
+    describe('infraestructura/mapa', () => {
+        /** jsdom no da tamaño a nada: el mapa de Leaflet necesita el de su contenedor. */
+        function giveSizeToTheMap() {
+            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900)
+            vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+        }
+
+        function serveMap(respond = () => HttpResponse.json(geoMap())) {
+            const requests = []
+            server.use(http.get(`${BASE}/tracks/map`, ({request}) => {
+                const url = new URL(request.url)
+                requests.push(url)
+                return respond(url)
+            }))
+            return requests
+        }
+
+        function trackRows() {
+            return within(screen.getByRole('list', {name: 'Vías'})).getAllByRole('listitem').map((item) => item.textContent)
+        }
+
+        it('está en el menú de quien lee la configuración, dibuja la selección y dice cada vía con sus postes situados', async () => {
+            giveSizeToTheMap()
+            serveGateway()
+            const requests = serveMap()
+            renderRoute('/infraestructura/mapa', {session: loginAs('config.lector')})
+
+            expect(await screen.findByRole('heading', {name: 'Mapa'})).toBeInTheDocument()
+            const region = await screen.findByRole('region', {name: 'Mapa de la catenaria'})
+            await waitFor(() => expect(document.title).toBe('Mapa · MTO'))
+            // Sin elegir nada, toda la obra: la llamada no lleva filtros.
+            expect(requests).toHaveLength(1)
+            expect(requests[0].search).toBe('')
+
+            expect(screen.getByLabelText('Resumen del mapa')).toHaveTextContent('3 vías · 7 de 2.400 postes situados')
+            // Las que no tienen ningún poste situado, al final y sin botón.
+            expect(trackRows()).toEqual(['VIA 1EP44 de 5 postes', 'VIA 2EP43 de 3 postes', 'VIA MUERTAEP4Sin coordenadas'])
+            const list = screen.getByRole('list', {name: 'Vías'})
+            expect(within(list).getAllByRole('button').map((button) => button.textContent)).toEqual(['VIA 1EP44 de 5 postes', 'VIA 2EP43 de 3 postes'])
+
+            // El mapa: un tramo por vía (su línea blanca debajo y la de color encima) y la leyenda, todo como texto.
+            await waitFor(() => expect(region.querySelectorAll('path.mto-geomap-line')).toHaveLength(2))
+            expect([...region.querySelectorAll('path.mto-geomap-line')].map((line) => line.getAttribute('stroke'))).toEqual([TRACK_PALETTE[0], TRACK_PALETTE[2]])
+            const legend = within(region).getByRole('group', {name: 'Leyenda'})
+            expect(legend).toHaveTextContent('Catenaria (un color por vía)')
+            expect(legend).toHaveTextContent('Acceso a vía')
+            // Sin production-read no hay «Avance» ni enlaces al mapa de producción.
+            expect(screen.queryByRole('radio', {name: 'Avance'})).not.toBeInTheDocument()
+            expect(screen.queryByRole('link', {name: /Mapa de producción/})).not.toBeInTheDocument()
+            // Sin teselas configuradas, fondo liso: no se pide ninguna imagen.
+            expect(region.querySelector('img')).toBeNull()
+
+            expect(buildMenu(loginAs('almacen.lector')).some((item) => item.key === 'infraestructura')).toBe(false)
+        })
+
+        it('sin config-read no se abre', async () => {
+            renderRoute('/infraestructura/mapa', {session: loginAs('almacen.lector')})
+            expect(await screen.findByText(/No tienes permiso/)).toBeInTheDocument()
+        })
+
+        it('el paquete y las vías viajan en la llamada y en la URL, y cambiar de paquete olvida las vías', async () => {
+            giveSizeToTheMap()
+            const second = {id: 200, name: 'EP5', companyId: 1, enabled: true, tracks: null, stations: null, versionNumber: 1}
+            serveGateway({packages: [...PACKAGES, second],
+                tracks: [...threeTracks(), {id: 9, name: 'VIA 9', enabled: true, executionPackageId: 200, stationIds: [], profiles: null, versionNumber: 1}]})
+            const requests = serveMap()
+            const {user, router} = renderRoute('/infraestructura/mapa?executionPackageId=100&trackId=3,4', {session: loginAs('config.lector')})
+
+            await screen.findByRole('region', {name: 'Mapa de la catenaria'})
+            expect(requests[0].search).toBe('?executionPackageId=100&trackId=3&trackId=4')
+            await waitFor(() => expect(screen.getByRole('combobox', {name: 'Paquete'})).toHaveValue('EP4'))
+
+            // «Vías» solo ofrece las del paquete elegido.
+            await user.click(screen.getByRole('combobox', {name: 'Vías'}))
+            const options = (await screen.findAllByRole('option')).map((option) => option.textContent)
+            expect(options).toEqual(expect.arrayContaining(['VIA 1 (EP4)', 'VIA 2 (EP4)', 'VIA MUERTA (EP4)']))
+            expect(options).not.toContain('VIA 9 (EP5)')
+            await user.click(screen.getByRole('option', {name: 'VIA MUERTA (EP4)'}))
+            await waitFor(() => expect(router.state.location.search).toBe('?executionPackageId=100&trackId=3%2C4%2C5'))
+            await waitFor(() => expect(requests.at(-1).search).toBe('?executionPackageId=100&trackId=3&trackId=4&trackId=5'))
+
+            await user.click(screen.getByRole('combobox', {name: 'Paquete'}))
+            await user.click(await screen.findByRole('option', {name: 'EP5'}))
+            await waitFor(() => expect(router.state.location.search).toBe('?executionPackageId=200'))
+            await waitFor(() => expect(requests.at(-1).search).toBe('?executionPackageId=200'))
+
+            const before = requests.length
+            await user.click(screen.getByRole('button', {name: 'Actualizar'}))
+            await waitFor(() => expect(requests.length).toBe(before + 1))
+        })
+
+        it('sin ningún poste situado no hay mapa, sino el aviso; y la lista dice cuáles faltan', async () => {
+            serveGateway()
+            serveMap(() => HttpResponse.json({profiles: 12, located: 0, tracks: [geoMap().tracks[1]], accessPoints: []}))
+            renderRoute('/infraestructura/mapa', {session: loginAs('config.lector')})
+
+            expect(await screen.findByText(NO_COORDINATES_NOTICE)).toBeInTheDocument()
+            expect(NO_COORDINATES_NOTICE).toBe('Ningún poste de esta selección tiene coordenadas todavía. Se ponen en Infraestructura > Perfiles '
+                + '(latitud y longitud) o al importar el maestro.')
+            expect(screen.queryByRole('region', {name: 'Mapa de la catenaria'})).not.toBeInTheDocument()
+            expect(screen.getByLabelText('Resumen del mapa')).toHaveTextContent('1 vía · 0 de 12 postes situados')
+            expect(trackRows()).toEqual(['VIA MUERTAEP4Sin coordenadas'])
+            expect(screen.getByRole('button', {name: 'Ajustar'})).toBeDisabled()
+            expect(screen.queryByRole('textbox', {name: 'Buscar un poste'})).not.toBeInTheDocument()
+        })
+
+        it('si el mapa no llega se dice en su sitio, con «Reintentar»', async () => {
+            giveSizeToTheMap()
+            serveGateway()
+            let fail = true
+            const requests = serveMap(() => (fail ? problem(500, {title: 'Error', status: 500, code: 'SYS-001', traceId: 't-map'}) : HttpResponse.json(geoMap())))
+            const {user} = renderRoute('/infraestructura/mapa', {session: loginAs('config.lector')})
+
+            expect(await screen.findByText(/No se ha podido leer el mapa/)).toBeInTheDocument()
+            fail = false
+            await user.click(screen.getByRole('button', {name: 'Reintentar'}))
+            expect(await screen.findByRole('region', {name: 'Mapa de la catenaria'})).toBeInTheDocument()
+            expect(requests).toHaveLength(2)
+        })
+
+        it('«Avance» solo existe con production-read: pide el mapa de producción de cada vía con postes y dice su porcentaje', async () => {
+            giveSizeToTheMap()
+            serveGateway()
+            serveMap()
+            const asked = []
+            server.use(http.get('/api/production/tracks/:trackId/map', ({params}) => {
+                asked.push(Number(params.trackId))
+                // La VIA 2 falla: se queda en gris y lo dice su fila, sin aviso aparte.
+                return Number(params.trackId) === 4
+                    ? HttpResponse.json({status: 500, error: 'x', message: 'boom', errorCode: 'APP-500'}, {status: 500})
+                    : HttpResponse.json(production(['P-01', 'P-02', 'P-04', 'P-05'], ['DONE', 'DONE', 'PENDING', 'PENDING'], ['DONE', 'IN_PROGRESS', null], 0.4731))
+            }))
+
+            // Un rol de realm que se llame igual no lo da, y color=progress en la URL no pide nada.
+            const reader = renderRoute('/infraestructura/mapa?color=progress', {session: sessionWith([P.CONFIG_READ], {realmRoles: ['production-read']})})
+            await screen.findByRole('region', {name: 'Mapa de la catenaria'})
+            expect(screen.queryByRole('radio', {name: 'Avance'})).not.toBeInTheDocument()
+            expect(asked).toEqual([])
+            reader.unmount()
+
+            const {user, router} = renderRoute('/infraestructura/mapa?executionPackageId=100', {session: sessionWith([P.CONFIG_READ, P.PRODUCTION_READ])})
+            const region = await screen.findByRole('region', {name: 'Mapa de la catenaria'})
+            expect(screen.getByRole('radio', {name: 'Por vía'})).toBeChecked()
+            expect(asked).toEqual([])
+            // Con production-read, cada vía con postes enlaza a su mapa de producción, con su paquete.
+            expect(screen.getByRole('link', {name: 'Mapa de producción de VIA 1'})).toHaveAttribute('href', '/produccion/mapa?executionPackageId=100&trackId=3')
+            expect(screen.queryByRole('link', {name: 'Mapa de producción de VIA MUERTA'})).not.toBeInTheDocument()
+
+            await user.click(screen.getByRole('radio', {name: 'Avance'}))
+            await waitFor(() => expect(router.state.location.search).toBe('?executionPackageId=100&color=progress'))
+            // Solo las vías con algún poste situado, una petición cada una.
+            await waitFor(() => expect([...asked].sort()).toEqual([3, 4]))
+            await waitFor(() => expect(trackRows()).toEqual(['VIA 1EP44 de 5 postes47.31 %', 'VIA 2EP43 de 3 postesSin datos de obra',
+                'VIA MUERTAEP4Sin coordenadas']))
+            expect(screen.queryByText(/boom/)).not.toBeInTheDocument()
+            const legend = within(region).getByRole('group', {name: 'Leyenda'})
+            for (const label of ['Hecho', 'En curso', 'Pendiente', 'Sin datos de obra', 'Acceso a vía']) {
+                expect(legend).toHaveTextContent(label)
+            }
+            // La VIA 1: su primer vano hecho, el segundo en curso; la VIA 2, en gris.
+            await waitFor(() => expect([...region.querySelectorAll('path.mto-geomap-line')].map((line) => line.getAttribute('stroke')))
+                .toEqual(['#2b8a3e', '#e67700', '#ced4da']))
+
+            await user.click(screen.getByRole('radio', {name: 'Por vía'}))
+            await waitFor(() => expect(router.state.location.search).toBe('?executionPackageId=100'))
+        })
+
+        it('un poste se busca desde la lista con el teclado: su popup da su ficha y su mapa de producción', async () => {
+            giveSizeToTheMap()
+            serveGateway()
+            serveMap()
+            const sheets = []
+            server.use(http.get(`${BASE}/profiles/:id/sheet`, ({params}) => {
+                sheets.push(Number(params.id))
+                return HttpResponse.json({profile: {id: 102, profileId: 'P-02', kp: '17570.000', trackId: 3, cantilevers: [], latitude: 41.1604, longitude: -8.6283},
+                    position: 2, count: 5, previous: null, next: null})
+            }))
+            server.use(http.get('/api/production/progress/tracks', () => HttpResponse.json([])),
+                http.get('/api/production/tracks/:trackId/map', () => HttpResponse.json({status: 404, error: 'x', errorCode: 'HTTP-404'}, {status: 404})))
+            const {user, router} = renderRoute('/infraestructura/mapa', {session: sessionWith([P.CONFIG_READ, P.PRODUCTION_READ])})
+            const region = await screen.findByRole('region', {name: 'Mapa de la catenaria'})
+
+            await user.click(screen.getByRole('combobox', {name: 'Buscar un poste'}))
+            await user.click(await screen.findByRole('option', {name: 'P-02 · 17+570 · VIA 1'}))
+
+            // El popup, construido con nodos: sus datos como texto y sus dos acciones.
+            const popup = await waitFor(() => {
+                const element = region.querySelector('.mto-geomap-popup-body')
+                expect(element).not.toBeNull()
+                return element
+            })
+            expect([...popup.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Código', 'KP', 'Vía', 'Paquete', 'Tipo de poste', 'Latitud', 'Longitud'])
+            expect([...popup.querySelectorAll('dd')].map((detail) => detail.textContent)).toEqual(['P-02', '17+570', 'VIA 1', 'EP4', '—', '41.160400', '-8.628300'])
+            const sheetButton = within(popup).getByRole('button', {name: 'Ficha'})
+            expect(sheetButton).toHaveFocus()
+            expect(within(popup).getByRole('link', {name: 'Mapa de producción'})).toHaveAttribute('href', '/produccion/mapa?executionPackageId=100&trackId=3')
+
+            // «Ficha» avisa a la página, que abre la ficha del perfil que ya existe, por su id.
+            await user.click(sheetButton)
+            expect(await screen.findByRole('dialog', {name: 'Perfil P-02 · KP 17+570'})).toBeInTheDocument()
+            expect(sheets).toEqual([102])
+            expect(Object.fromEntries(cellsOrHeaders(within(screen.getByRole('dialog')).getByRole('table', {name: 'Datos del perfil'}))))
+                .toMatchObject({'Coordenadas': '41.160400, -8.628300'})
+            await user.click(within(screen.getByRole('dialog')).getAllByRole('button', {name: 'Cerrar'}).at(-1))
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+            // «Mapa de producción» lleva al de su vía, con su paquete.
+            await user.click(screen.getByRole('combobox', {name: 'Buscar un poste'}))
+            await user.click(await screen.findByRole('option', {name: 'P-02 · 17+570 · VIA 1'}))
+            await user.click(await within(region).findByRole('link', {name: 'Mapa de producción'}))
+            await waitFor(() => expect(router.state.location.pathname).toBe('/produccion/mapa'))
+            expect(router.state.location.search).toBe('?executionPackageId=100&trackId=3')
+        })
+
+        it('lo que manda el servicio se pinta como texto, nunca como HTML; y la lista resalta y encuadra con el teclado', async () => {
+            giveSizeToTheMap()
+            serveGateway()
+            const evil = geoMap()
+            evil.tracks[0].name = '<img src=x onerror=alert(1)>'
+            evil.tracks[0].poles[0].code = '<b>P-01</b>'
+            evil.accessPoints[0].name = '<script>alert(2)</script>'
+            serveMap(() => HttpResponse.json(evil))
+            const {user} = renderRoute('/infraestructura/mapa', {session: loginAs('config.lector'),
+                config: {...TEST_CONFIG_WITH_TILES}})
+            const region = await screen.findByRole('region', {name: 'Mapa de la catenaria'})
+            await waitFor(() => expect(region.querySelectorAll('path.mto-geomap-line')).toHaveLength(2))
+
+            await user.click(screen.getByRole('combobox', {name: 'Buscar un poste'}))
+            await user.click(await screen.findByRole('option', {name: /<b>P-01<\/b>/}))
+            await waitFor(() => expect(region.querySelector('.mto-geomap-popup-title')).toHaveTextContent('<b>P-01</b>'))
+            expect(region.querySelector('.mto-geomap-popup-body b')).toBeNull()
+            expect(region.querySelector('img[src="x"]')).toBeNull()
+            expect(region.querySelector('script')).toBeNull()
+            // La atribución de las teselas también es texto.
+            expect(region.querySelector('.leaflet-control-attribution')).toHaveTextContent('© <i>Mapas</i>')
+            expect(region.querySelector('.leaflet-control-attribution i')).toBeNull()
+
+            // La fila de una vía se alcanza con el teclado: al enfocarla se resalta (6 px) y al salir vuelve (4 px).
+            const row = within(screen.getByRole('list', {name: 'Vías'})).getAllByRole('button')[1]
+            const line = region.querySelectorAll('path.mto-geomap-line')[1]
+            expect(line).toHaveAttribute('stroke-width', '4')
+            row.focus()
+            await waitFor(() => expect(line).toHaveAttribute('stroke-width', '6'))
+            await user.keyboard('{Enter}')
+            row.blur()
+            await waitFor(() => expect(line).toHaveAttribute('stroke-width', '4'))
+
+            // El interruptor quita y pone los accesos a vía.
+            expect(region.querySelectorAll('.mto-geomap-access')).toHaveLength(1)
+            await user.click(screen.getByRole('switch', {name: 'Accesos a vía'}))
+            await waitFor(() => expect(region.querySelectorAll('.mto-geomap-access')).toHaveLength(0))
+            await user.click(screen.getByRole('button', {name: 'Ajustar'}))
+        })
     })
 })
