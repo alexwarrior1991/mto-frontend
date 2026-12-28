@@ -34,6 +34,7 @@ export default function ProgressStrip({label, elements, activities, onOpenReport
                             const state = CELL_STATE.parse(cell.state)
                             const title = [element.code, activity.name, CELL_STATE.label(cell.state),
                                 cell.reportCode ? `${cell.reportCode} (${formatDate(cell.reportDate)})` : null,
+                                cell.markingId ? 'marcado a mano' : null,
                                 element.enabled ? null : 'retirado en el origen'].filter(Boolean).join(' · ')
                             const opens = cell.reportId && onOpenReport
                             return (

@@ -15,6 +15,20 @@ export function trackProgressPath(trackId) {
     return `/produccion/vias/${encodeURIComponent(trackId)}`
 }
 
+export const MARK_PROGRESS_PATH = '/produccion/marcar'
+
+/** Marcar a mano el avance de una vía: el paquete, la vía y el apartado viajan en la query. */
+export function markProgressPath(executionPackageId = null, trackId = null, view = null) {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries({executionPackageId, trackId, view})) {
+        if (value !== null && value !== undefined && value !== '') {
+            query.set(key, String(value))
+        }
+    }
+    const search = query.toString()
+    return search ? `${MARK_PROGRESS_PATH}?${search}` : MARK_PROGRESS_PATH
+}
+
 export const PRODUCTION_MAP_PATH = '/produccion/mapa'
 
 /** El mapa de producción de una vía: la vía viaja en la query, como el paquete por el que se mira. */

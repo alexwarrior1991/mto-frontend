@@ -129,6 +129,8 @@ function notFoundMessage(error) {
             return 'Esa línea ya no está en el parte: puede que otra persona la haya quitado.'
         case 'WRN-404':
             return 'Ese cantón no existe.'
+        case 'PMK-404':
+            return 'Esa marca de avance no existe.'
         case 'WAC-404':
             return 'Esa actividad no existe.'
         case 'TGT-404':

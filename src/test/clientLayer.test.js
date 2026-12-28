@@ -31,6 +31,7 @@ import {activityPatch, listActivities, listFleet, listTargets, listTeams as list
 import {
     CELL_STATE, MAP_STATE, MATERIAL_SYNC_STATUS, PROGRESS_STATUS, REPORT_STATUS, WIRE_SYSTEM, WORK_APPLICABILITY, WORK_STAGE, isDraft, isMeasuredOnWireRuns, isRemovableMaterial, isSubmitted, isSyncableMaterial, wireSystemOf,
 } from '../api/production/enums.js'
+import {clearProgress, listMarkings, markingRequest, markingStatus, markProgress, undoMarking} from '../api/production/markings.js'
 import {progressByTrack, progressSummary, teamPerformance, trackMap, trackProgress} from '../api/production/progress.js'
 import {
     addEntries,
@@ -57,7 +58,7 @@ import {
     wireRunEntryRequest,
 } from '../api/production/reports.js'
 import {
-    createWireRun, deleteWireRun, newWireRunRequest, patchWireRun, proposalSystem, proposeWireRuns, searchWireRuns, wireRunFromProposal, wireRunPatch,
+    createProposedWireRuns, createWireRun, deleteWireRun, newWireRunRequest, patchWireRun, proposalSystem, proposeWireRuns, searchWireRuns, wireRunFromProposal, wireRunPatch,
 } from '../api/production/wireRuns.js'
 import {
     bulkCreateLovs,
@@ -5207,6 +5208,38 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
         expect([WIRE_SYSTEM.label('RIGID'), WIRE_SYSTEM.label('THIRD_RAIL'), wireSystemOf({}), wireSystemOf({system: 'RETURN'})])
             .toEqual(['Catenaria rígida', 'Desconocido', 'FLEXIBLE', 'RETURN'])
         expect(WORK_APPLICABILITY.label('CONVENTIONAL')).toBe('Apoyos con poste')
+    })
+
+    it('el avance puesto a mano: cómo está en unas vías, marcar y desmarcar sin lo vacío, lo marcado y deshacerlo, y los cantones propuestos', async () => {
+        useToken()
+        const MARKING = '91a2b3c4-0000-4000-8000-000000000001'
+        const states = record('get', `${BASE}/progress/markings/status`, () => HttpResponse.json(
+            {executionPackageId: 4, trackIds: [7, 8], activities: [{code: 'POLE_ERECTION', pending: 72}], tracksWithoutWireRuns: [8]}))
+        const marks = record('post', `${BASE}/progress/markings`, () => HttpResponse.json({markingId: MARKING, lines: [{activityCode: 'POLE_ERECTION', changed: 72}]}))
+        const clears = record('post', `${BASE}/progress/markings/clear`, () => HttpResponse.json({markingId: null, lines: []}))
+        const lists = record('get', `${BASE}/progress/markings`, () => HttpResponse.json(page([{id: MARKING, elements: 72}])))
+        const undos = record('post', `${BASE}/progress/markings/:id/undo`, () => HttpResponse.json({id: MARKING, undoneBy: 'yo'}))
+        const runs = record('post', `${BASE}/wire-runs/proposals`, () => HttpResponse.json({created: [{id: RUN}], toReview: [], skipped: [8]}))
+
+        expect((await markingStatus(4, [7, 8])).activities[0].pending).toBe(72)
+        await markingStatus(4)
+        expect((await markProgress(markingRequest({executionPackageId: '4', activityCodes: ['POLE_ERECTION'], notes: ' '}))).lines[0].changed).toBe(72)
+        await markProgress(markingRequest({executionPackageId: 4, trackIds: [7], activityCodes: ['DROPPERS'], fromKp: '17525.5', toKp: '-20', notes: ' Antes de 2026 '}))
+        await clearProgress(markingRequest({executionPackageId: 4, trackIds: [7], activityCodes: ['POLE_ERECTION'], elementIds: ['e1', 'e2']}))
+        expect((await listMarkings({executionPackageId: 4, page: 2})).content[0].elements).toBe(72)
+        expect((await undoMarking(MARKING)).undoneBy).toBe('yo')
+        expect(await createProposedWireRuns([7, 8])).toEqual({created: [{id: RUN}], toReview: [], skipped: [8]})
+
+        expect(states.map((request) => request.url.search)).toEqual(['?executionPackageId=4&trackId=7&trackId=8', '?executionPackageId=4'])
+        // Sin vías ni selección es todo el paquete: lo vacío no viaja, ni una lista vacía.
+        expect(marks.map(json)).toEqual([
+            {executionPackageId: 4, activityCodes: ['POLE_ERECTION']},
+            {executionPackageId: 4, trackIds: [7], activityCodes: ['DROPPERS'], fromKp: 17525.5, toKp: -20, notes: 'Antes de 2026'},
+        ])
+        expect(json(clears[0])).toEqual({executionPackageId: 4, trackIds: [7], activityCodes: ['POLE_ERECTION'], elementIds: ['e1', 'e2']})
+        expect(lists[0].url.search).toBe('?executionPackageId=4&page=1&size=20')
+        expect([undos[0].url.pathname, undos[0].body]).toEqual([`${BASE}/progress/markings/${MARKING}/undo`, ''])
+        expect(json(runs[0])).toEqual({trackIds: [7, 8]})
     })
 
     it('el catálogo: una actividad se cambia por su código, un objetivo se pone por paquete y actividad, y los equipos y elementos se leen', async () => {

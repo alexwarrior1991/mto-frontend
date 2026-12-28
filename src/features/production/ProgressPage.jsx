@@ -1,14 +1,16 @@
 import {Anchor, Badge, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
-import {IconRefresh} from '@tabler/icons-react'
+import {IconChecks, IconRefresh} from '@tabler/icons-react'
 import {useState} from 'react'
 import {Link} from 'react-router'
 import {PROGRESS_STATUS, WORK_SCOPE, WORK_STAGE} from '../../api/production/enums.js'
+import {P} from '../../auth/permissions.js'
+import {useSession} from '../../auth/sessionContext.js'
 import DataTable from '../../ui/DataTable.jsx'
 import {formatDate} from '../../ui/format.js'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import PackageFilter from './PackageFilter.jsx'
 import ProgressBar from './ProgressBar.jsx'
-import {trackMapPath, trackProgressPath} from './productionRoutes.js'
+import {markProgressPath, trackMapPath, trackProgressPath} from './productionRoutes.js'
 import {activitiesByStage, countText, doneOfTotal, quantityText, ratioText} from './productionTexts.js'
 import {useProgressByTrack, useProgressSummary} from './useProduction.js'
 
@@ -31,6 +33,7 @@ function StatusBadge({status}) {
  * no se suma nada. «Actualizar» las vuelve a pedir; no se sondea.
  */
 export default function ProgressPage({title}) {
+    const session = useSession()
     const names = useConfigurationNames({tracks: true})
     const [packageId, setPackageId] = useState(null)
     const summary = useProgressSummary(packageId)
@@ -76,6 +79,11 @@ export default function ProgressPage({title}) {
                 <Button variant="default" leftSection={<IconRefresh size={16}/>} loading={summary.isFetching || tracks.isFetching} onClick={refresh}>
                     Actualizar
                 </Button>
+                {session.hasAll(P.PRODUCTION_SUPERVISE, P.PRODUCTION_WRITE) && (
+                    <Button component={Link} to={markProgressPath(packageId)} variant="default" leftSection={<IconChecks size={16}/>}>
+                        Marcar avance
+                    </Button>
+                )}
             </Group>
             {summary.isPending && <Center py="xl"><Loader aria-label="Calculando el avance"/></Center>}
             {summary.isError && !data && <Text role="alert">No se ha podido calcular el avance.</Text>}

@@ -51,6 +51,7 @@
     "recursos/discrepancias",
     "produccion",
     "produccion/mapa",
+    "produccion/marcar",
     "produccion/vias/:trackId",
     "produccion/partes",
     "produccion/partes/:reportId",

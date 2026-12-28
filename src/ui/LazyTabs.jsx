@@ -14,17 +14,22 @@ import {useState} from 'react'
  * pestañas que ya se abrieron, que es el reloadIfLoaded del backoffice.
  *
  * @param {Array<{value: string, label: string, render: Function}>} tabs cada render pinta su panel
+ * @param {string} [value] la abierta, si la lleva la pantalla (con onChange): una pestaña que manda a otra
  */
-export default function LazyTabs({tabs, defaultValue = tabs[0]?.value}) {
-    const [active, setActive] = useState(defaultValue)
-    const [visited, setVisited] = useState(() => new Set([defaultValue]))
+export default function LazyTabs({tabs, defaultValue = tabs[0]?.value, value, onChange}) {
+    const [own, setOwn] = useState(defaultValue)
+    const active = value ?? own
+    const [visited, setVisited] = useState(() => new Set([active]))
+    if (!visited.has(active)) {
+        setVisited(new Set(visited).add(active))
+    }
 
-    const select = (value) => {
-        if (!value) {
+    const select = (next) => {
+        if (!next) {
             return
         }
-        setActive(value)
-        setVisited((current) => (current.has(value) ? current : new Set(current).add(value)))
+        setOwn(next)
+        onChange?.(next)
     }
 
     return (
