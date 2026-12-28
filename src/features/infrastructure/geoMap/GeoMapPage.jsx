@@ -2,10 +2,11 @@ import {
     ActionIcon, Alert, Box, Button, Center, Group, Loader, MultiSelect, SegmentedControl, Select, Stack, Switch, Text, Title, Tooltip,
     UnstyledButton,
 } from '@mantine/core'
-import {IconFocusCentered, IconInfoCircle, IconMap2, IconRefresh} from '@tabler/icons-react'
-import {useQueryClient} from '@tanstack/react-query'
+import {IconDownload, IconFocusCentered, IconInfoCircle, IconMap2, IconRefresh} from '@tabler/icons-react'
+import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {useCallback, useMemo, useRef, useState} from 'react'
 import {Link, useNavigate, useSearchParams} from 'react-router'
+import {downloadTracksMapKml} from '../../../api/configuration/masters.js'
 import {MAP_STATE} from '../../../api/production/enums.js'
 import {formatKp} from '../../../api/production/values.js'
 import {P} from '../../../auth/permissions.js'
@@ -26,6 +27,9 @@ import {useGeoMap, useTrackProgressMaps} from './useGeoMap.js'
 const PACKAGE_PARAM = 'executionPackageId'
 const TRACK_PARAM = 'trackId'
 const COLOR_PARAM = 'color'
+
+/** Por qué no se ofrece el KML: lo dice el botón, deshabilitado. */
+export const NO_KML_HINT = 'Sin postes con coordenadas: no hay nada que descargar'
 
 /** El mensaje de una selección sin ningún poste con coordenadas. */
 export const NO_COORDINATES_NOTICE = 'Ningún poste de esta selección tiene coordenadas todavía. Se ponen en Infraestructura > Perfiles '
@@ -130,6 +134,9 @@ export default function GeoMapPage({title, config}) {
             void queryClient.invalidateQueries({queryKey: productionKey('progress', 'map')})
         }
     }
+    // El KML de lo que se ve: la selección leída. Sin ningún poste con coordenadas no hay nada que descargar.
+    const kml = useMutation({mutationFn: () => downloadTracksMapKml({executionPackageId: packageId, trackIds})})
+    const nothingLocated = !response || (response.located ?? 0) === 0
     const openSheet = useCallback((pole) => setSheet(pole.id), [])
     const openProductionMap = useCallback((pole) => navigate(pole.popup.productionMapHref), [navigate])
 
@@ -164,6 +171,12 @@ export default function GeoMapPage({title, config}) {
                 <Button variant="default" leftSection={<IconRefresh size={16}/>} loading={query.isFetching} onClick={refresh}>
                     Actualizar
                 </Button>
+                <Tooltip label={NO_KML_HINT} disabled={!response || !nothingLocated}>
+                    <Button variant="default" leftSection={<IconDownload size={16}/>} disabled={nothingLocated}
+                            loading={kml.isPending} onClick={() => kml.mutate()}>
+                        Descargar KML
+                    </Button>
+                </Tooltip>
             </Group>
 
             {query.isPending && <Center py="xl"><Loader aria-label="Leyendo el mapa"/></Center>}

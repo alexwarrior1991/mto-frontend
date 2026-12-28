@@ -7,7 +7,7 @@ import {labelSpot} from '../features/infrastructure/geoMap/geoMapLeaflet.js'
 import {
     ACCESS_POINT_COLOR, boundsOf, buildGeoMapModel, DISABLED_OPACITY, groupThousands, TRACK_PALETTE, trackColor,
 } from '../features/infrastructure/geoMap/geoMapModel.js'
-import {NO_COORDINATES_NOTICE} from '../features/infrastructure/geoMap/GeoMapPage.jsx'
+import {NO_COORDINATES_NOTICE, NO_KML_HINT} from '../features/infrastructure/geoMap/GeoMapPage.jsx'
 import {limitConcurrency, MAX_PROGRESS_REQUESTS} from '../features/infrastructure/geoMap/useGeoMap.js'
 import {MASTER_HISTORY} from '../features/infrastructure/masterHistory.js'
 import {deleteWarning, MASTERS} from '../features/infrastructure/masterResources.js'
@@ -2795,6 +2795,44 @@ describe('el mapa cartográfico de la catenaria', () => {
             expect(trackRows()).toEqual(['VIA MUERTAEP4Sin coordenadas'])
             expect(screen.getByRole('button', {name: 'Ajustar'})).toBeDisabled()
             expect(screen.queryByRole('textbox', {name: 'Buscar un poste'})).not.toBeInTheDocument()
+            // Sin coordenadas no hay KML que descargar: el botón no se puede pulsar.
+            expect(screen.getByRole('button', {name: 'Descargar KML'})).toBeDisabled()
+            expect(NO_KML_HINT).toBe('Sin postes con coordenadas: no hay nada que descargar')
+        })
+
+        it('«Descargar KML» baja el fichero de la selección que se ve, con el token; mientras no hay mapa no se ofrece', async () => {
+            giveSizeToTheMap()
+            serveGateway()
+            serveMap()
+            const downloads = []
+            server.use(http.get(`${BASE}/tracks/map/kml`, ({request}) => {
+                downloads.push(new URL(request.url))
+                return new HttpResponse('<kml/>', {headers: {
+                    'Content-Type': 'application/vnd.google-earth.kml+xml',
+                    'Content-Disposition': 'attachment; filename="catenaria-ep4.kml"',
+                }})
+            }))
+            Object.defineProperty(URL, 'createObjectURL', {value: vi.fn(() => 'blob:mto/kml'), configurable: true})
+            Object.defineProperty(URL, 'revokeObjectURL', {value: vi.fn(), configurable: true})
+            const saved = []
+            vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+                saved.push(this.download)
+            })
+            const {user} = renderRoute('/infraestructura/mapa?executionPackageId=100&trackId=3,4', {session: loginAs('config.lector')})
+
+            // Hasta que llega el mapa no se sabe si hay algo situado.
+            expect(screen.getByRole('button', {name: 'Descargar KML'})).toBeDisabled()
+            await screen.findByRole('region', {name: 'Mapa de la catenaria'})
+            const button = screen.getByRole('button', {name: 'Descargar KML'})
+            expect(button).toBeEnabled()
+
+            await user.click(button)
+
+            await waitFor(() => expect(saved).toEqual(['catenaria-ep4.kml']))
+            expect(downloads).toHaveLength(1)
+            expect(downloads[0].search).toBe('?executionPackageId=100&trackId=3&trackId=4')
+            delete URL.createObjectURL
+            delete URL.revokeObjectURL
         })
 
         it('si el mapa no llega se dice en su sitio, con «Reintentar»', async () => {
