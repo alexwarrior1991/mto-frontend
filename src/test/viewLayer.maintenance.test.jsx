@@ -2,9 +2,11 @@ import {act, screen, waitFor, within} from '@testing-library/react'
 import {http, HttpResponse} from 'msw'
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {endOfDayInstant, startOfDayInstant, toLocalDateParam} from '../api/dates.js'
+import {ASSET_TYPE} from '../api/maintenance/enums.js'
 import {FOLLOW_INTERVAL_MS, GENERATION_PREFER} from '../api/maintenance/operations.js'
 import {buildMenu} from '../app/navigation.js'
 import {P} from '../auth/permissions.js'
+import {ASSET_KINDS, readAssetSelection} from '../features/maintenance/assetSelection.js'
 import {formatDateTime} from '../ui/format.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
@@ -423,7 +425,8 @@ describe('los activos', () => {
         expect(lists()[0].search).toBe('?page=0&size=50&sort=trackId%2Casc&sort=startKp%2Casc&sort=id%2Casc')
         expect(screen.getByText('1 activo')).toBeInTheDocument()
 
-        await choose(user, document.body, 'Tipo', 'Perfil')
+        await user.click(screen.getByRole('radio', {name: 'Perfiles'}))
+        await choose(user, document.body, 'Paquete', 'PAQ NORTE')
         await choose(user, document.body, 'Vía', 'VIA 1 (PAQ NORTE)')
         await choose(user, document.body, 'Estado', 'Activos')
         await typeInto(user, document.body, 'Nombre', '12-2')
@@ -436,11 +439,68 @@ describe('los activos', () => {
             expect(param(lists().at(-1), 'name')).toBe('12-2')
         })
         const last = lists().at(-1)
-        expect([param(last, 'type'), param(last, 'trackId'), param(last, 'enabled'), param(last, 'name'), param(last, 'page')])
-            .toEqual(['PROFILE', '12', 'true', '12-2', '0'])
+        expect([param(last, 'type'), param(last, 'executionPackageId'), param(last, 'trackId'), param(last, 'enabled'), param(last, 'name'),
+            param(last, 'page')]).toEqual(['PROFILE', '3', '12', 'true', '12-2', '0'])
+        expect(screen.getByText('1 perfil')).toBeInTheDocument()
 
         expect(screen.queryByRole('button', {name: 'Nuevo tramo'})).not.toBeInTheDocument()
         expect(actionsOf(rowOf('Activos', 'PRF-0001'))).toEqual(['Órdenes de PRF-0001 - 12-2.27', 'Historial de PRF-0001 - 12-2.27'])
+    })
+
+    it('se buscan por tipo, paquete y vía: la vía se pide después del paquete, solo las suyas, y todo viaja en la URL', async () => {
+        const requests = serveMaintenance({assets: [syncedProfile(),
+            {...syncedProfile({id: ASSET_OFF_HERE, code: 'SIN-0001'}), name: 'SI W31', type: 'SECTION_INSULATOR'}]})
+        const {user, router} = await open('/mantenimiento/activos', loginAs('mantenimiento.lector'), 'Activos', 2)
+        const last = () => readsOf(requests, `${BASE}/assets`).at(-1)
+        const field = (name) => screen.getByRole('combobox', {name})
+        const url = () => router.state.location.search
+
+        expect(field('Vía')).toBeDisabled()
+        expect(field('Vía')).toHaveAttribute('placeholder', 'Elige antes el paquete')
+        expect(field('Estación')).toBeDisabled()
+        expect(screen.queryByRole('button', {name: 'Quitar filtros'})).not.toBeInTheDocument()
+
+        await user.click(screen.getByRole('radio', {name: 'Aisladores de sección'}))
+        await screen.findByText('1 aislador')
+        await choose(user, document.body, 'Paquete', 'PAQ NORTE')
+        await user.click(field('Vía'))
+        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['VIA 1 (PAQ NORTE)', 'VIA 2 (PAQ NORTE)'])
+        await user.click(screen.getByRole('option', {name: 'VIA 1 (PAQ NORTE)'}))
+        await choose(user, document.body, 'Estación', 'Sants (PAQ NORTE)')
+        expect(url()).toBe('?type=SECTION_INSULATOR&executionPackageId=3&trackId=12&stationId=4')
+        await waitFor(() => expect([param(last(), 'type'), param(last(), 'executionPackageId'), param(last(), 'trackId'), param(last(), 'stationId')])
+            .toEqual(['SECTION_INSULATOR', '3', '12', '4']))
+
+        // Un perfil no es de una estación: el filtro se va y no viaja; el paquete y la vía se quedan.
+        await user.click(screen.getByRole('radio', {name: 'Perfiles'}))
+        expect(screen.queryByRole('combobox', {name: 'Estación'})).not.toBeInTheDocument()
+        expect(url()).toBe('?type=PROFILE&executionPackageId=3&trackId=12')
+        await waitFor(() => expect(has(last(), 'stationId')).toBe(false))
+
+        // Otro paquete no tiene esa vía, y sin paquete no se ofrece ninguna.
+        await choose(user, document.body, 'Paquete', 'PAQ SUR')
+        expect(url()).toBe('?type=PROFILE&executionPackageId=5')
+        await user.click(screen.getByRole('button', {name: 'Quitar filtros'}))
+        expect(url()).toBe('')
+        expect(screen.getByRole('radio', {name: 'Todos'})).toBeChecked()
+        expect(field('Vía')).toBeDisabled()
+        await screen.findByText('2 activos')
+    })
+
+    it('la URL dice qué activos se buscan, e ignora lo que no entiende', async () => {
+        const requests = serveMaintenance({assets: [syncedProfile()]})
+        await open('/mantenimiento/activos?type=PROFILE&executionPackageId=3&trackId=12&stationId=4', loginAs('mantenimiento.lector'), 'Activos', 1)
+
+        expect(screen.getByRole('radio', {name: 'Perfiles'})).toBeChecked()
+        await waitFor(() => expect(screen.getByRole('combobox', {name: 'Vía'})).toHaveValue('VIA 1 (PAQ NORTE)'))
+        expect(screen.getByRole('combobox', {name: 'Paquete'})).toHaveValue('PAQ NORTE')
+        expect(readsOf(requests, `${BASE}/assets`)[0].search)
+            .toBe('?type=PROFILE&trackId=12&executionPackageId=3&page=0&size=50&sort=trackId%2Casc&sort=startKp%2Casc&sort=id%2Casc')
+
+        expect(readAssetSelection(new URLSearchParams('type=TUNNEL&executionPackageId=x&trackId=-1&stationId=04')))
+            .toEqual({type: null, packageId: null, trackId: null, stationId: '4'})
+        // Un tipo de activo nuevo se ofrece también aquí.
+        expect(ASSET_KINDS.map((kind) => kind.type).filter(Boolean).sort()).toEqual(ASSET_TYPE.selectable().map((option) => option.value).sort())
     })
 
     it('sin config-read las vías se pintan #id, no se llama a configuración y no se ofrece el alta de un tramo', async () => {

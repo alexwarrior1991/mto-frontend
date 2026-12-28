@@ -119,7 +119,9 @@ Noveno repositorio del dominio, hermano e independiente de [`mto-configuration`]
     de un conjunto responde 500 y consumir una reserva no deja la salida en el libro.
 - **Fase 6 · Mantenimiento**: el mantenimiento de la catenaria de `mto-maintenance` (`mantenimiento`
   y `mantenimiento/*`).
-  - Los activos, paginados y filtrados en el servicio. Un tramo de vía se da de alta aquí; perfiles,
+  - Los activos, paginados y filtrados en el servicio: primero qué se busca (perfiles, aisladores,
+    seccionadores o tramos), después su paquete y, entre lo suyo, su vía o su estación; lo elegido queda
+    en la dirección de la página. Un tramo de vía se da de alta aquí; perfiles,
     seccionadores y aisladores llegan de `mto-configuration`, y de ellos solo se cambian la
     descripción y el intervalo del preventivo. El estado dice quién desactivó cada uno, y solo se
     reactiva lo que se desactivó aquí.
@@ -463,7 +465,8 @@ como arriba. `apply-partials.sh` de la plataforma se sigue lanzando desde Git Ba
 - **Mantenimiento** (con `mantenimiento.responsable`; `mantenimiento.tecnico` lo puede todo menos
   cancelar una orden, completarla con `force`, resolver, cerrar o descartar un defecto, desactivar un
   activo y quitar una línea de material, y `mantenimiento.lector` solo leer):
-  - En **Activos**, «Nuevo tramo» da de alta un tramo de una vía. Un perfil, un seccionador o un
+  - En **Activos**, elige arriba «Perfiles», «Aisladores de sección» o «Seccionadores», después el
+    paquete y la vía (se activa al elegir el paquete). «Nuevo tramo» da de alta un tramo de una vía. Un perfil, un seccionador o un
     aislador llegado de `mto-configuration` solo deja cambiar la descripción y el intervalo del
     preventivo, y su estado dice quién lo desactivó.
   - En **Órdenes**, el icono de cada fila abre la ficha, que solo enseña los botones que admite su
