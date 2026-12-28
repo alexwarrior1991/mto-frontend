@@ -792,7 +792,10 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     `MTO_MAP_TILES_URL` y `MTO_MAP_TILES_ATTRIBUTION` en la imagen): una URL XYZ de un solo host (con `{z}`, `{x}` e
     `{y}` y ningún otro hueco, ni `{s}`; sin saltos de línea). Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y no pide nada fuera de
     su origen. La CSP de nginx añade a `img-src` el origen de esa URL y nada más (`15-mto-map-tiles.envsh`, que el
-    entrypoint de nginx carga entre la comprobación y las plantillas); sin teselas queda como estaba.
+    entrypoint de nginx carga entre la comprobación y las plantillas); sin teselas queda como estaba. Cada tesela se pide
+    con `referrerPolicy: 'strict-origin-when-cross-origin'` (solo el origen, sin ruta ni query), porque la página manda
+    `Referrer-Policy: no-referrer` y OpenStreetMap, o un proveedor con la clave restringida por dominio, contesta 403 a
+    quien no dice de dónde viene; lo demás de la página sigue sin decirlo.
 - **El error de un maestro llega con la ruta de su campo, y ninguno se pierde.** `mto-configuration`
   dice el `field` de cada error de un 400 `VAL-000` como ruta desde la raíz del cuerpo (también el
   `BUS-001` de una referencia a catálogo informada que no existe), y `applyServerErrors` lo lleva al

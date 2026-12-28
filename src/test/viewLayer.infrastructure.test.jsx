@@ -2935,6 +2935,10 @@ describe('el mapa cartográfico de la catenaria', () => {
             expect(region.querySelector('script')).toBeNull()
             // La atribución de las teselas también es texto.
             expect(region.querySelector('.leaflet-control-attribution')).toHaveTextContent('© <i>Mapas</i>')
+            // Las teselas dicen su origen aunque la página no lo diga: sin él, OpenStreetMap contesta 403.
+            const tile = region.querySelector('img.leaflet-tile')
+            expect(tile).not.toBeNull()
+            expect(tile.referrerPolicy || tile.getAttribute('referrerpolicy')).toBe('strict-origin-when-cross-origin')
             expect(region.querySelector('.leaflet-control-attribution i')).toBeNull()
 
             // La fila de una vía se alcanza con el teclado: al enfocarla se resalta (6 px) y al salir vuelve (4 px).

@@ -31,6 +31,7 @@ export const POLE_FOCUS_ZOOM = 18
 
 const MAX_ZOOM = 21
 const MAX_NATIVE_ZOOM = 19
+const TILES_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 const FIT_PADDING = [36, 36]
 const FIT_MAX_ZOOM = 18
 const POLES_PANE = 'mto-geomap-poles'
@@ -85,6 +86,10 @@ export function createGeoMap(container, options = {}) {
             maxNativeZoom: MAX_NATIVE_ZOOM,
             // Leaflet vuelca la atribución como HTML: aquí llega escapada, como texto.
             attribution: escapeText(tiles.attribution ?? ''),
+            // La página manda Referrer-Policy: no-referrer, y un servidor de teselas ajeno (OpenStreetMap, un
+            // proveedor con la clave restringida por dominio) rechaza la petición que no dice de dónde viene.
+            // Solo las teselas dicen su origen, sin ruta ni query; lo demás sigue sin decir nada.
+            referrerPolicy: TILES_REFERRER_POLICY,
         }).addTo(map)
     }
 
