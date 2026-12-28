@@ -17,6 +17,8 @@ import {stockPath, toQuantity, withoutNulls} from './values.js'
  *   En una reserva que ya no está activa, cualquiera de ellos es un 422 RES-001.
  * - Para que la salida lleve referencia y notas, la reserva se consume con una salida de movimientos
  *   con su reservationId.
+ * - Una reserva puede traer su origen (origin, ver origins.js): la orden o el parte que la pidió. Lo pone
+ *   quien la crea y el PUT no lo lleva ni lo cambia; la salida que la consume lo hereda.
  *
  * Permisos que aplica el servicio: leer pide stock-read; crear, modificar, liberar y consumir,
  * stock-write; cancelar, stock-delete.
@@ -37,12 +39,19 @@ export function isActiveReservation(reservation) {
     return reservation?.status === 'ACTIVE'
 }
 
-/** Una página de reservas, con sus filtros; sin estado, todas. La página empieza en 1. */
+/**
+ * Una página de reservas, con sus filtros; sin estado, todas. La página empieza en 1. originCode es el código
+ * entero del origen (MO-000012), que el servicio compara exacto y distinguiendo mayúsculas: viaja recortado, y
+ * en blanco no viaja.
+ */
 export async function searchReservations({
-    warehouseId = null, status = null, projectId = null, materialId = null, page = 1, size = 50, sort = null,
+    warehouseId = null, status = null, projectId = null, materialId = null, originCode = '', page = 1, size = 50, sort = null,
 } = {}, {signal} = {}) {
     const body = await apiFetch(stockPath('reservations'), {
-        query: {warehouseId, status, projectId, materialId, ...toPageParams({page, size}), sort: sortWithTieBreak(sort, BY_RESERVED)},
+        query: {
+            warehouseId, status, projectId, materialId, originCode: originCode.trim(), ...toPageParams({page, size}),
+            sort: sortWithTieBreak(sort, BY_RESERVED),
+        },
         signal,
     })
     return toPage(body)

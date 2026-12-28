@@ -484,6 +484,7 @@ import {
     searchMovements,
     transferRequest,
 } from '../api/stock/movements.js'
+import {ORIGIN_TYPE, originCode, originTarget} from '../api/stock/origins.js'
 import {
     cancelReservation,
     consumeReservation,
@@ -3033,6 +3034,47 @@ describe('stock/*.js: el almacén de mto-stock', () => {
         expect(reservationRevisions[0].url.searchParams.get('size')).toBe(String(REVISIONS_PAGE_SIZE))
         expect(none).toBeInstanceOf(NotFoundError)
         expect(catalogueRevisionsPath('assemblies', ASM)).toBe(`/api/stock/assemblies/${ASM}/revisions`)
+    })
+
+    it('el origen de una reserva y de un movimiento: se filtra como originCode, recortado, y dice a dónde lleva', async () => {
+        useToken()
+        const ORDER = {type: 'MAINTENANCE_ORDER', id: '3c3c3c3c-0000-4000-8000-000000000001', code: 'MO-000012'}
+        const REPORT = {type: 'PRODUCTION_REPORT', id: '3c3c3c3c-0000-4000-8000-000000000002', code: 'PR-000003'}
+        const ELSEWHERE = {type: 'FIELD_POSSESSION', id: '3c3c3c3c-0000-4000-8000-000000000003', code: 'PO-000007'}
+        const {origin: _none, ...olderMovement} = {...MOVEMENT, id: 'mv-old'}
+        const movements = record('get', '/api/stock/movements', () => HttpResponse.json(page([
+            {...MOVEMENT, origin: ORDER}, {...MOVEMENT, id: 'mv-2', origin: REPORT}, {...MOVEMENT, id: 'mv-3', origin: ELSEWHERE},
+            {...MOVEMENT, id: 'mv-4', origin: null}, olderMovement,
+        ])))
+        const reservations = record('get', '/api/stock/reservations', () => HttpResponse.json(page([
+            {id: RES, material: MATERIAL, warehouse: WAREHOUSE, project: PROJECT, quantity: 2, status: 'ACTIVE', audit: AUDIT, origin: ORDER},
+        ])))
+
+        const ledger = await searchMovements({originCode: ' MO-000012 '})
+        await searchMovements({originCode: '   '})
+        const reserved = await searchReservations({originCode: ' MO-000012 ', status: 'ACTIVE'})
+        await searchReservations({originCode: ''})
+
+        expect(movements[0].url.search).toBe('?originCode=MO-000012&page=0&size=50&sort=occurredAt%2Cdesc&sort=id%2Casc')
+        expect(movements[1].url.searchParams.has('originCode')).toBe(false)
+        expect(reservations[0].url.search).toBe('?status=ACTIVE&originCode=MO-000012&page=0&size=50&sort=reservedAt%2Cdesc&sort=id%2Casc')
+        expect(reservations[1].url.searchParams.has('originCode')).toBe(false)
+
+        // El origen se lee como llega: {type, id, code}, null, o sin la clave (un mto-stock anterior).
+        expect(ledger.content.map((movement) => movement.origin)).toEqual([ORDER, REPORT, ELSEWHERE, null, undefined])
+        expect(reserved.content[0].origin).toEqual(ORDER)
+        expect(ledger.content.map((movement) => originCode(movement.origin))).toEqual(['MO-000012', 'PR-000003', 'PO-000007', '', ''])
+        expect(ledger.content.map((movement) => originTarget(movement.origin))).toEqual([
+            {kind: 'MAINTENANCE_ORDER', id: ORDER.id}, {kind: 'PRODUCTION_REPORT', id: REPORT.id}, null, null, null,
+        ])
+        // Un tipo conocido sin id no lleva a ningún sitio, y un código en blanco no se enseña.
+        expect(originTarget({type: 'MAINTENANCE_ORDER', id: null, code: 'MO-000001'})).toBeNull()
+        expect(originTarget({type: 'MAINTENANCE_ORDER', id: '', code: 'MO-000001'})).toBeNull()
+        expect(originCode({type: 'MAINTENANCE_ORDER', id: ORDER.id, code: '  '})).toBe('')
+        expect(originCode({type: 'MAINTENANCE_ORDER', id: ORDER.id})).toBe('')
+        expect(ORIGIN_TYPE.label('MAINTENANCE_ORDER')).toBe('Orden de mantenimiento')
+        expect(ORIGIN_TYPE.label('PRODUCTION_REPORT')).toBe('Parte de producción')
+        expect(ORIGIN_TYPE.parse('FIELD_POSSESSION')).toBe(UNKNOWN)
     })
 
     it('un valor que mto-stock estrene se lee como «Desconocido», no se ofrece y una reserva desconocida no está activa', async () => {

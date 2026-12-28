@@ -46,6 +46,13 @@ const RAIL = Object.freeze({id: SUP1, code: 'SUP-001', name: 'Rail', active: tru
 const TRAMO = Object.freeze({id: PRJ_MANUAL, code: 'PRJ-001', name: 'Renovación', active: true})
 const EP42 = Object.freeze({id: PRJ_SYNCED, code: 'EP-42', name: 'Tramo Sants-Sagrera', active: true})
 
+// De dónde viene una reserva o un movimiento: una orden de mantenimiento, un parte de producción, o algo que esta versión no conoce.
+const ORDER_ID = '3c3c3c3c-0000-4000-8000-000000000001'
+const REPORT_ID = '3c3c3c3c-0000-4000-8000-000000000002'
+const FROM_ORDER = Object.freeze({type: 'MAINTENANCE_ORDER', id: ORDER_ID, code: 'MO-000012'})
+const FROM_REPORT = Object.freeze({type: 'PRODUCTION_REPORT', id: REPORT_ID, code: 'PR-000003'})
+const FROM_ELSEWHERE = Object.freeze({type: 'FIELD_POSSESSION', id: '3c3c3c3c-0000-4000-8000-000000000003', code: 'PO-000007'})
+
 // Las filas de los catálogos.
 const materialRow = (summary, minimum = 100) => ({...summary, minimumStockLevel: minimum, audit: AUDIT})
 const entryRow = (summary) => ({...summary, audit: AUDIT})
@@ -182,7 +189,8 @@ function serveStock({
             const rows = movements.filter((row) => (!has(url, 'movementType') || row.type === param(url, 'movementType'))
                 && (!has(url, 'warehouseId') || row.warehouse.id === param(url, 'warehouseId'))
                 && (!has(url, 'materialId') || row.material.id === param(url, 'materialId'))
-                && (!has(url, 'projectId') || row.project?.id === param(url, 'projectId')))
+                && (!has(url, 'projectId') || row.project?.id === param(url, 'projectId'))
+                && (!has(url, 'originCode') || row.origin?.code === param(url, 'originCode')))
             return HttpResponse.json(pageOf(rows, url))
         }),
         http.get(`${BASE}/reservations`, ({request}) => {
@@ -190,7 +198,8 @@ function serveStock({
             const rows = reservations.filter((row) => (!has(url, 'status') || row.status === param(url, 'status'))
                 && (!has(url, 'warehouseId') || row.warehouse.id === param(url, 'warehouseId'))
                 && (!has(url, 'materialId') || row.material.id === param(url, 'materialId'))
-                && (!has(url, 'projectId') || row.project.id === param(url, 'projectId')))
+                && (!has(url, 'projectId') || row.project.id === param(url, 'projectId'))
+                && (!has(url, 'originCode') || row.origin?.code === param(url, 'originCode')))
             return HttpResponse.json(pageOf(sorted(rows, url), url))
         }),
         http.get(`${BASE}/:resource/:id/revisions`, ({request, params}) => {
@@ -500,13 +509,37 @@ describe('las existencias', () => {
         expect(screen.getByRole('heading', {name: 'Movimientos de MAT-001 - Hilo de contacto en WH-000'})).toBeInTheDocument()
         await waitFor(() => expect(dataRows('Movimientos del material')).toHaveLength(2))
         expect(dataRows('Movimientos del material')[0].map((cell) => cell.textContent))
-            .toEqual(['10/09/2026 10:00', 'Salida', 'WH-000', '-3', 'EP-42 - Tramo Sants-Sagrera', '', 'OT-7', 'almacen.operario']
+            .toEqual(['10/09/2026 10:00', 'Salida', 'WH-000', '-3', 'EP-42 - Tramo Sants-Sagrera', '', '', 'OT-7', 'almacen.operario']
                 .map((text) => expect.stringContaining(text)))
         expect(within(rowOf('Movimientos del material', 'Entrada')).getByText('SUP-001 - Rail')).toBeInTheDocument()
         const ledger = readsOf(requests, `${BASE}/materials/${MAT1}/movements`).at(-1)
         expect(ledger.search).toBe(`?warehouseId=${WH1}&page=0&size=50&sort=occurredAt%2Cdesc&sort=id%2Casc`)
         expect(readsOf(requests, `${BASE}/materials/${MAT1}/stock`).map((url) => url.search)).toEqual([`?warehouseId=${WH1}`])
         expect(readsOf(requests, `${BASE}/warehouses`).every((url) => !has(url, 'active'))).toBe(true)
+    })
+
+    it('el libro de un material enseña el origen de cada apunte, sin filtro por él', async () => {
+        const requests = serveStock({
+            figures: {[`${MAT1}|${WH1}`]: figuresOf(10.5, false)},
+            ledger: [
+                movement('OUTPUT', -5, {externalReference: 'DE-ORDEN', origin: FROM_ORDER}),
+                movement('OUTPUT', -3, {externalReference: 'DE-OTRO-SITIO', origin: FROM_ELSEWHERE}),
+                movement('ENTRY', 10, {externalReference: 'SIN-ORIGEN'}),
+            ],
+        })
+        const {user} = renderRoute('/almacen', {session: loginAs('mantenimiento.lector')})
+        await screen.findByRole('heading', {name: 'Existencias', level: 2})
+        await choose(user, document.body, 'Almacén', 'WH-000 - Central')
+        await choose(user, document.body, 'Material', 'MAT-001 - Hilo de contacto')
+        await waitFor(() => expect(dataRows('Movimientos del material')).toHaveLength(3))
+        const origin = (reference) => cellOf('Movimientos del material', reference, 'Origen')
+
+        expect(within(origin('DE-ORDEN')).getByRole('link', {name: 'MO-000012'})).toHaveAttribute('href', `/mantenimiento/ordenes/${ORDER_ID}`)
+        expect(origin('DE-OTRO-SITIO')).toHaveTextContent('PO-000007')
+        expect(within(origin('DE-OTRO-SITIO')).queryByRole('link')).not.toBeInTheDocument()
+        expect(origin('SIN-ORIGEN')).toBeEmptyDOMElement()
+        expect(screen.queryByRole('textbox', {name: 'Origen'})).not.toBeInTheDocument()
+        expect(readsOf(requests, `${BASE}/materials/${MAT1}/movements`).every((url) => !has(url, 'originCode'))).toBe(true)
     })
 
     it('la lista bajo mínimo sigue al almacén elegido, y su fila elige el material', async () => {
@@ -576,6 +609,64 @@ describe('los movimientos', () => {
         expect(counterpart('CON-PROYECTO')).toBe('EP-8 - EP6')
         expect(counterpart('PROYECTO-SIN-NOMBRE')).toBe('EP-8')
         expect(counterpart('SIN-NADA')).toBe('')
+    })
+
+    it('el origen de un apunte enlaza a su orden o a su parte a quien puede leerlos, y se filtra por su código en el servicio', async () => {
+        const requests = serveStock({movements: [
+            movement('OUTPUT', -5, {externalReference: 'DE-ORDEN', origin: FROM_ORDER}),
+            movement('OUTPUT', -4, {externalReference: 'DE-PARTE', origin: FROM_REPORT}),
+            movement('OUTPUT', -3, {externalReference: 'DE-OTRO-SITIO', origin: FROM_ELSEWHERE}),
+            movement('OUTPUT', -2, {externalReference: 'SIN-ORIGEN', origin: null}),
+            // Un mto-stock anterior no manda la clave.
+            movement('ENTRY', 10, {externalReference: 'SERVICIO-ANTERIOR'}),
+        ]})
+        const session = sessionWith([P.STOCK_READ, P.MAINTENANCE_READ, P.PRODUCTION_READ, P.NOTIFICATION_INBOX])
+        const {user} = await open('/almacen/movimientos', session, 'Movimientos', 5)
+        const origin = (reference) => cellOf('Movimientos', reference, 'Origen')
+        const lists = () => readsOf(requests, `${BASE}/movements`)
+
+        expect(within(origin('DE-ORDEN')).getByRole('link', {name: 'MO-000012'})).toHaveAttribute('href', `/mantenimiento/ordenes/${ORDER_ID}`)
+        expect(within(origin('DE-PARTE')).getByRole('link', {name: 'PR-000003'})).toHaveAttribute('href', `/produccion/partes/${REPORT_ID}`)
+        // Un tipo que esta versión no conoce: su código como texto, sin enlace, y la lista entera se pinta.
+        expect(origin('DE-OTRO-SITIO')).toHaveTextContent('PO-000007')
+        expect(within(origin('DE-OTRO-SITIO')).queryByRole('link')).not.toBeInTheDocument()
+        expect(origin('SIN-ORIGEN')).toBeEmptyDOMElement()
+        expect(origin('SERVICIO-ANTERIOR')).toBeEmptyDOMElement()
+        expect(has(lists()[0], 'originCode')).toBe(false)
+
+        expect(screen.getByRole('textbox', {name: 'Origen'}))
+            .toHaveAccessibleDescription('El código entero y exacto, con sus mayúsculas (p. ej. MO-000012)')
+        await typeInto(user, document.body, 'Origen', ' MO-000012 ')
+        await waitFor(() => expect(param(lists().at(-1), 'originCode')).toBe('MO-000012'))
+        await waitFor(() => expect(firstColumn('Movimientos')).toHaveLength(1))
+        expect(screen.getByText('1 movimiento')).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', {name: 'Borrar el origen'}))
+        await waitFor(() => expect(firstColumn('Movimientos')).toHaveLength(5))
+    })
+
+    it('sin permiso para leer la orden o el parte, el origen de un apunte es solo su código', async () => {
+        serveStock({movements: [
+            movement('OUTPUT', -5, {externalReference: 'DE-ORDEN', origin: FROM_ORDER}),
+            movement('OUTPUT', -4, {externalReference: 'DE-PARTE', origin: FROM_REPORT}),
+        ]})
+        await open('/almacen/movimientos', loginAs('almacen.lector'), 'Movimientos', 2)
+
+        expect(cellOf('Movimientos', 'DE-ORDEN', 'Origen')).toHaveTextContent('MO-000012')
+        expect(cellOf('Movimientos', 'DE-PARTE', 'Origen')).toHaveTextContent('PR-000003')
+        expect(within(table('Movimientos')).queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    it('con un permiso y sin el otro, enlaza solo el origen que se puede leer', async () => {
+        serveStock({movements: [
+            movement('OUTPUT', -5, {externalReference: 'DE-ORDEN', origin: FROM_ORDER}),
+            movement('OUTPUT', -4, {externalReference: 'DE-PARTE', origin: FROM_REPORT}),
+        ]})
+        await open('/almacen/movimientos', loginAs('mantenimiento.lector'), 'Movimientos', 2)
+
+        expect(within(cellOf('Movimientos', 'DE-ORDEN', 'Origen')).getByRole('link', {name: 'MO-000012'})).toBeInTheDocument()
+        expect(cellOf('Movimientos', 'DE-PARTE', 'Origen')).toHaveTextContent('PR-000003')
+        expect(within(cellOf('Movimientos', 'DE-PARTE', 'Origen')).queryByRole('link')).not.toBeInTheDocument()
     })
 
     it('un apunte de un tipo que esta versión no conoce se pinta «Desconocido», pero no se ofrece como filtro', async () => {
@@ -861,6 +952,68 @@ describe('las reservas', () => {
             await user.keyboard('{Escape}')
             await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
         }
+    })
+
+    it('el origen de una reserva enlaza a su orden o a su parte, se filtra por su código en el servicio y sale en su historial', async () => {
+        const fromOrder = reservation(RES1, 'ACTIVE', 5, {origin: FROM_ORDER})
+        const fromReport = reservation(RES2, 'ACTIVE', 4, {origin: FROM_REPORT})
+        const fromElsewhere = reservation('res-otro-sitio', 'ACTIVE', 3, {origin: FROM_ELSEWHERE})
+        const none = reservation('res-sin-origen', 'ACTIVE', 2, {origin: null})
+        // Un mto-stock anterior no manda la clave.
+        const older = reservation('res-servicio-anterior', 'ACTIVE', 1)
+        const requests = serveStock({
+            reservations: [fromOrder, fromReport, fromElsewhere, none, older],
+            revisions: {
+                [RES1]: [revision(1, 'CREATED', 'service-account-mto-maintenance-svc', 'HTTP', fromOrder)],
+                'res-sin-origen': [revision(1, 'CREATED', 'almacen.operario', 'HTTP', none)],
+            },
+        })
+        const session = sessionWith([P.STOCK_READ, P.MAINTENANCE_READ, P.PRODUCTION_READ, P.NOTIFICATION_INBOX])
+        const {user} = await open('/almacen/reservas', session, 'Reservas', 5)
+        const origin = (quantity) => cellOf('Reservas', quantity, 'Origen')
+        const lists = () => readsOf(requests, `${BASE}/reservations`)
+
+        expect(within(origin('5')).getByRole('link', {name: 'MO-000012'})).toHaveAttribute('href', `/mantenimiento/ordenes/${ORDER_ID}`)
+        expect(within(origin('4')).getByRole('link', {name: 'PR-000003'})).toHaveAttribute('href', `/produccion/partes/${REPORT_ID}`)
+        // Un tipo que esta versión no conoce: su código como texto, sin enlace, y la lista entera se pinta.
+        expect(origin('3')).toHaveTextContent('PO-000007')
+        expect(within(origin('3')).queryByRole('link')).not.toBeInTheDocument()
+        expect(origin('2')).toBeEmptyDOMElement()
+        expect(origin('1')).toBeEmptyDOMElement()
+        expect(has(lists()[0], 'originCode')).toBe(false)
+
+        for (const [quantity, line] of [
+            ['5', '5 m de MAT-001 en WH-000 para PRJ-001 - Renovación · Activa · origen MO-000012'],
+            ['2', '2 m de MAT-001 en WH-000 para PRJ-001 - Renovación · Activa'],
+        ]) {
+            await user.click(within(rowOf('Reservas', quantity)).getByRole('button', {name: `Historial de ${LABEL}`}))
+            const history = await screen.findByRole('dialog', {name: `Historial de ${LABEL}`})
+            expect(await within(history).findByText(line)).toBeInTheDocument()
+            await user.keyboard('{Escape}')
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        }
+
+        expect(screen.getByRole('textbox', {name: 'Origen'}))
+            .toHaveAccessibleDescription('El código entero y exacto, con sus mayúsculas (p. ej. MO-000012)')
+        await typeInto(user, document.body, 'Origen', ' PR-000003 ')
+        await waitFor(() => expect(param(lists().at(-1), 'originCode')).toBe('PR-000003'))
+        await waitFor(() => expect(firstColumn('Reservas')).toHaveLength(1))
+        expect(screen.getByText('1 reserva')).toBeInTheDocument()
+        expect(param(lists().at(-1), 'status')).toBe('ACTIVE')
+
+        await user.click(screen.getByRole('button', {name: 'Borrar el origen'}))
+        await waitFor(() => expect(firstColumn('Reservas')).toHaveLength(5))
+    })
+
+    it('sin permiso para leer la orden o el parte, el origen de una reserva es solo su código', async () => {
+        serveStock({reservations: [
+            reservation(RES1, 'ACTIVE', 5, {origin: FROM_ORDER}), reservation(RES2, 'ACTIVE', 4, {origin: FROM_REPORT}),
+        ]})
+        await open('/almacen/reservas', loginAs('almacen.responsable'), 'Reservas', 2)
+
+        expect(cellOf('Reservas', '5', 'Origen')).toHaveTextContent('MO-000012')
+        expect(cellOf('Reservas', '4', 'Origen')).toHaveTextContent('PR-000003')
+        expect(within(table('Reservas')).queryByRole('link')).not.toBeInTheDocument()
     })
 
     it('una reserva en un estado que esta versión no conoce solo ofrece su historial, también a quien puede todo', async () => {

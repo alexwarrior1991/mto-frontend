@@ -12,10 +12,11 @@ import {useMovementList} from './useStock.js'
 
 const TYPING_DELAY_MS = 400
 const USER_HELP = 'El nombre de usuario entero y exacto, con sus mayúsculas'
+const ORIGIN_HELP = 'El código entero y exacto, con sus mayúsculas (p. ej. MO-000012)'
 
 /**
  * El libro de movimientos entero (el port de MovementsView), paginado en el servidor. Se filtra por
- * tipo, almacén, material, proyecto, días (los dos extremos enteros) y quién lo registró, y se opera
+ * tipo, almacén, material, proyecto, días (los dos extremos enteros), quién lo registró y su origen, y se opera
  * desde aquí con lo que está elegido en los filtros. El libro solo crece: un apunte equivocado se
  * corrige con un ajuste.
  *
@@ -26,6 +27,10 @@ const USER_HELP = 'El nombre de usuario entero y exacto, con sus mayúsculas'
  * «Usuario» de cada apunte (audit.createdBy): mto-stock lo compara tal cual, y un trozo o con otras
  * mayúsculas no encuentra nada. Aquí no se comprueba contra nada: viaja recortado tras una pausa al
  * escribir, como los tipos y los orígenes del registro de actividad, que también se escriben enteros.
+ *
+ * «Origen» es el código de la orden de mantenimiento o del parte de producción del que viene el apunte
+ * (MO-000012, PR-000003), con las mismas reglas: entero y exacto, comparado en el servicio (originCode),
+ * recortado y tras la pausa al escribir.
  */
 export default function MovementsPage({title}) {
     const [type, setType] = useState(null)
@@ -36,6 +41,8 @@ export default function MovementsPage({title}) {
     const [toDay, setToDay] = useState(null)
     const [user, setUser] = useState('')
     const [typedUser] = useDebouncedValue(user, TYPING_DELAY_MS)
+    const [origin, setOrigin] = useState('')
+    const [typedOrigin] = useDebouncedValue(origin, TYPING_DELAY_MS)
     const [sort, setSort] = useState(null)
 
     const filters = {
@@ -46,6 +53,7 @@ export default function MovementsPage({title}) {
         fromDay,
         toDay,
         user: typedUser.trim(),
+        originCode: typedOrigin.trim(),
     }
     // La página vuelve a la primera en cuanto cambia lo que se pide.
     const listKey = JSON.stringify([filters, sort])
@@ -71,6 +79,9 @@ export default function MovementsPage({title}) {
                 <TextInput label="Registrado por" description={USER_HELP} placeholder="almacen.operario" w={300} value={user}
                            onChange={(event) => setUser(event.currentTarget.value)}
                            rightSection={user ? <CloseButton size="sm" aria-label="Borrar el usuario" onClick={() => setUser('')}/> : null}/>
+                <TextInput label="Origen" description={ORIGIN_HELP} placeholder="MO-000012" w={300} value={origin}
+                           onChange={(event) => setOrigin(event.currentTarget.value)}
+                           rightSection={origin ? <CloseButton size="sm" aria-label="Borrar el origen" onClick={() => setOrigin('')}/> : null}/>
             </Group>
             <Group justify="space-between" align="center" gap="sm">
                 <Text size="sm" c="dimmed" aria-live="polite">

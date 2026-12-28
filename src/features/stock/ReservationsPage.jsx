@@ -1,4 +1,5 @@
-import {Button, Group, Select, Stack, Text, Title} from '@mantine/core'
+import {Button, CloseButton, Group, Select, Stack, Text, TextInput, Title} from '@mantine/core'
+import {useDebouncedValue} from '@mantine/hooks'
 import {IconArrowUp, IconCheck, IconHistory, IconLockOpen, IconPencil, IconPlus, IconTrash} from '@tabler/icons-react'
 import {useState} from 'react'
 import {isActiveReservation, RESERVATION_STATUS, reservationRevisionsPath} from '../../api/stock/reservations.js'
@@ -13,6 +14,7 @@ import RevisionsModal from '../../ui/RevisionsModal.jsx'
 import RowActionButton from '../../ui/RowActionButton.jsx'
 import ServerDataTable from '../../ui/ServerDataTable.jsx'
 import MovementModal from './MovementModal.jsx'
+import OriginCell from './OriginCell.jsx'
 import ReservationModal from './ReservationModal.jsx'
 import StockPicker from './StockPicker.jsx'
 import {countText, describeReservation, reservationDoneText, reservationLabel} from './stockTexts.js'
@@ -23,11 +25,15 @@ const COLUMNS = Object.freeze([
     {key: 'material', label: 'Material', render: (row) => referenceLabel(row.material)},
     {key: 'warehouse', label: 'Almacén', render: (row) => row.warehouse?.code ?? ''},
     {key: 'project', label: 'Proyecto', render: (row) => referenceLabel(row.project)},
+    {key: 'origin', label: 'Origen', render: (row) => <OriginCell origin={row.origin}/>},
     {key: 'quantity', label: 'Cantidad', sortField: 'quantity', render: (row) => formatQuantity(row.quantity)},
     {key: 'status', label: 'Estado', sortField: 'status', render: (row) => RESERVATION_STATUS.label(row.status)},
     {key: 'releasedAt', label: 'Cerrada', render: (row) => formatDateTime(row.releasedAt)},
     {key: 'createdBy', label: 'Por', render: (row) => row.audit?.createdBy ?? ''},
 ])
+
+const TYPING_DELAY_MS = 400
+const ORIGIN_HELP = 'El código entero y exacto, con sus mayúsculas (p. ej. MO-000012)'
 
 /** Los tres cambios de una reserva activa que se confirman, cada uno su llamada. */
 const ACTIONS = Object.freeze({
@@ -55,6 +61,13 @@ const ACTIONS = Object.freeze({
  * (otra persona la cerró entre medias), el aviso lo dice y la lista enseña cómo está.
  *
  * Cualquier fila tiene su historial, que es lectura.
+ *
+ * «Origen» es la orden de mantenimiento o el parte de producción que pidió la reserva (OriginCell); las de
+ * antes, y las hechas a mano aquí, no lo tienen. Su filtro es el código entero y exacto (MO-000012), que
+ * compara el servicio (originCode): viaja recortado tras la pausa al escribir, como «Registrado por» del libro.
+ *
+ * Los botones de una fila van de tres en tres (actionsPerLine): con sus seis en una línea, la tabla no cabía
+ * a 1280 px y los dos últimos quedaban fuera de la pantalla.
  */
 export default function ReservationsPage({title}) {
     const session = useSession()
@@ -65,14 +78,19 @@ export default function ReservationsPage({title}) {
     const [warehouse, setWarehouse] = useState(null)
     const [material, setMaterial] = useState(null)
     const [project, setProject] = useState(null)
+    const [origin, setOrigin] = useState('')
+    const [typedOrigin] = useDebouncedValue(origin, TYPING_DELAY_MS)
     const [sort, setSort] = useState(null)
-    const filters = {status, warehouseId: warehouse?.id ?? null, materialId: material?.id ?? null, projectId: project?.id ?? null}
+    const filters = {
+        status, warehouseId: warehouse?.id ?? null, materialId: material?.id ?? null, projectId: project?.id ?? null,
+        originCode: typedOrigin.trim(),
+    }
     // La página vuelve a la primera en cuanto cambia lo que se pide.
     const listKey = JSON.stringify([filters, sort])
     const [paging, setPaging] = useState({key: listKey, page: 1})
     const page = paging.key === listKey ? paging.page : 1
     const list = useReservationList({...filters, page, sort})
-    const filtering = Object.values(filters).some((value) => value !== null)
+    const filtering = Object.values(filters).some((value) => value !== null && value !== '')
 
     // null: cerrado; {reservation: null}: alta; {reservation}: modificación.
     const [editing, setEditing] = useState(null)
@@ -126,6 +144,10 @@ export default function ReservationsPage({title}) {
                     <StockPicker catalogue="warehouses" label="Almacén" w={230} includeRetired value={warehouse} onChange={setWarehouse}/>
                     <StockPicker catalogue="materials" label="Material" w={280} includeRetired value={material} onChange={setMaterial}/>
                     <StockPicker catalogue="projects" label="Proyecto" w={230} includeRetired value={project} onChange={setProject}/>
+                    <TextInput label="Origen" description={ORIGIN_HELP} placeholder="MO-000012" w={300} value={origin}
+                               onChange={(event) => setOrigin(event.currentTarget.value)}
+                               rightSection={origin
+                                   ? <CloseButton size="sm" aria-label="Borrar el origen" onClick={() => setOrigin('')}/> : null}/>
                     <Text size="sm" c="dimmed" aria-live="polite">
                         {list.data ? countText(list.data.totalElements, 'reserva', 'reservas') : ''}
                     </Text>
@@ -137,7 +159,7 @@ export default function ReservationsPage({title}) {
             <ServerDataTable ariaLabel={title} columns={COLUMNS} rows={list.data?.content ?? []} loading={list.isPending}
                              emptyText={emptyText(list, filtering)} sort={sort} onSortChange={setSort}
                              page={page} pageSize={STOCK_PAGE_SIZE} totalElements={list.data?.totalElements ?? 0}
-                             onPageChange={(next) => setPaging({key: listKey, page: next})} rowActions={actions} minWidth={960}/>
+                             onPageChange={(next) => setPaging({key: listKey, page: next})} rowActions={actions} actionsPerLine={3} minWidth={960}/>
             {editing && <ReservationModal reservation={editing.reservation} onClose={() => setEditing(null)}/>}
             {output && (
                 <MovementModal kind="output" onClose={() => setOutput(null)} initial={{

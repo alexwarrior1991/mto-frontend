@@ -1,4 +1,5 @@
 import {isSynchronizedProject} from '../../api/stock/catalogues.js'
+import {originCode} from '../../api/stock/origins.js'
 import {RESERVATION_STATUS} from '../../api/stock/reservations.js'
 import {codeAndName, referenceLabel} from '../../api/stock/values.js'
 import {formatQuantity} from '../../ui/format.js'
@@ -64,11 +65,14 @@ export function describeAssembly(assembly) {
 /**
  * Una reserva tal como está, o como quedó en una revisión: «5 m de MAT-001 en WH-000 para EP-8 - EP6 · Activa».
  * El proyecto va con su código y su nombre (el código solo, EP-8, es el id interno del paquete y no dice cuál es);
- * sin nombre, el código, y sin proyecto, nada.
+ * sin nombre, el código, y sin proyecto, nada. Si viene de una orden o de un parte, al final, su código:
+ * «… · Activa · origen MO-000012».
  */
 export function describeReservation(reservation) {
+    const origin = originCode(reservation.origin)
     return `${quantityWithUnit(reservation.quantity, reservation.material)} de ${codeOf(reservation.material)}`
         + ` en ${codeOf(reservation.warehouse)}${forProject(reservation)} · ${RESERVATION_STATUS.label(reservation.status)}`
+        + (origin ? ` · origen ${origin}` : '')
 }
 
 /** Cómo se nombra una reserva en un título o en un botón: «la reserva de MAT-001 para EP-8 - EP6». */
