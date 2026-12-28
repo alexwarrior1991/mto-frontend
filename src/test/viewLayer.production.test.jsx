@@ -10,6 +10,7 @@ import {
     pendingOfRun, segmentsOf, spanShape, STATE_COLORS, STEP, xOf,
 } from '../features/production/productionMap.js'
 import {appliesToWireRun} from '../api/production/enums.js'
+import {between, cellKind, resultText, runCell} from '../features/production/marking.js'
 import {activitiesByStage} from '../features/production/productionTexts.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
@@ -202,6 +203,11 @@ describe('el menú de producción', () => {
         const labels = (session) => buildMenu(session).find((item) => item.label === 'Producción')?.children.map((child) => child.label)
 
         expect(labels(loginAs('produccion.lector'))).toEqual(['Avance', 'Mapa', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
+        // Marcar a mano es de quien aprueba los partes: hacen falta los dos permisos.
+        expect(labels(loginAs('produccion.responsable'))).toEqual(
+            ['Avance', 'Mapa', 'Marcar avance', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
+        expect(labels(loginAs('produccion.encargado'))).not.toContain('Marcar avance')
+        expect(labels(sessionWith([P.PRODUCTION_READ, P.PRODUCTION_SUPERVISE]))).not.toContain('Marcar avance')
         expect(buildMenu(loginAs('config.lector')).some((item) => item.label === 'Producción')).toBe(false)
         expect(buildMenu(sessionWith([], {realmRoles: ['production-read']})).some((item) => item.label === 'Producción')).toBe(false)
     })
@@ -523,6 +529,287 @@ describe('produccion/mapa: el mapa de producción', () => {
 
         renderRoute('/produccion', {session: loginAs('produccion.lector')})
         expect(await screen.findByRole('link', {name: /^Mapa de VIA 1/})).toHaveAttribute('href', '/produccion/mapa?executionPackageId=4&trackId=7')
+    })
+})
+
+describe('produccion/marcar: el avance puesto a mano', () => {
+    const MARKING = '91a2b3c4-0000-4000-8000-000000000001'
+    const STATUS = {
+        executionPackageId: 4, trackIds: [7], tracksWithoutWireRuns: [],
+        activities: [
+            {code: 'FOUNDATION_CONCRETE', name: 'Hormigonado de macizo', stage: 'FOUNDATION', scope: 'PROFILE', unit: 'UNIT', total: 120, done: 48, draft: 3,
+                manual: 40, pending: 69, ratio: 0.4},
+            {code: 'SETTING_OUT', name: 'Replanteo', stage: 'FOUNDATION', scope: 'PROFILE', unit: 'UNIT', total: 120, done: 120, draft: 0, manual: 0, pending: 0, ratio: 1},
+            {code: 'MESSENGER_STRINGING', name: 'Tendido de sustentador', stage: 'WIRING', scope: 'WIRE_RUN', unit: 'METRE', total: 2401, done: 0, draft: 0,
+                manual: 0, pending: 2401, ratio: 0},
+        ],
+    }
+    const done = (extra) => ({state: 'DONE', reportId: null, reportCode: null, reportDate: null, markingId: null, ...extra})
+    const PENDING = {state: 'PENDING', reportId: null, reportCode: null, reportDate: null, markingId: null}
+    const pole = (id, code, kp, cells, extra = {}) => ({id, type: 'PROFILE', code, kp, orderInTrack: 1, sourceEntityId: Number(id.slice(1)), parentSourceId: null,
+        enabled: true, cells, ...extra})
+    const TRACK = {
+        trackId: 7, executionPackageId: 4, ratio: 0.5,
+        activities: [
+            {code: 'FOUNDATION_CONCRETE', name: 'Hormigonado de macizo', scope: 'PROFILE', unit: 'UNIT', total: 4, done: 2, ratio: 0.5},
+            {code: 'ANCHOR_FOUNDATION', name: 'Macizo de anclaje', scope: 'PROFILE', unit: 'UNIT', total: 1, done: 0, ratio: 0},
+            {code: 'CANTILEVER_MOUNTING', name: 'Montaje de ménsula', scope: 'CANTILEVER', unit: 'UNIT', total: 1, done: 0, ratio: 0},
+            {code: 'MESSENGER_STRINGING', name: 'Tendido de sustentador', scope: 'WIRE_RUN', unit: 'METRE', total: 2401, done: 1200.5, ratio: 0.5},
+        ],
+        elements: [
+            pole('e1', '68-1', 1000, {FOUNDATION_CONCRETE: done({reportId: REPORT, reportCode: 'PR-000042', reportDate: '2026-12-03'}), ANCHOR_FOUNDATION: PENDING}),
+            pole('e2', '68-2', 1050, {FOUNDATION_CONCRETE: done({markingId: MARKING})}),
+            pole('e3', '68-3', 1100, {FOUNDATION_CONCRETE: PENDING}),
+            pole('e4', '68-4', 1150, {FOUNDATION_CONCRETE: {...done({reportId: REPORT, reportCode: 'PR-000042', reportDate: '2026-12-03'}), state: 'DRAFT'}}),
+            pole('e5', '68-5', 1200, {FOUNDATION_CONCRETE: done({markingId: MARKING})}, {enabled: false}),
+            pole('e9', 'C1', 1050, {CANTILEVER_MOUNTING: PENDING}, {type: 'CANTILEVER', parentSourceId: 2}),
+        ],
+        wireRuns: [
+            {id: RUN, code: 'C-01', startKp: 1000, endKp: 2200.5, lengthM: 1200.5, enabled: true, system: 'FLEXIBLE',
+                metres: {MESSENGER_STRINGING: {done: 1200.5, draft: 0, manual: 700.5}}},
+            {id: 'r2', code: 'C-02', startKp: 2200, endKp: 3400.5, lengthM: 1200.5, enabled: true, system: 'FLEXIBLE', metres: {MESSENGER_STRINGING: {done: 0, draft: 0, manual: 0}}},
+        ],
+    }
+    const line = (changed, extra = {}) => ({activityCode: 'FOUNDATION_CONCRETE', activityName: 'Hormigonado de macizo', unit: 'UNIT', changed, alreadyDone: 0, draft: 0, ...extra})
+
+    /** El servicio de siempre más las rutas de lo puesto a mano. */
+    function useMarkings(respond = {}) {
+        const calls = useProduction({respond: {track: () => HttpResponse.json(TRACK), ...respond}})
+        const answer = (key, fallback) => async ({request, params}) => {
+            const text = await request.clone().text()
+            const call = {method: request.method, url: new URL(request.url), params, body: text ? JSON.parse(text) : null}
+            calls.push(call)
+            return respond[key] ? respond[key](call) : fallback(call)
+        }
+        server.use(
+            http.get(`${BASE}/progress/markings/status`, answer('status', () => HttpResponse.json(STATUS))),
+            http.post(`${BASE}/progress/markings`, answer('mark', () => HttpResponse.json({markingId: MARKING, lines: [line(1)]}))),
+            http.post(`${BASE}/progress/markings/clear`, answer('clear', () => HttpResponse.json({markingId: null, lines: [line(1)]}))),
+            http.post(`${BASE}/progress/markings/:id/undo`, answer('undo', () => HttpResponse.json({id: MARKING}))),
+            http.get(`${BASE}/progress/markings`, answer('markings', (call) => HttpResponse.json(pageOf([
+                {id: MARKING, executionPackageId: 4, trackIds: [7], activities: [{code: 'FOUNDATION_CONCRETE', name: 'Hormigonado de macizo'}], notes: 'Antes de 2026',
+                    elements: 40, metres: 0, remainingElements: 38, remainingMetres: 0, markedAt: '2026-12-20T10:00:00Z', markedBy: 'produccion.responsable',
+                    undoneAt: null, undoneBy: null},
+                {id: 'm2', executionPackageId: 4, trackIds: [7, 8], activities: [{code: 'MESSENGER_STRINGING', name: 'Tendido de sustentador'}], notes: null,
+                    elements: 0, metres: 1200.5, remainingElements: 0, remainingMetres: 0, markedAt: '2026-12-19T10:00:00Z', markedBy: 'otra.persona',
+                    undoneAt: '2026-12-19T11:00:00Z', undoneBy: 'produccion.responsable'},
+            ], call.url)))),
+            http.post(`${BASE}/wire-runs/proposals`, answer('createProposals', () => HttpResponse.json({created: [{id: 'r8'}], toReview: [], skipped: []}))),
+        )
+        return calls
+    }
+    const session = () => loginAs('produccion.responsable')
+
+    it('pide un paquete, y una actividad o una fase entera se marca al 100 % diciendo antes cuánto y qué no se toca', async () => {
+        const calls = useMarkings({mark: (call) => HttpResponse.json({markingId: MARKING, lines: [line(69, {draft: 3})].slice(0, call.body.activityCodes.length)})})
+        const {user} = renderRoute('/produccion/marcar', {session: session()})
+
+        expect(await screen.findByText('Elige el paquete de ejecución de lo que quieres marcar.')).toBeInTheDocument()
+        expect(calls.some((call) => call.url.pathname.startsWith(`${BASE}/progress`))).toBe(false)
+        await user.click(screen.getByRole('combobox', {name: 'Paquete de ejecución'}))
+        await user.click(await screen.findByRole('option', {name: 'EP 4'}))
+
+        const foundation = await screen.findByRole('region', {name: 'Fase Cimentación'})
+        const concrete = within(foundation).getByRole('group', {name: 'Hormigonado de macizo'})
+        expect(concrete).toHaveTextContent('48 de 120 ud')
+        expect(concrete).toHaveTextContent('40 ud a mano')
+        expect(concrete).toHaveTextContent('3 ud en un parte en borrador')
+        // Lo que ya está entero no se puede marcar otra vez.
+        expect(screen.getByRole('button', {name: 'Al 100 %: Replanteo'})).toBeDisabled()
+
+        await user.type(screen.getByRole('textbox', {name: 'Nota'}), 'Antes de 2026')
+        await user.click(screen.getByRole('button', {name: 'Al 100 %: Hormigonado de macizo'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Marcar Hormigonado de macizo al 100 %'})
+        expect(dialog).toHaveTextContent('todas las vías del paquete: 69 ud.')
+        expect(dialog).toHaveTextContent('En partes en borrador hay 3 ud, que no se tocan.')
+        expect(writes(calls)).toHaveLength(0)
+        await user.click(within(dialog).getByRole('button', {name: 'Marcar como hecho'}))
+        expect(await screen.findByText('Marcado como hecho: Hormigonado de macizo, 69 ud. En un parte en borrador hay 3 ud, que no se tocan.')).toBeInTheDocument()
+        expect(writes(calls)[0].body).toEqual({executionPackageId: 4, activityCodes: ['FOUNDATION_CONCRETE'], notes: 'Antes de 2026'})
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        // Una fase entera son las actividades a las que les falta algo; y «todo», las de todas las fases.
+        await user.click(screen.getByRole('button', {name: 'Toda la fase al 100 %: Cimentación'}))
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', {name: 'Cancelar'}))
+        await user.click(screen.getByRole('button', {name: 'Todo al 100 %'}))
+        const everything = await screen.findByRole('dialog', {name: 'Marcar todo al 100 %'})
+        expect(everything).toHaveTextContent('69 ud y 2401 m en 2 actividades')
+        await user.click(within(everything).getByRole('button', {name: 'Marcar como hecho'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(2))
+        expect(writes(calls)[1].body.activityCodes).toEqual(['FOUNDATION_CONCRETE', 'MESSENGER_STRINGING'])
+    })
+
+    it('uno a uno: tocar una casilla la marca, tocar una puesta a mano la quita, y lo de un parte lleva a su parte', async () => {
+        let track = TRACK
+        const cells = (id, cell) => {
+            track = {...track, elements: track.elements.map((element) => (element.id === id ? {...element, cells: {...element.cells, FOUNDATION_CONCRETE: cell}} : element))}
+        }
+        const calls = useMarkings({
+            track: () => HttpResponse.json(track),
+            mark: (call) => {
+                cells(call.body.elementIds[0], done({markingId: MARKING}))
+                return HttpResponse.json({markingId: MARKING, lines: [line(1)]})
+            },
+            clear: (call) => {
+                cells(call.body.elementIds[0], PENDING)
+                return HttpResponse.json({markingId: null, lines: [line(1)]})
+            },
+        })
+        const {user} = renderRoute('/produccion/marcar?executionPackageId=4&trackId=7&view=elements', {session: session()})
+
+        const table = await screen.findByRole('table', {name: 'Postes de VIA 1 (EP 4)'})
+        // Los postes activos, en su orden; lo que no le aplica no tiene casilla.
+        expect(within(table).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['68-11+000', '68-21+050', '68-31+100', '68-41+150'])
+        expect(within(table).getByRole('button', {name: 'Macizo de anclaje en 68-1: pendiente'})).toBeInTheDocument()
+        expect(within(table).queryByRole('button', {name: /Macizo de anclaje en 68-3/})).not.toBeInTheDocument()
+        expect(within(table).getByRole('link', {name: 'Hormigonado de macizo en 68-1: hecho, parte PR-000042'})).toHaveAttribute('href', `/produccion/partes/${REPORT}`)
+        expect(within(table).getByRole('link', {name: 'Hormigonado de macizo en 68-4: en un borrador, parte PR-000042'})).toBeInTheDocument()
+
+        await user.click(within(table).getByRole('button', {name: 'Hormigonado de macizo en 68-3: pendiente'}))
+        expect(await within(table).findByRole('button', {name: 'Hormigonado de macizo en 68-3: puesto a mano', pressed: true})).toBeInTheDocument()
+        await user.click(within(table).getByRole('button', {name: 'Hormigonado de macizo en 68-2: puesto a mano'}))
+        expect(await within(table).findByRole('button', {name: 'Hormigonado de macizo en 68-2: pendiente', pressed: false})).toBeInTheDocument()
+        expect(writes(calls).map((call) => [call.url.pathname, call.body])).toEqual([
+            [`${BASE}/progress/markings`, {executionPackageId: 4, trackIds: [7], activityCodes: ['FOUNDATION_CONCRETE'], elementIds: ['e3']}],
+            [`${BASE}/progress/markings/clear`, {executionPackageId: 4, trackIds: [7], activityCodes: ['FOUNDATION_CONCRETE'], elementIds: ['e2']}],
+        ])
+
+        // Una ménsula se nombra con su poste, porque su código se repite en cada uno.
+        await user.click(screen.getByRole('radio', {name: 'Ménsulas (1)'}))
+        await user.click(await screen.findByRole('button', {name: 'Montaje de ménsula en C1 · poste 68-2: pendiente'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(3))
+        expect(writes(calls)[2].body).toMatchObject({activityCodes: ['CANTILEVER_MOUNTING'], elementIds: ['e9']})
+    })
+
+    it('uno a uno: lo que el servicio rechaza se avisa, y si otra persona ya lo registró se dice sin dejarlo como hecho', async () => {
+        let answer = () => HttpResponse.json({markingId: null, lines: [line(0, {alreadyDone: 1})]})
+        useMarkings({mark: () => answer()})
+        const {user} = renderRoute('/produccion/marcar?executionPackageId=4&trackId=7&view=elements', {session: session()})
+        const pending = await screen.findByRole('button', {name: 'Hormigonado de macizo en 68-3: pendiente'})
+
+        await user.click(pending)
+        expect(await screen.findByText('No había nada que marcar: ya estaba hecho.')).toBeInTheDocument()
+        answer = () => productionError(404, 'ELM-404', 'Element not found')
+        await user.click(await screen.findByRole('button', {name: 'Hormigonado de macizo en 68-3: pendiente'}))
+        expect(await screen.findByText('Ese elemento no existe o aún no ha llegado desde Infraestructura.')).toBeInTheDocument()
+        expect(await screen.findByRole('button', {name: 'Hormigonado de macizo en 68-3: pendiente'})).toBeEnabled()
+    })
+
+    it('varios de una vez: del poste tal al poste cual, también para sus ménsulas, y desmarcar se confirma', async () => {
+        const calls = useMarkings()
+        const {user} = renderRoute('/produccion/marcar?executionPackageId=4&trackId=7', {session: session()})
+
+        // «Elegir postes» lleva al apartado uno a uno con esa actividad puesta.
+        await user.click(await screen.findByRole('button', {name: 'Elegir postes: Hormigonado de macizo'}))
+        const bulk = await screen.findByRole('group', {name: 'Marcar varios postes'})
+        expect(within(bulk).getByRole('button', {name: 'Marcar como hecho'})).toBeDisabled()
+        await user.click(screen.getByRole('combobox', {name: 'Del poste'}))
+        await user.click(await screen.findByRole('option', {name: '68-4 (1+150)'}))
+        await user.click(screen.getByRole('combobox', {name: 'al poste'}))
+        await user.click(await screen.findByRole('option', {name: '68-2 (1+050)'}))
+        await user.click(screen.getByRole('button', {name: 'Elegir 3'}))
+        expect(within(bulk).getByRole('status')).toHaveTextContent('3 postes en la selección')
+        await user.click(screen.getByRole('checkbox', {name: 'Elegir 68-4'}))
+        expect(within(bulk).getByRole('status')).toHaveTextContent('2 postes en la selección')
+
+        await user.click(within(bulk).getByRole('combobox', {name: 'Actividades'}))
+        await user.click(await screen.findByRole('option', {name: 'Montaje de ménsula'}))
+        await user.click(within(bulk).getByRole('button', {name: 'Marcar como hecho'}))
+        expect(await screen.findByText('Marcado como hecho: Hormigonado de macizo, 1 ud.')).toBeInTheDocument()
+        const [marked] = writes(calls)
+        expect(marked.body).toMatchObject({trackIds: [7], activityCodes: ['FOUNDATION_CONCRETE', 'CANTILEVER_MOUNTING']})
+        expect([...marked.body.elementIds].sort()).toEqual(['e2', 'e3'])
+        // Al acabar, la selección empieza de cero.
+        expect(within(bulk).getByRole('status')).toHaveTextContent('Para varios a la vez, elige postes en la tabla')
+
+        await user.click(screen.getByRole('checkbox', {name: 'Elegir todo: postes'}))
+        await user.click(within(bulk).getByRole('button', {name: 'Desmarcar'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Desmarcar 4 postes'})
+        expect(writes(calls)).toHaveLength(1)
+        await user.click(within(dialog).getByRole('button', {name: 'Desmarcar'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(2))
+        expect(writes(calls)[1].url.pathname).toBe(`${BASE}/progress/markings/clear`)
+        expect(writes(calls)[1].body.elementIds).toHaveLength(4)
+    })
+
+    it('los cantones se marcan enteros tocándolos, o entre dos KP sin elegir ninguno', async () => {
+        const calls = useMarkings()
+        const {user} = renderRoute('/produccion/marcar?executionPackageId=4&trackId=7&view=elements', {session: session()})
+        await user.click(await screen.findByRole('radio', {name: 'Cantones (2)'}))
+
+        await user.click(await screen.findByRole('button', {name: 'Tendido de sustentador en C-02: 0 de 1200.5 m. Marcar lo que falta'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(1))
+        expect(writes(calls)[0].body).toEqual({executionPackageId: 4, trackIds: [7], activityCodes: ['MESSENGER_STRINGING'], wireRunIds: ['r2']})
+        // Entero y con algo puesto a mano, tocarlo lo quita.
+        await user.click(await screen.findByRole('button', {name: 'Tendido de sustentador en C-01: 1200.5 de 1200.5 m. Quitar lo puesto a mano'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(2))
+        expect(writes(calls)[1].body.wireRunIds).toEqual([RUN])
+
+        const bulk = screen.getByRole('group', {name: 'Marcar varios cantones'})
+        await user.click(within(bulk).getByRole('combobox', {name: 'Actividades'}))
+        await user.click(await screen.findByRole('option', {name: 'Tendido de sustentador'}))
+        await user.type(within(bulk).getByRole('textbox', {name: 'Desde KP'}), '1500')
+        expect(within(bulk).getByText('Con un KP va también el otro')).toBeInTheDocument()
+        expect(within(bulk).getByRole('button', {name: 'Marcar como hecho'})).toBeDisabled()
+        await user.type(within(bulk).getByRole('textbox', {name: 'Hasta KP'}), '2800.5')
+        await user.click(within(bulk).getByRole('button', {name: 'Marcar como hecho'}))
+        await waitFor(() => expect(writes(calls)).toHaveLength(3))
+        expect(writes(calls)[2].body).toEqual({executionPackageId: 4, trackIds: [7], activityCodes: ['MESSENGER_STRINGING'], fromKp: 1500, toKp: 2800.5})
+    })
+
+    it('una vía sin cantones se dice, y se crean ahí mismo los que propone el servicio; los dudosos se quedan por revisar', async () => {
+        const calls = useMarkings({
+            status: () => HttpResponse.json({...STATUS, tracksWithoutWireRuns: [7]}),
+            createProposals: () => HttpResponse.json({created: [{id: 'r8'}, {id: 'r9'}], skipped: [],
+                toReview: [{code: 'C-03', trackId: 7, warning: 'Supera los 1.400 m de longitud máxima de cantón del diseño'}]}),
+        })
+        const {user} = renderRoute('/produccion/marcar?executionPackageId=4', {session: session()})
+
+        const notice = await screen.findByRole('alert')
+        expect(notice).toHaveTextContent('Una vía sin cantones')
+        await waitFor(() => expect(notice).toHaveTextContent('VIA 1 (EP 4) no tiene ninguno'))
+        await user.click(within(notice).getByRole('button', {name: 'Crear los cantones propuestos'}))
+        expect(await screen.findByText('Dados de alta 2 cantones. Ya se puede marcar su tendido.')).toBeInTheDocument()
+        expect(writes(calls)[0].body).toEqual({trackIds: [7]})
+        expect(notice).toHaveTextContent('C-03 de VIA 1 (EP 4) (Supera los 1.400 m')
+        expect(within(notice).getByRole('link', {name: 'Darlos de alta en Cantones'})).toHaveAttribute('href', '/produccion/cantones')
+    })
+
+    it('lo marcado dice quién, cuándo y qué sigue puesto, y se deshace con confirmación; lo deshecho no ofrece nada', async () => {
+        const calls = useMarkings()
+        const {user} = renderRoute('/produccion/marcar?executionPackageId=4&view=history', {session: session()})
+
+        const table = await screen.findByRole('table', {name: 'Lo marcado a mano'})
+        const mine = await findRow(table, 'Antes de 2026')
+        await waitFor(() => expect(mine).toHaveTextContent('VIA 1'))
+        expect(mine).toHaveTextContent('40 ud')
+        expect(mine).toHaveTextContent('38 ud')
+        const undone = rowOf(table, 'otra.persona')
+        expect(undone).toHaveTextContent('Deshecho por produccion.responsable')
+        expect(within(undone).queryByRole('button')).not.toBeInTheDocument()
+
+        await user.click(within(mine).getByRole('button', {name: /^Deshacer lo marcado el/}))
+        const dialog = await screen.findByRole('dialog', {name: 'Deshacer lo marcado'})
+        expect(dialog).toHaveTextContent('Hormigonado de macizo: 38 ud')
+        await user.click(within(dialog).getByRole('button', {name: 'Deshacer'}))
+        await waitFor(() => expect(writes(calls)[0].url.pathname).toBe(`${BASE}/progress/markings/${MARKING}/undo`))
+        // Al entrar por aquí no se ha pedido lo de los otros apartados.
+        expect(calls.some((call) => call.url.pathname.endsWith('/markings/status'))).toBe(false)
+    })
+
+    it('las cuentas: qué se toca de cada celda, de dónde a dónde, y cómo se dice lo que hizo el servicio', () => {
+        expect([undefined, PENDING, done({markingId: MARKING}), done({reportId: REPORT}), {...done(), state: 'DRAFT'}].map(cellKind))
+            .toEqual(['NONE', 'PENDING', 'MANUAL', 'REPORT', 'DRAFT'])
+        const rows = ['a', 'b', 'c', 'd'].map((id) => ({id}))
+        expect([between(rows, 'b', 'd'), between(rows, 'd', 'b'), between(rows, 'c', null), between(rows, null, null)].map((found) => found.map((row) => row.id).join('')))
+            .toEqual(['bcd', 'bcd', 'c', ''])
+        const activity = {code: 'DROPPERS', scope: 'WIRE_RUN', wireSystems: ['FLEXIBLE']}
+        expect(runCell({lengthM: 1200.3, system: 'FLEXIBLE', metres: {DROPPERS: {done: 0.1, draft: 0.2}}}, activity)).toEqual({done: 0.1, draft: 0.2, manual: 0, length: 1200.3, missing: 1200})
+        expect(runCell({lengthM: 100, system: 'RIGID', metres: {DROPPERS: {done: 0, draft: 0}}}, activity)).toBeNull()
+        expect(resultText({lines: [line(12), line(300, {unit: 'METRE'})]}, 'mark').message).toBe('Marcado como hecho: 12 ud y 300 m en 2 actividades.')
+        expect(resultText({lines: [line(0, {draft: 2})]}, 'mark')).toEqual({done: false, message: 'No había nada que marcar: lo que falta está en un parte en borrador.'})
+        expect(resultText({lines: [line(3, {alreadyDone: 1})]}, 'clear').message).toBe('Desmarcado: Hormigonado de macizo, 3 ud. Lo de un parte diario sigue como estaba.')
+        expect(resultText({lines: [line(0, {alreadyDone: 1})]}, 'clear')).toEqual({done: false, message: 'No se ha desmarcado nada: es de un parte diario, y se cambia en su parte.'})
     })
 })
 

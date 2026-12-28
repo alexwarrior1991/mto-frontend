@@ -9,6 +9,7 @@ import {
     removeTarget,
     searchElements,
 } from '../../api/production/catalogue.js'
+import {clearProgress, listMarkings, markingStatus, markProgress, undoMarking} from '../../api/production/markings.js'
 import {progressByTrack, progressSummary, teamPerformance, trackMap, trackProgress} from '../../api/production/progress.js'
 import {
     addEntries,
@@ -27,7 +28,14 @@ import {
     submitReport,
     syncMaterial,
 } from '../../api/production/reports.js'
-import {createWireRun, deleteWireRun, patchWireRun, proposeWireRuns, searchWireRuns} from '../../api/production/wireRuns.js'
+import {
+    createProposedWireRuns,
+    createWireRun,
+    deleteWireRun,
+    patchWireRun,
+    proposeWireRuns,
+    searchWireRuns,
+} from '../../api/production/wireRuns.js'
 
 /**
  * Las consultas y las escrituras de producción. Nada se da por fresco: el avance cambia con cada parte
@@ -39,6 +47,7 @@ const NOT_FRESH = 0
 
 export const REPORTS_PAGE_SIZE = 20
 export const WIRE_RUNS_PAGE_SIZE = 50
+export const MARKINGS_PAGE_SIZE = 20
 
 export function productionKey(...parts) {
     return ['production', ...parts]
@@ -85,10 +94,11 @@ export function useProgressSummary(executionPackageId) {
     })
 }
 
-export function useProgressByTrack(executionPackageId, stationId = null) {
+export function useProgressByTrack(executionPackageId, stationId = null, {enabled = true} = {}) {
     return useQuery({
         queryKey: productionKey('progress', 'tracks', executionPackageId ?? null, stationId ?? null),
         queryFn: ({signal}) => progressByTrack(executionPackageId, {signal, stationId}),
+        enabled,
         placeholderData: keepPreviousData,
         staleTime: NOT_FRESH,
     })
@@ -99,6 +109,25 @@ export function useTrackProgress(trackId) {
         queryKey: productionKey('progress', 'track', String(trackId)),
         queryFn: ({signal}) => trackProgress(trackId, {signal}),
         enabled: trackId !== null && trackId !== undefined && trackId !== '',
+        staleTime: NOT_FRESH,
+    })
+}
+
+/** Cómo está cada actividad en las vías de un paquete que se van a marcar a mano. */
+export function useMarkingStatus(executionPackageId, trackIds) {
+    return useQuery({
+        queryKey: productionKey('progress', 'marking', executionPackageId, trackIds),
+        queryFn: ({signal}) => markingStatus(executionPackageId, trackIds, {signal}),
+        placeholderData: keepPreviousData,
+        staleTime: NOT_FRESH,
+    })
+}
+
+export function useMarkings(executionPackageId, page) {
+    return useQuery({
+        queryKey: productionKey('markings', executionPackageId, page),
+        queryFn: ({signal}) => listMarkings({executionPackageId, page, size: MARKINGS_PAGE_SIZE}, {signal}),
+        placeholderData: keepPreviousData,
         staleTime: NOT_FRESH,
     })
 }
@@ -279,6 +308,26 @@ export function useSaveWireRun() {
 
 export function useWireRunAction() {
     return useActionMutation(({action, run, body}) => (action === 'delete' ? deleteWireRun(run.id) : createWireRun(body)))
+}
+
+/** Marcar, desmarcar y deshacer: el fallo se avisa y, haya ido bien o no, se relee lo que cuenta ahora. */
+export function useMarkingAction() {
+    return useActionMutation(({action, body, id}) => {
+        switch (action) {
+            case 'mark':
+                return markProgress(body)
+            case 'clear':
+                return clearProgress(body)
+            case 'undo':
+                return undoMarking(id)
+            default:
+                throw new Error(`Acción desconocida: ${action}`)
+        }
+    })
+}
+
+export function useCreateProposedWireRuns() {
+    return useActionMutation((trackIds) => createProposedWireRuns(trackIds))
 }
 
 export function useSaveActivity() {

@@ -1,8 +1,10 @@
 import {Anchor, Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
-import {IconArrowLeft, IconMap2, IconRefresh} from '@tabler/icons-react'
+import {IconArrowLeft, IconChecks, IconMap2, IconRefresh} from '@tabler/icons-react'
 import {Link, useNavigate, useParams} from 'react-router'
 import {ELEMENT_TYPE} from '../../api/production/enums.js'
 import {formatKp} from '../../api/production/values.js'
+import {P} from '../../auth/permissions.js'
+import {useSession} from '../../auth/sessionContext.js'
 import DataTable from '../../ui/DataTable.jsx'
 import {errorMessage} from '../../ui/errors/messages.js'
 import {formatDate} from '../../ui/format.js'
@@ -10,7 +12,7 @@ import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import ProgressBar from './ProgressBar.jsx'
 import ProgressStrip from './ProgressStrip.jsx'
 import {reportsOf, STATE_COLORS, stripOf, stripTypes} from './progressStrip.js'
-import {PROGRESS_PATH, reportPath, trackMapPath} from './productionRoutes.js'
+import {markProgressPath, PROGRESS_PATH, reportPath, trackMapPath} from './productionRoutes.js'
 import {countText, doneOfTotal, join, quantityText} from './productionTexts.js'
 import {useTrackProgress} from './useProduction.js'
 
@@ -42,6 +44,7 @@ function Legend() {
  */
 function TrackProgress({trackId}) {
     const navigate = useNavigate()
+    const session = useSession()
     const names = useConfigurationNames({tracks: true})
     const progress = useTrackProgress(trackId)
     const data = progress.data
@@ -106,6 +109,12 @@ function TrackProgress({trackId}) {
                 <Button component={Link} to={trackMapPath(trackId, data.executionPackageId)} variant="default" leftSection={<IconMap2 size={16}/>}>
                     Ver en el mapa
                 </Button>
+                {session.hasAll(P.PRODUCTION_SUPERVISE, P.PRODUCTION_WRITE) && (
+                    <Button component={Link} to={markProgressPath(data.executionPackageId, trackId, 'elements')} variant="default"
+                            leftSection={<IconChecks size={16}/>}>
+                        Marcar avance
+                    </Button>
+                )}
             </Group>
             <Group gap="lg" align="center">
                 <Text fw={600}>Avance de la vía</Text>

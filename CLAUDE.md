@@ -355,7 +355,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `production/enums.js` (`REPORT_STATUS`, `WORK_SHIFT`, `WORK_SCOPE`, `ELEMENT_TYPE`, `WORK_UNIT`,
   `WORK_APPLICABILITY`, `PERSON_ROLE`, `CELL_STATE` y `PROGRESS_STATUS`, tolerantes, y `isDraft`, `isSubmitted` e
   `isMeasuredOnWireRuns`), `production/progress.js` (el resumen, las vías, la tira de una vía, su mapa, `trackMap`, y los
-  rendimientos), `production/reports.js` (los partes: la lista con su desempate, el alta, `reportPatch`, sus
+  rendimientos), `production/markings.js` (el avance puesto a mano: cómo está en unas vías, marcar, desmarcar, lo marcado y
+  deshacerlo; `markingRequest`), `production/reports.js` (los partes: la lista con su desempate, el alta, `reportPatch`, sus
   personas enteras, sus vehículos enteros, `replaceVehicles`, sus líneas, `elementEntriesRequest` y `wireRunEntryRequest`, su material, `materialRequest`, y
   enviar, aprobar y rechazar),
   `production/wireRuns.js` (los cantones y su propuesta desde los anclajes) y `production/catalogue.js` (las
@@ -384,6 +385,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `ProductionMapPage` con `ProductionMap` y `productionMap.js` (el mapa de una vía: SVG de React con sus cuentas
     puras), `TrackProgressPage` con `ProgressStrip` y `progressStrip.js` (la tira de una vía: SVG de React con sus
     cuentas puras) y `PerformancePage` (rendimientos por equipo);
+  - `MarkProgressPage` (marcar avance a mano, `produccion/marcar`) con `MarkByActivity`, `MarkOneByOne` y
+    `MarkingHistory`, y `marking.js`, sus cuentas puras;
   - `ReportsPage` y `ReportEditorModal`, y `ReportDetailPage` (la ficha, con `key` por id) con
     `ReportModals.jsx`: `AddEntriesModal`, `AddMaterialModal`, `PeopleModal`, `VehiclesModal` y `RejectModal`;
   - `WireRunsPage` (con su editor y la propuesta desde los anclajes), `TargetsPage` (la planificación) y
@@ -1058,6 +1061,28 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     le aplica. Una celda con parte lo abre, y debajo de las tiras salen los
     partes de sus celdas como enlaces (lo que llega con el teclado). Debajo, los cantones con sus metros. Infraestructura > Vías ofrece
     «Avance» en cada fila a quien tiene `production-read`.
+  - **Lo que ya estaba hecho antes de la aplicación se marca a mano, sin parte** (`produccion/marcar`, «Marcar avance»;
+    el port de `MarkProgressView`), con `production-supervise` **y** `production-write` (también para ver la pantalla:
+    no hay nadie detrás que lo revise). El paquete, las vías (ninguna es todas las del paquete) y el apartado viajan en
+    la URL (`?executionPackageId=4&trackId=7,8&view=elements`; `view=history`, lo marcado). Tres apartados en
+    `LazyTabs`:
+    - **Por actividad** (`GET /progress/markings/status`): cada una con lo que lleva, lo puesto a mano y lo de un
+      borrador, y «Al 100 %», también de una fase entera o de todo; se confirma diciendo cuánto se marca y qué no se
+      toca. Sin selección, el cuerpo no lleva `elementIds` ni `wireRunIds`: es todo lo que falta. Las vías sin
+      cantones (`tracksWithoutWireRuns`) se dicen, y ahí mismo se crean los que propone el servicio
+      (`POST /wire-runs/proposals`); los dudosos se quedan por revisar en Cantones.
+    - **Uno a uno**, de una vía (`GET /tracks/{id}/progress`): una fila por poste, ménsula, seccionador, aislador o
+      cantón y una casilla por actividad que le aplique (`cellKind`, `runCell`). Tocar una vacía la marca y tocar una
+      puesta a mano (`markingId`) la quita, sin confirmación, porque se deshace tocándola; lo de un parte lleva a su
+      parte y no se cambia aquí. Para varios, se eligen filas (una a una, o «del poste tal al poste cual») y
+      actividades en la barra de debajo; un poste vale también para sus ménsulas y sus seccionadores
+      (`bulkActivitiesOf`), y en los cantones se puede decir un tramo entre dos KP sin elegir ninguno. Desmarcar varios
+      se confirma. Las filas se paginan aquí (50), porque la vía llega entera.
+    - **Lo marcado** (`GET /progress/markings`, sin `sort`: ordena el servicio): quién, cuándo, qué y cuánto sigue
+      puesto; «Deshacer» quita lo que siga puesto de esa marca.
+    Qué aplica, qué falta y qué cuenta lo dice el servicio, que solo rellena lo que falta y solo quita lo puesto a
+    mano: repetir no hace nada. Si no ha cambiado nada se avisa en amarillo con su porqué (`resultText`). La tira de una
+    vía dice «marcado a mano» en esas celdas.
   - **Un parte** es de un equipo de construcción (de `mto-resources`), una fecha y un turno, y de un paquete
     de los del equipo: el alta solo ofrece esos. Solo un borrador se edita (`production-write`): sus datos
     (merge-patch con la versión), quién trabajó (la lista entera, horas de 0 a 24, nunca vacía) y sus líneas.
@@ -1440,7 +1465,9 @@ tres perfiles anclada en sus extremos, un equipo de construcción (y su departam
 un material con existencias, espera a que lleguen a `mto-production` por evento (`expect.poll`) y recorre en
 pantalla el parte entero: propone y da de alta el cantón de la vía, crea el parte del equipo, registra avance sobre
 dos perfiles y metros sobre el cantón, apunta el material, lo envía y lo aprueba; comprueba que el material salió de
-`mto-stock`, el panel y la tira de la vía, y la misma vía y la ficha del parte en el backoffice. Un segundo caso recorre una vía de metro del mismo paquete: dos soportes de catenaria rígida (su tipo de soporte, `OCR SUPPORT`), un tramo de carril conductor dado de alta en pantalla con su sistema, un parte de noche con el montaje de los soportes y de las barras (una actividad de la flexible no ofrece ese tramo), y el mapa con los soportes colgados y la barra en las dos aplicaciones. En esa vía van además un tramo de feeder y otro de retorno, y en una tercera vía, de dos postes, uno de catenaria tranviaria: cada actividad de tendido ofrece solo los tramos de su sistema, el feeder y el retorno no dan estado al vano, y el mapa dibuja la tranviaria sin sustentador ni péndolas, también en el backoffice. Su parte, aprobado,
+`mto-stock`, el panel y la tira de la vía, y la misma vía y la ficha del parte en el backoffice. Un segundo caso recorre una vía de metro del mismo paquete: dos soportes de catenaria rígida (su tipo de soporte, `OCR SUPPORT`), un tramo de carril conductor dado de alta en pantalla con su sistema, un parte de noche con el montaje de los soportes y de las barras (una actividad de la flexible no ofrece ese tramo), y el mapa con los soportes colgados y la barra en las dos aplicaciones. En esa vía van además un tramo de feeder y otro de retorno, y en una tercera vía, de dos postes, uno de catenaria tranviaria: cada actividad de tendido ofrece solo los tramos de su sistema, el feeder y el retorno no dan estado al vano, y el mapa dibuja la tranviaria sin sustentador ni péndolas, también en el backoffice. Un tercero marca a mano, en esa vía de tranvía, un poste
+en su casilla y el resto de la actividad al 100 %, y lo deshace (se salta si el `mto-production` levantado no tiene todavía
+`/progress/markings`). Su parte, aprobado,
 no se borra: queda con el código de su pasada; su material y su almacén se retiran al acabar. El CI construye además la imagen y la prueba de humo
 (`/config.json`, la CSP, el fallback de la SPA, el 503 con `Retry-After` sin gateway, el 504 sin él con
 un gateway que recibe la petición y cierra sin contestar, y que sin su configuración no arranca).
