@@ -28,7 +28,7 @@ function columns(withMaterial) {
         ...(withMaterial ? [{key: 'material', label: 'Material', render: (row) => referenceLabel(row.material)}] : []),
         {key: 'warehouse', label: 'Almacén', render: (row) => row.warehouse?.code ?? ''},
         {key: 'quantity', label: 'Cantidad', sortField: 'quantity', render: (row) => formatQuantity(row.signedQuantity)},
-        {key: 'counterpart', label: 'Proveedor / proyecto', render: (row) => row.supplier?.code ?? row.project?.code ?? ''},
+        {key: 'counterpart', label: 'Proveedor / proyecto', render: (row) => referenceLabel(row.supplier) || referenceLabel(row.project)},
         {
             key: 'reservation', label: 'Reserva',
             render: (row) => (row.reservation ? `${formatQuantity(row.reservation.quantity)} reservados` : ''),

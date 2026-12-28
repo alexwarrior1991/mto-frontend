@@ -843,6 +843,14 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   su historial. «Salida con esta reserva» es la salida con `reservationId`: material, almacén y
   cantidad van fijos porque el servicio exige que coincidan, y el proyecto viene de la reserva porque
   el servicio no lo copia.
+- **Un proyecto y un proveedor se nombran con su código y su nombre, «EP-8 - EP6»** (`referenceLabel`, el
+  formato de todo el almacén; no hay otro): la columna «Proyecto» de Reservas, «Proveedor / proyecto» de los
+  movimientos (el libro entero y el de un material) y los textos que nombran una reserva, que son sus botones,
+  sus confirmaciones y su historial (`reservationLabel`: «la reserva de MAT-001 para EP-8 - EP6»;
+  `describeReservation`: «5 m de MAT-001 en WH-000 para EP-8 - EP6 · Activa»). El código solo confunde: el
+  número de `EP-n` es el id interno del paquete (EP-8 es el paquete «EP6»), y no se cambia, porque
+  `mto-maintenance` busca el proyecto por él. Sin nombre, el código; sin proyecto, nada (ni «para»). Un nombre
+  largo parte la línea dentro de su celda: la tabla no ensancha y los botones de la fila quedan donde estaban.
 - **Un conjunto no tiene stock.** Su lista de materiales va entera en el alta y en la modificación,
   no puede ir vacía (se rechaza antes de llamar) y no repite material: añadir uno que ya está
   sustituye su cantidad. Cuántos se montan lo calcula el servicio por almacén

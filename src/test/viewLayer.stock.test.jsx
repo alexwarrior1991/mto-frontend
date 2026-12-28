@@ -243,6 +243,12 @@ function rowOf(name, text) {
         .find((row) => within(row).queryAllByRole('cell').some((cell) => cell.textContent === text))
 }
 
+/** La celda de una columna, por su título, en la fila que tiene una celda con ese texto. */
+function cellOf(name, rowText, columnLabel) {
+    const headers = within(table(name)).getAllByRole('columnheader').map((header) => header.textContent)
+    return within(rowOf(name, rowText)).getAllByRole('cell')[headers.indexOf(columnLabel)]
+}
+
 /** Los nombres de las acciones de una fila, en su orden. */
 function actionsOf(row) {
     return within(row).queryAllByRole('button').map((button) => button.getAttribute('aria-label'))
@@ -494,8 +500,9 @@ describe('las existencias', () => {
         expect(screen.getByRole('heading', {name: 'Movimientos de MAT-001 - Hilo de contacto en WH-000'})).toBeInTheDocument()
         await waitFor(() => expect(dataRows('Movimientos del material')).toHaveLength(2))
         expect(dataRows('Movimientos del material')[0].map((cell) => cell.textContent))
-            .toEqual(['10/09/2026 10:00', 'Salida', 'WH-000', '-3', 'EP-42', '', 'OT-7', 'almacen.operario'].map((text) => expect.stringContaining(text)))
-        expect(within(rowOf('Movimientos del material', 'Entrada')).getByText('SUP-001')).toBeInTheDocument()
+            .toEqual(['10/09/2026 10:00', 'Salida', 'WH-000', '-3', 'EP-42 - Tramo Sants-Sagrera', '', 'OT-7', 'almacen.operario']
+                .map((text) => expect.stringContaining(text)))
+        expect(within(rowOf('Movimientos del material', 'Entrada')).getByText('SUP-001 - Rail')).toBeInTheDocument()
         const ledger = readsOf(requests, `${BASE}/materials/${MAT1}/movements`).at(-1)
         expect(ledger.search).toBe(`?warehouseId=${WH1}&page=0&size=50&sort=occurredAt%2Cdesc&sort=id%2Casc`)
         expect(readsOf(requests, `${BASE}/materials/${MAT1}/stock`).map((url) => url.search)).toEqual([`?warehouseId=${WH1}`])
@@ -551,6 +558,24 @@ describe('los movimientos', () => {
         expect(param(filtered, 'dateFrom')).toBe(new Date(2026, 8, 1).toISOString())
         expect(param(filtered, 'dateTo')).toBe(new Date(new Date(2026, 9, 1).getTime() - 1).toISOString())
         expect(has(filtered, 'materialId') || has(filtered, 'projectId')).toBe(false)
+    })
+
+    it('el proveedor y el proyecto de un apunte van con su código y su nombre; sin nombre, el código, y sin ninguno, nada', async () => {
+        serveStock({movements: [
+            movement('ENTRY', 10, {supplier: RAIL, project: null, externalReference: 'CON-PROVEEDOR'}),
+            movement('ENTRY', 9, {supplier: {...RAIL, name: null}, project: null, externalReference: 'PROVEEDOR-SIN-NOMBRE'}),
+            movement('OUTPUT', -3, {project: {...EP42, code: 'EP-8', name: 'EP6'}, externalReference: 'CON-PROYECTO'}),
+            movement('OUTPUT', -2, {project: {...EP42, code: 'EP-8', name: ''}, externalReference: 'PROYECTO-SIN-NOMBRE'}),
+            movement('POSITIVE_ADJUSTMENT', 1, {project: null, externalReference: 'SIN-NADA'}),
+        ]})
+        await open('/almacen/movimientos', loginAs('almacen.lector'), 'Movimientos', 5)
+        const counterpart = (reference) => cellOf('Movimientos', reference, 'Proveedor / proyecto').textContent
+
+        expect(counterpart('CON-PROVEEDOR')).toBe('SUP-001 - Rail')
+        expect(counterpart('PROVEEDOR-SIN-NOMBRE')).toBe('SUP-001')
+        expect(counterpart('CON-PROYECTO')).toBe('EP-8 - EP6')
+        expect(counterpart('PROYECTO-SIN-NOMBRE')).toBe('EP-8')
+        expect(counterpart('SIN-NADA')).toBe('')
     })
 
     it('un apunte de un tipo que esta versión no conoce se pinta «Desconocido», pero no se ofrece como filtro', async () => {
@@ -763,7 +788,7 @@ describe('los movimientos', () => {
 describe('las reservas', () => {
     const ACTIVE = reservation(RES1, 'ACTIVE', 5)
     const CONSUMED = reservation(RES2, 'CONSUMED', 2)
-    const LABEL = 'la reserva de MAT-001 para PRJ-001'
+    const LABEL = 'la reserva de MAT-001 para PRJ-001 - Renovación'
 
     it('se filtran y se ordenan en el servicio, empezando por las activas, y solo una activa ofrece cambios', async () => {
         const requests = serveStock({reservations: [ACTIVE, CONSUMED]})
@@ -774,7 +799,7 @@ describe('las reservas', () => {
         expect(lists()[0].search).toBe('?status=ACTIVE&page=0&size=50&sort=reservedAt%2Cdesc&sort=id%2Casc')
         const active = rowOf('Reservas', 'Activa')
         expect(active).toHaveTextContent('MAT-001 - Hilo de contacto')
-        expect(active).toHaveTextContent('PRJ-001')
+        expect(active).toHaveTextContent('PRJ-001 - Renovación')
         expect(actionsOf(active)).toEqual([`Modificar ${LABEL}`, `Salida con ${LABEL}`, `Consumir ${LABEL}`, `Liberar ${LABEL}`,
             `Historial de ${LABEL}`])
 
@@ -793,6 +818,49 @@ describe('las reservas', () => {
         await user.click(screen.getByRole('button', {name: 'Cantidad'}))
         await user.click(screen.getByRole('button', {name: 'Cantidad'}))
         await waitFor(() => expect(lists().at(-1).searchParams.getAll('sort')).toEqual(['quantity,desc', 'id,asc']))
+    })
+
+    it('el proyecto va con su código y su nombre en la columna, en los botones, en la confirmación y en el historial', async () => {
+        const LONG = {...EP42, code: 'EP-8', name: 'EP RUBI Casa da Musica - Santo Ovidio'}
+        const named = reservation(RES1, 'ACTIVE', 5, {project: {...EP42, code: 'EP-8', name: 'EP6'}})
+        const unnamed = reservation(RES2, 'ACTIVE', 4, {project: {...EP42, code: 'EP-6', name: null}})
+        const orphan = reservation('res-sin-proyecto', 'ACTIVE', 3, {project: null})
+        const long = reservation('res-nombre-largo', 'ACTIVE', 2, {project: LONG})
+        serveStock({
+            reservations: [named, unnamed, orphan, long],
+            revisions: {[RES1]: [revision(1, 'CREATED', 'almacen.operario', 'HTTP', named)],
+                [RES2]: [revision(1, 'CREATED', 'almacen.operario', 'HTTP', unnamed)],
+                'res-sin-proyecto': [revision(1, 'CREATED', 'almacen.operario', 'HTTP', orphan)]},
+        })
+        const {user} = await open('/almacen/reservas', loginAs('almacen.operario'), 'Reservas', 4)
+        const project = (quantity) => cellOf('Reservas', quantity, 'Proyecto').textContent
+
+        expect(project('5')).toBe('EP-8 - EP6')
+        expect(project('4')).toBe('EP-6')
+        expect(project('3')).toBe('')
+        expect(project('2')).toBe('EP-8 - EP RUBI Casa da Musica - Santo Ovidio')
+        expect(screen.getByRole('button', {name: 'Modificar la reserva de MAT-001 para EP-8 - EP6'})).toBeInTheDocument()
+        expect(screen.getByRole('button', {name: 'Modificar la reserva de MAT-001 para EP-6'})).toBeInTheDocument()
+        expect(screen.getByRole('button', {name: 'Modificar la reserva de MAT-001'})).toBeInTheDocument()
+        expect(screen.getByRole('button', {name: 'Modificar la reserva de MAT-001 para EP-8 - EP RUBI Casa da Musica - Santo Ovidio'}))
+            .toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', {name: 'Liberar la reserva de MAT-001 para EP-8 - EP6'}))
+        const confirmation = await screen.findByRole('dialog', {name: 'Liberar la reserva de MAT-001 para EP-8 - EP6'})
+        await user.click(within(confirmation).getByRole('button', {name: 'Volver'}))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        for (const [label, line] of [
+            ['la reserva de MAT-001 para EP-8 - EP6', '5 m de MAT-001 en WH-000 para EP-8 - EP6 · Activa'],
+            ['la reserva de MAT-001 para EP-6', '4 m de MAT-001 en WH-000 para EP-6 · Activa'],
+            ['la reserva de MAT-001', '3 m de MAT-001 en WH-000 · Activa'],
+        ]) {
+            await user.click(screen.getByRole('button', {name: `Historial de ${label}`}))
+            const history = await screen.findByRole('dialog', {name: `Historial de ${label}`})
+            expect(await within(history).findByText(line)).toBeInTheDocument()
+            await user.keyboard('{Escape}')
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        }
     })
 
     it('una reserva en un estado que esta versión no conoce solo ofrece su historial, también a quien puede todo', async () => {
@@ -1138,12 +1206,12 @@ describe('el historial', () => {
         await showAllStates(user)
         await waitFor(() => expect(firstColumn('Reservas')).toHaveLength(2))
 
-        await user.click(within(rowOf('Reservas', 'Consumida')).getByRole('button', {name: 'Historial de la reserva de MAT-001 para PRJ-001'}))
-        const dialog = await screen.findByRole('dialog', {name: 'Historial de la reserva de MAT-001 para PRJ-001'})
+        await user.click(within(rowOf('Reservas', 'Consumida')).getByRole('button', {name: 'Historial de la reserva de MAT-001 para PRJ-001 - Renovación'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Historial de la reserva de MAT-001 para PRJ-001 - Renovación'})
 
-        await waitFor(() => expect(dataRows('Historial de la reserva de MAT-001 para PRJ-001')).toHaveLength(2))
-        expect(within(dialog).getByText('2 m de MAT-001 en WH-000 para PRJ-001 · Consumida')).toBeInTheDocument()
-        expect(within(dialog).getByText('2 m de MAT-001 en WH-000 para PRJ-001 · Activa')).toBeInTheDocument()
+        await waitFor(() => expect(dataRows('Historial de la reserva de MAT-001 para PRJ-001 - Renovación')).toHaveLength(2))
+        expect(within(dialog).getByText('2 m de MAT-001 en WH-000 para PRJ-001 - Renovación · Consumida')).toBeInTheDocument()
+        expect(within(dialog).getByText('2 m de MAT-001 en WH-000 para PRJ-001 - Renovación · Activa')).toBeInTheDocument()
         expect(screen.getAllByRole('dialog')).toHaveLength(1)
     })
 })

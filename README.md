@@ -106,6 +106,8 @@ Noveno repositorio del dominio, hermano e independiente de [`mto-configuration`]
     ajuste (este último, con `stock-adjust`).
   - Las reservas: alta, modificación, la salida que las consume con referencia y notas, consumir,
     liberar y cancelar (con `stock-delete`), solo en las activas.
+  - El proyecto de una reserva y el proveedor o el proyecto de un movimiento se ven con su código y su
+    nombre («EP-8 - EP6»): el número de `EP-n` es el id interno del paquete, no su nombre.
   - Un conjunto con su lista de materiales entera y cuántos se pueden montar en un almacén.
   - El historial de cada fila de catálogo y de cada reserva.
   - Necesita `mto-stock` con su arreglo (alexwarrior1991/mto-stock#21): sin él, modificar la lista
