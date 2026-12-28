@@ -2,6 +2,7 @@ import {Button, Group, Modal, SimpleGrid, Stack, TextInput} from '@mantine/core'
 import {useForm} from '@mantine/form'
 import {ApiError} from '../../api/errors.js'
 import {reservationRequest, reservationUpdateRequest} from '../../api/stock/reservations.js'
+import {referenceLabel} from '../../api/stock/values.js'
 import DateTimeInput from '../../ui/DateTimeInput.jsx'
 import {notifyApiError, notifyMessages} from '../../ui/errors/notifyError.js'
 import {applyServerErrors} from '../../ui/errors/serverValidation.js'
@@ -54,7 +55,7 @@ export default function ReservationModal({reservation, onClose}) {
                 const material = saved?.material ?? values.materialId
                 const project = saved?.project ?? values.projectId
                 notifySuccess(`${creating ? 'Reserva registrada' : 'Reserva modificada'}: `
-                    + `${quantityWithUnit(saved?.quantity ?? values.quantity, material)} de ${material.code} para ${project.code}`)
+                    + `${quantityWithUnit(saved?.quantity ?? values.quantity, material)} de ${material.code} para ${referenceLabel(project)}`)
                 onClose()
             },
             onError: (error) => {

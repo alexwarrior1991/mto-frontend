@@ -46,6 +46,13 @@ const RAIL = Object.freeze({id: SUP1, code: 'SUP-001', name: 'Rail', active: tru
 const TRAMO = Object.freeze({id: PRJ_MANUAL, code: 'PRJ-001', name: 'Renovación', active: true})
 const EP42 = Object.freeze({id: PRJ_SYNCED, code: 'EP-42', name: 'Tramo Sants-Sagrera', active: true})
 
+// De dónde viene una reserva o un movimiento: una orden de mantenimiento, un parte de producción, o algo que esta versión no conoce.
+const ORDER_ID = '3c3c3c3c-0000-4000-8000-000000000001'
+const REPORT_ID = '3c3c3c3c-0000-4000-8000-000000000002'
+const FROM_ORDER = Object.freeze({type: 'MAINTENANCE_ORDER', id: ORDER_ID, code: 'MO-000012'})
+const FROM_REPORT = Object.freeze({type: 'PRODUCTION_REPORT', id: REPORT_ID, code: 'PR-000003'})
+const FROM_ELSEWHERE = Object.freeze({type: 'FIELD_POSSESSION', id: '3c3c3c3c-0000-4000-8000-000000000003', code: 'PO-000007'})
+
 // Las filas de los catálogos.
 const materialRow = (summary, minimum = 100) => ({...summary, minimumStockLevel: minimum, audit: AUDIT})
 const entryRow = (summary) => ({...summary, audit: AUDIT})
@@ -182,7 +189,8 @@ function serveStock({
             const rows = movements.filter((row) => (!has(url, 'movementType') || row.type === param(url, 'movementType'))
                 && (!has(url, 'warehouseId') || row.warehouse.id === param(url, 'warehouseId'))
                 && (!has(url, 'materialId') || row.material.id === param(url, 'materialId'))
-                && (!has(url, 'projectId') || row.project?.id === param(url, 'projectId')))
+                && (!has(url, 'projectId') || row.project?.id === param(url, 'projectId'))
+                && (!has(url, 'originCode') || row.origin?.code === param(url, 'originCode')))
             return HttpResponse.json(pageOf(rows, url))
         }),
         http.get(`${BASE}/reservations`, ({request}) => {
@@ -190,7 +198,8 @@ function serveStock({
             const rows = reservations.filter((row) => (!has(url, 'status') || row.status === param(url, 'status'))
                 && (!has(url, 'warehouseId') || row.warehouse.id === param(url, 'warehouseId'))
                 && (!has(url, 'materialId') || row.material.id === param(url, 'materialId'))
-                && (!has(url, 'projectId') || row.project.id === param(url, 'projectId')))
+                && (!has(url, 'projectId') || row.project.id === param(url, 'projectId'))
+                && (!has(url, 'originCode') || row.origin?.code === param(url, 'originCode')))
             return HttpResponse.json(pageOf(sorted(rows, url), url))
         }),
         http.get(`${BASE}/:resource/:id/revisions`, ({request, params}) => {
@@ -241,6 +250,12 @@ function firstColumn(name) {
 function rowOf(name, text) {
     return within(table(name)).getAllByRole('row')
         .find((row) => within(row).queryAllByRole('cell').some((cell) => cell.textContent === text))
+}
+
+/** La celda de una columna, por su título, en la fila que tiene una celda con ese texto. */
+function cellOf(name, rowText, columnLabel) {
+    const headers = within(table(name)).getAllByRole('columnheader').map((header) => header.textContent)
+    return within(rowOf(name, rowText)).getAllByRole('cell')[headers.indexOf(columnLabel)]
 }
 
 /** Los nombres de las acciones de una fila, en su orden. */
@@ -494,12 +509,37 @@ describe('las existencias', () => {
         expect(screen.getByRole('heading', {name: 'Movimientos de MAT-001 - Hilo de contacto en WH-000'})).toBeInTheDocument()
         await waitFor(() => expect(dataRows('Movimientos del material')).toHaveLength(2))
         expect(dataRows('Movimientos del material')[0].map((cell) => cell.textContent))
-            .toEqual(['10/09/2026 10:00', 'Salida', 'WH-000', '-3', 'EP-42', '', 'OT-7', 'almacen.operario'].map((text) => expect.stringContaining(text)))
-        expect(within(rowOf('Movimientos del material', 'Entrada')).getByText('SUP-001')).toBeInTheDocument()
+            .toEqual(['10/09/2026 10:00', 'Salida', 'WH-000', '-3', 'EP-42 - Tramo Sants-Sagrera', '', '', 'OT-7', 'almacen.operario']
+                .map((text) => expect.stringContaining(text)))
+        expect(within(rowOf('Movimientos del material', 'Entrada')).getByText('SUP-001 - Rail')).toBeInTheDocument()
         const ledger = readsOf(requests, `${BASE}/materials/${MAT1}/movements`).at(-1)
         expect(ledger.search).toBe(`?warehouseId=${WH1}&page=0&size=50&sort=occurredAt%2Cdesc&sort=id%2Casc`)
         expect(readsOf(requests, `${BASE}/materials/${MAT1}/stock`).map((url) => url.search)).toEqual([`?warehouseId=${WH1}`])
         expect(readsOf(requests, `${BASE}/warehouses`).every((url) => !has(url, 'active'))).toBe(true)
+    })
+
+    it('el libro de un material enseña el origen de cada apunte, sin filtro por él', async () => {
+        const requests = serveStock({
+            figures: {[`${MAT1}|${WH1}`]: figuresOf(10.5, false)},
+            ledger: [
+                movement('OUTPUT', -5, {externalReference: 'DE-ORDEN', origin: FROM_ORDER}),
+                movement('OUTPUT', -3, {externalReference: 'DE-OTRO-SITIO', origin: FROM_ELSEWHERE}),
+                movement('ENTRY', 10, {externalReference: 'SIN-ORIGEN'}),
+            ],
+        })
+        const {user} = renderRoute('/almacen', {session: loginAs('mantenimiento.lector')})
+        await screen.findByRole('heading', {name: 'Existencias', level: 2})
+        await choose(user, document.body, 'Almacén', 'WH-000 - Central')
+        await choose(user, document.body, 'Material', 'MAT-001 - Hilo de contacto')
+        await waitFor(() => expect(dataRows('Movimientos del material')).toHaveLength(3))
+        const origin = (reference) => cellOf('Movimientos del material', reference, 'Origen')
+
+        expect(within(origin('DE-ORDEN')).getByRole('link', {name: 'MO-000012'})).toHaveAttribute('href', `/mantenimiento/ordenes/${ORDER_ID}`)
+        expect(origin('DE-OTRO-SITIO')).toHaveTextContent('PO-000007')
+        expect(within(origin('DE-OTRO-SITIO')).queryByRole('link')).not.toBeInTheDocument()
+        expect(origin('SIN-ORIGEN')).toBeEmptyDOMElement()
+        expect(screen.queryByRole('textbox', {name: 'Origen'})).not.toBeInTheDocument()
+        expect(readsOf(requests, `${BASE}/materials/${MAT1}/movements`).every((url) => !has(url, 'originCode'))).toBe(true)
     })
 
     it('la lista bajo mínimo sigue al almacén elegido, y su fila elige el material', async () => {
@@ -551,6 +591,82 @@ describe('los movimientos', () => {
         expect(param(filtered, 'dateFrom')).toBe(new Date(2026, 8, 1).toISOString())
         expect(param(filtered, 'dateTo')).toBe(new Date(new Date(2026, 9, 1).getTime() - 1).toISOString())
         expect(has(filtered, 'materialId') || has(filtered, 'projectId')).toBe(false)
+    })
+
+    it('el proveedor y el proyecto de un apunte van con su código y su nombre; sin nombre, el código, y sin ninguno, nada', async () => {
+        serveStock({movements: [
+            movement('ENTRY', 10, {supplier: RAIL, project: null, externalReference: 'CON-PROVEEDOR'}),
+            movement('ENTRY', 9, {supplier: {...RAIL, name: null}, project: null, externalReference: 'PROVEEDOR-SIN-NOMBRE'}),
+            movement('OUTPUT', -3, {project: {...EP42, code: 'EP-8', name: 'EP6'}, externalReference: 'CON-PROYECTO'}),
+            movement('OUTPUT', -2, {project: {...EP42, code: 'EP-8', name: ''}, externalReference: 'PROYECTO-SIN-NOMBRE'}),
+            movement('POSITIVE_ADJUSTMENT', 1, {project: null, externalReference: 'SIN-NADA'}),
+        ]})
+        await open('/almacen/movimientos', loginAs('almacen.lector'), 'Movimientos', 5)
+        const counterpart = (reference) => cellOf('Movimientos', reference, 'Proveedor / proyecto').textContent
+
+        expect(counterpart('CON-PROVEEDOR')).toBe('SUP-001 - Rail')
+        expect(counterpart('PROVEEDOR-SIN-NOMBRE')).toBe('SUP-001')
+        expect(counterpart('CON-PROYECTO')).toBe('EP-8 - EP6')
+        expect(counterpart('PROYECTO-SIN-NOMBRE')).toBe('EP-8')
+        expect(counterpart('SIN-NADA')).toBe('')
+    })
+
+    it('el origen de un apunte enlaza a su orden o a su parte a quien puede leerlos, y se filtra por su código en el servicio', async () => {
+        const requests = serveStock({movements: [
+            movement('OUTPUT', -5, {externalReference: 'DE-ORDEN', origin: FROM_ORDER}),
+            movement('OUTPUT', -4, {externalReference: 'DE-PARTE', origin: FROM_REPORT}),
+            movement('OUTPUT', -3, {externalReference: 'DE-OTRO-SITIO', origin: FROM_ELSEWHERE}),
+            movement('OUTPUT', -2, {externalReference: 'SIN-ORIGEN', origin: null}),
+            // Un mto-stock anterior no manda la clave.
+            movement('ENTRY', 10, {externalReference: 'SERVICIO-ANTERIOR'}),
+        ]})
+        const session = sessionWith([P.STOCK_READ, P.MAINTENANCE_READ, P.PRODUCTION_READ, P.NOTIFICATION_INBOX])
+        const {user} = await open('/almacen/movimientos', session, 'Movimientos', 5)
+        const origin = (reference) => cellOf('Movimientos', reference, 'Origen')
+        const lists = () => readsOf(requests, `${BASE}/movements`)
+
+        expect(within(origin('DE-ORDEN')).getByRole('link', {name: 'MO-000012'})).toHaveAttribute('href', `/mantenimiento/ordenes/${ORDER_ID}`)
+        expect(within(origin('DE-PARTE')).getByRole('link', {name: 'PR-000003'})).toHaveAttribute('href', `/produccion/partes/${REPORT_ID}`)
+        // Un tipo que esta versión no conoce: su código como texto, sin enlace, y la lista entera se pinta.
+        expect(origin('DE-OTRO-SITIO')).toHaveTextContent('PO-000007')
+        expect(within(origin('DE-OTRO-SITIO')).queryByRole('link')).not.toBeInTheDocument()
+        expect(origin('SIN-ORIGEN')).toBeEmptyDOMElement()
+        expect(origin('SERVICIO-ANTERIOR')).toBeEmptyDOMElement()
+        expect(has(lists()[0], 'originCode')).toBe(false)
+
+        expect(screen.getByRole('textbox', {name: 'Origen'}))
+            .toHaveAccessibleDescription('El código entero y exacto, con sus mayúsculas (p. ej. MO-000012)')
+        await typeInto(user, document.body, 'Origen', ' MO-000012 ')
+        await waitFor(() => expect(param(lists().at(-1), 'originCode')).toBe('MO-000012'))
+        await waitFor(() => expect(firstColumn('Movimientos')).toHaveLength(1))
+        expect(screen.getByText('1 movimiento')).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', {name: 'Borrar el origen'}))
+        await waitFor(() => expect(firstColumn('Movimientos')).toHaveLength(5))
+    })
+
+    it('sin permiso para leer la orden o el parte, el origen de un apunte es solo su código', async () => {
+        serveStock({movements: [
+            movement('OUTPUT', -5, {externalReference: 'DE-ORDEN', origin: FROM_ORDER}),
+            movement('OUTPUT', -4, {externalReference: 'DE-PARTE', origin: FROM_REPORT}),
+        ]})
+        await open('/almacen/movimientos', loginAs('almacen.lector'), 'Movimientos', 2)
+
+        expect(cellOf('Movimientos', 'DE-ORDEN', 'Origen')).toHaveTextContent('MO-000012')
+        expect(cellOf('Movimientos', 'DE-PARTE', 'Origen')).toHaveTextContent('PR-000003')
+        expect(within(table('Movimientos')).queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    it('con un permiso y sin el otro, enlaza solo el origen que se puede leer', async () => {
+        serveStock({movements: [
+            movement('OUTPUT', -5, {externalReference: 'DE-ORDEN', origin: FROM_ORDER}),
+            movement('OUTPUT', -4, {externalReference: 'DE-PARTE', origin: FROM_REPORT}),
+        ]})
+        await open('/almacen/movimientos', loginAs('mantenimiento.lector'), 'Movimientos', 2)
+
+        expect(within(cellOf('Movimientos', 'DE-ORDEN', 'Origen')).getByRole('link', {name: 'MO-000012'})).toBeInTheDocument()
+        expect(cellOf('Movimientos', 'DE-PARTE', 'Origen')).toHaveTextContent('PR-000003')
+        expect(within(cellOf('Movimientos', 'DE-PARTE', 'Origen')).queryByRole('link')).not.toBeInTheDocument()
     })
 
     it('un apunte de un tipo que esta versión no conoce se pinta «Desconocido», pero no se ofrece como filtro', async () => {
@@ -763,7 +879,7 @@ describe('los movimientos', () => {
 describe('las reservas', () => {
     const ACTIVE = reservation(RES1, 'ACTIVE', 5)
     const CONSUMED = reservation(RES2, 'CONSUMED', 2)
-    const LABEL = 'la reserva de MAT-001 para PRJ-001'
+    const LABEL = 'la reserva de MAT-001 para PRJ-001 - Renovación'
 
     it('se filtran y se ordenan en el servicio, empezando por las activas, y solo una activa ofrece cambios', async () => {
         const requests = serveStock({reservations: [ACTIVE, CONSUMED]})
@@ -774,7 +890,7 @@ describe('las reservas', () => {
         expect(lists()[0].search).toBe('?status=ACTIVE&page=0&size=50&sort=reservedAt%2Cdesc&sort=id%2Casc')
         const active = rowOf('Reservas', 'Activa')
         expect(active).toHaveTextContent('MAT-001 - Hilo de contacto')
-        expect(active).toHaveTextContent('PRJ-001')
+        expect(active).toHaveTextContent('PRJ-001 - Renovación')
         expect(actionsOf(active)).toEqual([`Modificar ${LABEL}`, `Salida con ${LABEL}`, `Consumir ${LABEL}`, `Liberar ${LABEL}`,
             `Historial de ${LABEL}`])
 
@@ -793,6 +909,111 @@ describe('las reservas', () => {
         await user.click(screen.getByRole('button', {name: 'Cantidad'}))
         await user.click(screen.getByRole('button', {name: 'Cantidad'}))
         await waitFor(() => expect(lists().at(-1).searchParams.getAll('sort')).toEqual(['quantity,desc', 'id,asc']))
+    })
+
+    it('el proyecto va con su código y su nombre en la columna, en los botones, en la confirmación y en el historial', async () => {
+        const LONG = {...EP42, code: 'EP-8', name: 'EP RUBI Casa da Musica - Santo Ovidio'}
+        const named = reservation(RES1, 'ACTIVE', 5, {project: {...EP42, code: 'EP-8', name: 'EP6'}})
+        const unnamed = reservation(RES2, 'ACTIVE', 4, {project: {...EP42, code: 'EP-6', name: null}})
+        const orphan = reservation('res-sin-proyecto', 'ACTIVE', 3, {project: null})
+        const long = reservation('res-nombre-largo', 'ACTIVE', 2, {project: LONG})
+        serveStock({
+            reservations: [named, unnamed, orphan, long],
+            revisions: {[RES1]: [revision(1, 'CREATED', 'almacen.operario', 'HTTP', named)],
+                [RES2]: [revision(1, 'CREATED', 'almacen.operario', 'HTTP', unnamed)],
+                'res-sin-proyecto': [revision(1, 'CREATED', 'almacen.operario', 'HTTP', orphan)]},
+        })
+        const {user} = await open('/almacen/reservas', loginAs('almacen.operario'), 'Reservas', 4)
+        const project = (quantity) => cellOf('Reservas', quantity, 'Proyecto').textContent
+
+        expect(project('5')).toBe('EP-8 - EP6')
+        expect(project('4')).toBe('EP-6')
+        expect(project('3')).toBe('')
+        expect(project('2')).toBe('EP-8 - EP RUBI Casa da Musica - Santo Ovidio')
+        expect(screen.getByRole('button', {name: 'Modificar la reserva de MAT-001 para EP-8 - EP6'})).toBeInTheDocument()
+        expect(screen.getByRole('button', {name: 'Modificar la reserva de MAT-001 para EP-6'})).toBeInTheDocument()
+        expect(screen.getByRole('button', {name: 'Modificar la reserva de MAT-001'})).toBeInTheDocument()
+        expect(screen.getByRole('button', {name: 'Modificar la reserva de MAT-001 para EP-8 - EP RUBI Casa da Musica - Santo Ovidio'}))
+            .toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', {name: 'Liberar la reserva de MAT-001 para EP-8 - EP6'}))
+        const confirmation = await screen.findByRole('dialog', {name: 'Liberar la reserva de MAT-001 para EP-8 - EP6'})
+        await user.click(within(confirmation).getByRole('button', {name: 'Volver'}))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        for (const [label, line] of [
+            ['la reserva de MAT-001 para EP-8 - EP6', '5 m de MAT-001 en WH-000 para EP-8 - EP6 · Activa'],
+            ['la reserva de MAT-001 para EP-6', '4 m de MAT-001 en WH-000 para EP-6 · Activa'],
+            ['la reserva de MAT-001', '3 m de MAT-001 en WH-000 · Activa'],
+        ]) {
+            await user.click(screen.getByRole('button', {name: `Historial de ${label}`}))
+            const history = await screen.findByRole('dialog', {name: `Historial de ${label}`})
+            expect(await within(history).findByText(line)).toBeInTheDocument()
+            await user.keyboard('{Escape}')
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        }
+    })
+
+    it('el origen de una reserva enlaza a su orden o a su parte, se filtra por su código en el servicio y sale en su historial', async () => {
+        const fromOrder = reservation(RES1, 'ACTIVE', 5, {origin: FROM_ORDER})
+        const fromReport = reservation(RES2, 'ACTIVE', 4, {origin: FROM_REPORT})
+        const fromElsewhere = reservation('res-otro-sitio', 'ACTIVE', 3, {origin: FROM_ELSEWHERE})
+        const none = reservation('res-sin-origen', 'ACTIVE', 2, {origin: null})
+        // Un mto-stock anterior no manda la clave.
+        const older = reservation('res-servicio-anterior', 'ACTIVE', 1)
+        const requests = serveStock({
+            reservations: [fromOrder, fromReport, fromElsewhere, none, older],
+            revisions: {
+                [RES1]: [revision(1, 'CREATED', 'service-account-mto-maintenance-svc', 'HTTP', fromOrder)],
+                'res-sin-origen': [revision(1, 'CREATED', 'almacen.operario', 'HTTP', none)],
+            },
+        })
+        const session = sessionWith([P.STOCK_READ, P.MAINTENANCE_READ, P.PRODUCTION_READ, P.NOTIFICATION_INBOX])
+        const {user} = await open('/almacen/reservas', session, 'Reservas', 5)
+        const origin = (quantity) => cellOf('Reservas', quantity, 'Origen')
+        const lists = () => readsOf(requests, `${BASE}/reservations`)
+
+        expect(within(origin('5')).getByRole('link', {name: 'MO-000012'})).toHaveAttribute('href', `/mantenimiento/ordenes/${ORDER_ID}`)
+        expect(within(origin('4')).getByRole('link', {name: 'PR-000003'})).toHaveAttribute('href', `/produccion/partes/${REPORT_ID}`)
+        // Un tipo que esta versión no conoce: su código como texto, sin enlace, y la lista entera se pinta.
+        expect(origin('3')).toHaveTextContent('PO-000007')
+        expect(within(origin('3')).queryByRole('link')).not.toBeInTheDocument()
+        expect(origin('2')).toBeEmptyDOMElement()
+        expect(origin('1')).toBeEmptyDOMElement()
+        expect(has(lists()[0], 'originCode')).toBe(false)
+
+        for (const [quantity, line] of [
+            ['5', '5 m de MAT-001 en WH-000 para PRJ-001 - Renovación · Activa · origen MO-000012'],
+            ['2', '2 m de MAT-001 en WH-000 para PRJ-001 - Renovación · Activa'],
+        ]) {
+            await user.click(within(rowOf('Reservas', quantity)).getByRole('button', {name: `Historial de ${LABEL}`}))
+            const history = await screen.findByRole('dialog', {name: `Historial de ${LABEL}`})
+            expect(await within(history).findByText(line)).toBeInTheDocument()
+            await user.keyboard('{Escape}')
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        }
+
+        expect(screen.getByRole('textbox', {name: 'Origen'}))
+            .toHaveAccessibleDescription('El código entero y exacto, con sus mayúsculas (p. ej. MO-000012)')
+        await typeInto(user, document.body, 'Origen', ' PR-000003 ')
+        await waitFor(() => expect(param(lists().at(-1), 'originCode')).toBe('PR-000003'))
+        await waitFor(() => expect(firstColumn('Reservas')).toHaveLength(1))
+        expect(screen.getByText('1 reserva')).toBeInTheDocument()
+        expect(param(lists().at(-1), 'status')).toBe('ACTIVE')
+
+        await user.click(screen.getByRole('button', {name: 'Borrar el origen'}))
+        await waitFor(() => expect(firstColumn('Reservas')).toHaveLength(5))
+    })
+
+    it('sin permiso para leer la orden o el parte, el origen de una reserva es solo su código', async () => {
+        serveStock({reservations: [
+            reservation(RES1, 'ACTIVE', 5, {origin: FROM_ORDER}), reservation(RES2, 'ACTIVE', 4, {origin: FROM_REPORT}),
+        ]})
+        await open('/almacen/reservas', loginAs('almacen.responsable'), 'Reservas', 2)
+
+        expect(cellOf('Reservas', '5', 'Origen')).toHaveTextContent('MO-000012')
+        expect(cellOf('Reservas', '4', 'Origen')).toHaveTextContent('PR-000003')
+        expect(within(table('Reservas')).queryByRole('link')).not.toBeInTheDocument()
     })
 
     it('una reserva en un estado que esta versión no conoce solo ofrece su historial, también a quien puede todo', async () => {
@@ -832,7 +1053,7 @@ describe('las reservas', () => {
         await choose(user, dialog, 'Proyecto', 'PRJ-001 - Renovación')
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
 
-        expect(await screen.findByText('Reserva registrada: 5 m de MAT-001 para PRJ-001')).toBeInTheDocument()
+        expect(await screen.findByText('Reserva registrada: 5 m de MAT-001 para PRJ-001 - Renovación')).toBeInTheDocument()
         expect(creates).toEqual([{materialId: MAT1, warehouseId: WH1, projectId: PRJ_MANUAL, quantity: 5}])
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
         await waitFor(() => expect(readsOf(requests, `${BASE}/reservations`).length).toBeGreaterThan(lists))
@@ -854,7 +1075,7 @@ describe('las reservas', () => {
         await typeInto(user, dialog, 'Cantidad', '7')
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
 
-        expect(await screen.findByText('Reserva modificada: 7 m de MAT-001 para PRJ-001')).toBeInTheDocument()
+        expect(await screen.findByText('Reserva modificada: 7 m de MAT-001 para PRJ-001 - Renovación')).toBeInTheDocument()
         expect(updates).toEqual([{warehouseId: WH2, projectId: PRJ_MANUAL, quantity: 7}])
     })
 
@@ -1138,12 +1359,12 @@ describe('el historial', () => {
         await showAllStates(user)
         await waitFor(() => expect(firstColumn('Reservas')).toHaveLength(2))
 
-        await user.click(within(rowOf('Reservas', 'Consumida')).getByRole('button', {name: 'Historial de la reserva de MAT-001 para PRJ-001'}))
-        const dialog = await screen.findByRole('dialog', {name: 'Historial de la reserva de MAT-001 para PRJ-001'})
+        await user.click(within(rowOf('Reservas', 'Consumida')).getByRole('button', {name: 'Historial de la reserva de MAT-001 para PRJ-001 - Renovación'}))
+        const dialog = await screen.findByRole('dialog', {name: 'Historial de la reserva de MAT-001 para PRJ-001 - Renovación'})
 
-        await waitFor(() => expect(dataRows('Historial de la reserva de MAT-001 para PRJ-001')).toHaveLength(2))
-        expect(within(dialog).getByText('2 m de MAT-001 en WH-000 para PRJ-001 · Consumida')).toBeInTheDocument()
-        expect(within(dialog).getByText('2 m de MAT-001 en WH-000 para PRJ-001 · Activa')).toBeInTheDocument()
+        await waitFor(() => expect(dataRows('Historial de la reserva de MAT-001 para PRJ-001 - Renovación')).toHaveLength(2))
+        expect(within(dialog).getByText('2 m de MAT-001 en WH-000 para PRJ-001 - Renovación · Consumida')).toBeInTheDocument()
+        expect(within(dialog).getByText('2 m de MAT-001 en WH-000 para PRJ-001 - Renovación · Activa')).toBeInTheDocument()
         expect(screen.getAllByRole('dialog')).toHaveLength(1)
     })
 })

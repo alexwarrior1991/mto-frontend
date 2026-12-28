@@ -1,9 +1,22 @@
 /**
  * Las fichas que un módulo enlaza desde otro, fuera de los dos: recursos enlaza el turno que dejó una
  * ubicación, y mantenimiento las usa como suyas (maintenanceRoutes.js las reexporta); infraestructura enlaza
- * el avance de una vía, que es de producción (productionRoutes.js lo reexporta). Las rutas son las
- * del backoffice. Un id va codificado en la ruta.
+ * el avance de una vía, que es de producción (productionRoutes.js lo reexporta); y almacén enlaza la orden
+ * de mantenimiento o el parte de producción del que viene una reserva o un movimiento (cada módulo reexporta
+ * la suya). Las rutas son las del backoffice. Un id va codificado en la ruta.
  */
+
+/** La ficha de una orden de mantenimiento. */
+export function orderPath(id) {
+    return `/mantenimiento/ordenes/${encodeURIComponent(id)}`
+}
+
+export const PRODUCTION_REPORTS_PATH = '/produccion/partes'
+
+/** La ficha de un parte de producción. */
+export function productionReportPath(id) {
+    return `${PRODUCTION_REPORTS_PATH}/${encodeURIComponent(id)}`
+}
 
 export const SHIFTS_PATH = '/mantenimiento/turnos'
 

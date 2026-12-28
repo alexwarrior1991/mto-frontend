@@ -24,13 +24,15 @@ const CONTROL_LABELS = Object.freeze({
  * @param {Array<{key: string, label: string, sortField?: string, render: Function, width?: number}>} columns
  * @param {{field: string, direction: 'asc'|'desc'}|null} sort
  * @param {Function|null} [rowActions] fila → acciones; con ella la columna de acciones existe siempre
+ * @param {number|null} [actionsPerLine] cuántos botones de fila caben en una línea; los demás bajan a la siguiente. Sin él,
+ *     todos en una: con muchos botones y muchas columnas, la tabla no cabe y los últimos quedan fuera de la pantalla
  * @param {boolean} [stickyActions] la columna de acciones, fija a la derecha: con muchas columnas la tabla se desplaza
  *     en horizontal, y los botones de cada fila se ven sin desplazarla (los maestros, como MasterView del backoffice)
  */
 export default function ServerDataTable({
     ariaLabel, columns, rows, loading = false, emptyText, sort, onSortChange,
     page, pageSize, totalElements, onPageChange, rowActions = null, onRowDoubleClick = null,
-    rowKey = (row) => row.id, minWidth = 720, stickyActions = false,
+    rowKey = (row) => row.id, minWidth = 720, stickyActions = false, actionsPerLine = null,
 }) {
     const totalPages = Math.max(1, Math.ceil((totalElements ?? 0) / pageSize))
     const columnCount = columns.length + (rowActions ? 1 : 0)
@@ -69,7 +71,13 @@ export default function ServerDataTable({
                         {rows.map((row) => (
                             <Table.Tr key={rowKey(row)} onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row) : undefined}>
                                 {columns.map((column) => <Table.Td key={column.key}>{column.render(row)}</Table.Td>)}
-                                {rowActions && <Table.Td className={actionsClass}><Group gap={4} wrap="nowrap">{rowActions(row)}</Group></Table.Td>}
+                                {rowActions && (
+                                    <Table.Td className={actionsClass}>
+                                        {actionsPerLine
+                                            ? <div style={actionsGrid(actionsPerLine)}>{rowActions(row)}</div>
+                                            : <Group gap={4} wrap="nowrap">{rowActions(row)}</Group>}
+                                    </Table.Td>
+                                )}
                             </Table.Tr>
                         ))}
                     </Table.Tbody>
@@ -84,6 +92,11 @@ export default function ServerDataTable({
             )}
         </>
     )
+}
+
+/** Los botones de una fila en líneas de como mucho tantos: una rejilla, para que una fila con uno solo no reserve el ancho de todos. */
+function actionsGrid(perLine) {
+    return {display: 'grid', gridTemplateColumns: `repeat(${perLine}, max-content)`, gap: 4, alignItems: 'center'}
 }
 
 /** El orden siguiente al pulsar una columna: ascendente, descendente y sin orden. */

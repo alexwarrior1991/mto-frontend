@@ -110,7 +110,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `materialBody` y `assemblyBody`: el alta sin `active` y la modificación con él),
   `stock/inventory.js` (las cifras de un material y los bajo mínimo), `stock/movements.js`
   (`MOVEMENT_TYPE` tolerante, `ADJUSTMENT_DIRECTIONS`, el libro entero y el de un material, las
-  cuatro altas y sus peticiones) y `stock/reservations.js` (`RESERVATION_STATUS` tolerante,
+  cuatro altas y sus peticiones), `stock/origins.js` (de dónde viene una reserva o un movimiento:
+  `ORIGIN_TYPE` tolerante, `originCode` y `originTarget`, a dónde lleva) y `stock/reservations.js` (`RESERVATION_STATUS` tolerante,
   `isActiveReservation`, la lista, el alta, la modificación sin material, cancelar con un `DELETE`
   que devuelve la reserva, y liberar y consumir con `POST` sin cuerpo).
   `maintenance/` es `mto-maintenance`:
@@ -206,7 +207,7 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   `format.js` (también `shortId`, el `#id` de lo que no se sabe nombrar), `usePageTitle.js`, `FullPageMessage.jsx`, `ForbiddenNotice.jsx`, `notifySuccess.js`
   (el aviso verde de tres segundos), `ConfirmModal.jsx` (confirmar lo que no se deshace),
   `ServerDataTable.jsx` (la lista paginada en el servidor: orden de una columna asc → desc → sin
-  orden, `Pagination` y acciones por fila; si la página pedida ya no existe, vuelve a la última que hay; con
+  orden, `Pagination` y acciones por fila, en una línea o, con `actionsPerLine`, de tantas en tantas; si la página pedida ya no existe, vuelve a la última que hay; con
   `stickyActions`, la de los maestros, la columna de acciones va fija a la derecha, como en el backoffice), `DataTable.jsx` (una lista que ya está entera en la
   pantalla, sin paginar), `RowActionButton.jsx` (una acción de fila con su nombre completo,
   «Modificar VIA 1»), `TriStateFilter.jsx` (todo, sí o no; «todo» no viaja), `LazyTabs.jsx` (el port
@@ -297,7 +298,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   - `StockPage` (Existencias: las cifras y el libro de un material y los bajo mínimo),
     `MovementsPage` (el libro entero con sus filtros) y `ReservationsPage` con `ReservationModal`;
   - `MovementModal` (las cuatro operaciones, y la salida con reserva), `StockOperations` (sus botones
-    por permiso), `MovementsTable` (las columnas del libro) y `StockPicker` (una referencia del almacén
+    por permiso), `MovementsTable` (las columnas del libro), `OriginCell` (el origen de una reserva o de un
+    movimiento: enlace a su orden o a su parte, o su código) y `StockPicker` (una referencia del almacén
     sobre `ServerSearchSelect`);
   - `useStock.js` (las claves `['stock', …]`, las consultas y las escrituras con lo que releen),
     `stockForms.js` (lo que exigen los formularios) y `stockTexts.js` (nombres, recuentos, las líneas
@@ -399,7 +401,9 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   vive fuera de ambos: los nombres y desplegables de `mto-configuration` en `infrastructure/`, el
   `#id` en `ui/format.js`, y la ruta de un turno, que recursos enlaza desde una ubicación, en
   `features/links.js` (`maintenanceRoutes.js` la reexporta), como la del avance de una vía, que Infraestructura
-  enlaza desde su lista de vías (`productionRoutes.js` la reexporta). Producción usa los nombres de
+  enlaza desde su lista de vías (`productionRoutes.js` la reexporta), y la de una orden de mantenimiento y la de
+  un parte de producción, que almacén enlaza desde el origen de una reserva o de un movimiento (`orderPath`,
+  `productionReportPath`; cada módulo reexporta la suya). Producción usa los nombres de
   `infrastructure/`, el `StockPicker` de almacén y `useStockNames` de mantenimiento (el material de un parte). El mapa
   cartográfico de Infraestructura usa de producción los colores y los nombres de sus estados (`productionMap.js`), su
   clave de consulta y `trackMap`. Las pantallas no importan `app/`: la configuración del entorno le llega a cada una
@@ -843,6 +847,35 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   su historial. «Salida con esta reserva» es la salida con `reservationId`: material, almacén y
   cantidad van fijos porque el servicio exige que coincidan, y el proyecto viene de la reserva porque
   el servicio no lo copia.
+- **Un proyecto y un proveedor se nombran con su código y su nombre, «EP-8 - EP6»** (`referenceLabel`, el
+  formato de todo el almacén; no hay otro): la columna «Proyecto» de Reservas, «Proveedor / proyecto» de los
+  movimientos (el libro entero y el de un material) y los textos que nombran una reserva, que son sus botones,
+  sus confirmaciones y su historial (`reservationLabel`: «la reserva de MAT-001 para EP-8 - EP6»;
+  `describeReservation`: «5 m de MAT-001 en WH-000 para EP-8 - EP6 · Activa»). El código solo confunde: el
+  número de `EP-n` es el id interno del paquete (EP-8 es el paquete «EP6»), y no se cambia, porque
+  `mto-maintenance` busca el proyecto por él. Sin nombre, el código; sin proyecto, nada (ni «para»). Un nombre
+  largo parte la línea dentro de su celda: la tabla no ensancha y los botones de la fila quedan donde estaban.
+- **Una reserva y un movimiento dicen de dónde vienen, y llevan a su ficha a quien puede leerla.** `mto-stock`
+  manda `origin {type, id, code}` (o `null`) en cada reserva, también en su historial, y en cada movimiento: la
+  orden de mantenimiento (`MAINTENANCE_ORDER`, MO-000012) o el parte de producción (`PRODUCTION_REPORT`,
+  PR-000003) que lo pidió; la salida que consume una reserva hereda el suyo. Como en el backoffice:
+  - Columna «Origen» en Reservas (detrás de «Proyecto»), en Movimientos y en el libro de un material (detrás de
+    «Proveedor / proyecto»; `MovementsTable`), con `OriginCell`: el código, como enlace a
+    `/mantenimiento/ordenes/{id}` con `maintenance-read` o a `/produccion/partes/{id}` con `production-read`
+    (`originTarget` dice a dónde, en `api/`, y la pantalla, si se puede, con `session.has`). Sin ese permiso, el
+    código como texto. Un tipo que esta versión no conoce (`ORIGIN_TYPE`, tolerante), su código como texto, sin
+    enlace y sin romper la lista. Sin origen, la celda vacía.
+  - Un `mto-stock` anterior no manda la clave: es lo mismo que no tener origen. Lo de antes tampoco lo tiene (no
+    se inventa), y un movimiento sigue enseñando su «Referencia» (`externalReference`).
+  - Filtro «Origen» en Reservas y en Movimientos (el libro de un material no lo ofrece): el parámetro
+    `originCode` de `mto-stock`, el código entero y exacto, distinguiendo mayúsculas; la ayuda del campo lo dice
+    («El código entero y exacto, con sus mayúsculas (p. ej. MO-000012)»). Viaja recortado (en blanco no viaja)
+    tras la pausa al escribir, como «Registrado por».
+  - El historial de una reserva dice su origen al final de su línea (`describeReservation`: «… · Activa · origen
+    MO-000012»). Aquí no se pone ni se cambia: lo ponen `mto-maintenance` y `mto-production` al reservar o sacar
+    el material, y el `PUT` de una reserva no lo lleva.
+  - Los botones de una fila de Reservas van de tres en tres (`actionsPerLine` de `ServerDataTable`): con la
+    columna nueva y sus seis en una línea, la tabla no cabía a 1280 px y los últimos quedaban fuera de la pantalla.
 - **Un conjunto no tiene stock.** Su lista de materiales va entera en el alta y en la modificación,
   no puede ir vacía (se rechaza antes de llamar) y no repite material: añadir uno que ya está
   sustituye su cantidad. Cuántos se montan lo calcula el servicio por almacén

@@ -46,11 +46,12 @@ export const BY_LATEST = 'occurredAt,desc'
  * Una página del libro entero, con sus filtros. Desde y hasta son días (YYYY-MM-DD) y cubren los dos
  * extremos enteros. La página empieza en 1. user es el nombre de usuario exacto de quien registró el
  * apunte (su audit.createdBy), que el servicio compara entero y distinguiendo mayúsculas: un trozo da
- * una página vacía. Viaja recortado, y en blanco no viaja.
+ * una página vacía. Viaja recortado, y en blanco no viaja. originCode es el código entero del origen
+ * (MO-000012), con las mismas reglas: exacto, recortado, y en blanco no viaja.
  */
 export async function searchMovements({
     type = null, warehouseId = null, projectId = null, materialId = null, fromDay = null, toDay = null, user = '',
-    page = 1, size = 50, sort = null,
+    originCode = '', page = 1, size = 50, sort = null,
 } = {}, {signal} = {}) {
     const body = await apiFetch(stockPath('movements'), {
         query: {
@@ -60,6 +61,7 @@ export async function searchMovements({
             materialId,
             ...dayRange(fromDay, toDay),
             user: user.trim(),
+            originCode: originCode.trim(),
             ...toPageParams({page, size}),
             sort: sortWithTieBreak(sort, BY_LATEST),
         },
