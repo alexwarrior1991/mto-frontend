@@ -33,6 +33,7 @@ const STOCK = [P.STOCK_READ]
 const MAINTENANCE = [P.MAINTENANCE_READ]
 const RESOURCES = [P.RESOURCES_READ]
 const PRODUCTION = [P.PRODUCTION_READ]
+const PRODUCTION_SUPERVISION = [P.PRODUCTION_READ, P.PRODUCTION_SUPERVISE, P.PRODUCTION_WRITE]
 
 export const ROUTES = Object.freeze([
     {path: '', title: 'Inicio', page: 'home', menu: {order: 0, icon: 'home'}},
@@ -93,6 +94,7 @@ export const ROUTES = Object.freeze([
 
     {path: 'produccion', title: 'Avance de la obra', page: 'productionProgress', requires: PRODUCTION, menu: {group: 'produccion', order: 79, icon: 'production', label: 'Avance'}},
     {path: 'produccion/mapa', title: 'Mapa de la obra', page: 'productionMap', requires: PRODUCTION, menu: {group: 'produccion', order: 79.05, icon: 'productionMap', label: 'Mapa'}},
+    {path: 'produccion/marcar', title: 'Marcar avance', page: 'productionMarking', requires: PRODUCTION_SUPERVISION, menu: {group: 'produccion', order: 79.07, icon: 'markProgress'}},
     {path: 'produccion/vias/:trackId', title: 'Avance de una vía', page: 'productionTrack', requires: PRODUCTION},
     {path: 'produccion/partes', title: 'Partes diarios', page: 'productionReports', requires: PRODUCTION, menu: {group: 'produccion', order: 79.1, icon: 'dailyReports'}},
     {path: 'produccion/partes/:reportId', title: 'Parte diario', page: 'productionReport', requires: PRODUCTION},

@@ -26,6 +26,7 @@ import ActivityPage from '../features/notifications/ActivityPage.jsx'
 import NotificationAdminPage from '../features/notifications/NotificationAdminPage.jsx'
 import NotificationsPage from '../features/notifications/NotificationsPage.jsx'
 import ActivitiesPage from '../features/production/ActivitiesPage.jsx'
+import MarkProgressPage from '../features/production/MarkProgressPage.jsx'
 import ProductionMapPage from '../features/production/ProductionMapPage.jsx'
 import PerformancePage from '../features/production/PerformancePage.jsx'
 import ProgressPage from '../features/production/ProgressPage.jsx'
@@ -115,6 +116,7 @@ export const PAGES = Object.freeze({
     resourcesDiscrepancies: PositionDiscrepanciesPage,
     productionProgress: ProgressPage,
     productionMap: ProductionMapPage,
+    productionMarking: MarkProgressPage,
     productionTrack: TrackProgressPage,
     productionReports: DailyReportsPage,
     productionReport: DailyReportDetailPage,

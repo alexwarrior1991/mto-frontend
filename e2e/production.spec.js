@@ -21,6 +21,9 @@ import {signIn} from './keycloak.js'
  * tranviaria: cada actividad de tendido ofrece solo los tramos de su sistema, y el mapa dibuja la tranviaria sin
  * sustentador ni péndolas.
  *
+ * Y sobre esa vía de tranvía, el avance puesto a mano, sin parte: un poste tocado en su casilla, el resto de esa
+ * actividad al 100 %, y las dos marcas en «Lo marcado», que se deshacen.
+ *
  * Quien dirige un equipo tiene que tener un usuario que exista en Keycloak: la encargada lleva uno de usar y tirar,
  * dado de alta por mto-users y borrado al acabar. Nunca el de un usuario de desarrollo: el ámbito de mto-production
  * limita a la persona del token a los partes de sus equipos, y este usuario nuevo no entra nunca. Y el equipo nace
@@ -636,4 +639,49 @@ test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barra
     await expect(tramDrawing).toBeVisible(FIRST_VISIT)
     await expect(tramDrawing.locator('[data-kind="span"]')).toHaveAttribute('data-system', 'TRAMWAY')
     await expect(tramDrawing.locator('[data-kind="span"] path')).toHaveCount(0)
+})
+
+test('marcar avance a mano: un poste en su casilla, el resto al 100 %, y las dos marcas se deshacen', async ({page, playwright}) => {
+    test.setTimeout(120_000)
+    const production = await apiAs(playwright, 'produccion.responsable')
+    const erection = async () => {
+        const status = await production.get(`/api/production/progress/markings/status?executionPackageId=${created.package.id}&trackId=${created.tramTrack.id}`)
+        const {done, manual, total} = status.activities.find((activity) => activity.code === 'POLE_ERECTION')
+        return [Number(done), Number(manual), Number(total)]
+    }
+    try {
+        // Un servicio anterior no tiene estas rutas: nada que recorrer.
+        const available = await erection().then(() => true, () => false)
+        test.skip(!available, 'mto-production no tiene todavía el avance puesto a mano')
+
+        await page.goto(`/produccion/marcar?executionPackageId=${created.package.id}&trackId=${created.tramTrack.id}&view=elements`)
+        await signIn(page, 'produccion.responsable')
+        const [first, second] = TRAM_POLES.map((pole) => pole.code)
+        await page.getByRole('button', {name: `Izado de poste en ${first}: pendiente`}).click()
+        await expect(page.getByRole('button', {name: `Izado de poste en ${first}: puesto a mano`})).toBeVisible()
+        expect(await erection()).toEqual([1, 1, 2])
+
+        await page.getByRole('tab', {name: 'Por actividad'}).click()
+        await page.getByRole('button', {name: 'Al 100 %: Izado de poste'}).click()
+        const confirm = page.getByRole('dialog', {name: 'Marcar Izado de poste al 100 %'})
+        await confirm.getByRole('button', {name: 'Marcar como hecho'}).click()
+        await expect(page.getByText('Marcado como hecho: Izado de poste, 1 ud.')).toBeVisible()
+        expect(await erection()).toEqual([2, 2, 2])
+        await page.getByRole('tab', {name: 'Uno a uno'}).click()
+        await expect(page.getByRole('button', {name: `Izado de poste en ${second}: puesto a mano`})).toBeVisible()
+
+        // Lo marcado, lo más reciente primero: cada marca se deshace por separado.
+        await page.getByRole('tab', {name: 'Lo marcado'}).click()
+        const marks = page.getByRole('table', {name: 'Lo marcado a mano'})
+        const undo = marks.getByRole('button', {name: /^Deshacer lo marcado el/})
+        await expect(undo).toHaveCount(2)
+        for (const left of [1, 0]) {
+            await undo.first().click()
+            await page.getByRole('dialog', {name: 'Deshacer lo marcado'}).getByRole('button', {name: 'Deshacer', exact: true}).click()
+            await expect(undo).toHaveCount(left)
+        }
+        expect(await erection()).toEqual([0, 0, 2])
+    } finally {
+        await production.dispose()
+    }
 })

@@ -61,6 +61,17 @@ export async function proposeWireRuns(trackId, anchorageCode = '', {signal, syst
     return Array.isArray(body) ? body : []
 }
 
+/**
+ * Da de alta de una vez los propuestos de unas vías que aún no tienen ningún cantón de catenaria. Los que traen un
+ * aviso no se crean: vuelven en `toReview`. En `skipped`, las vías que ya tenían, o de las que no sale ninguno.
+ */
+export async function createProposedWireRuns(trackIds, system = DEFAULT_WIRE_SYSTEM) {
+    const body = await apiFetch(productionPath('wire-runs', 'proposals'), {
+        method: 'POST', json: withoutNulls({trackIds: trackIds.map(Number), system: proposalSystem('', system)}),
+    })
+    return {created: body?.created ?? [], toReview: body?.toReview ?? [], skipped: body?.skipped ?? []}
+}
+
 export function wireRunRevisionsPath(id) {
     return productionPath('wire-runs', id, 'revisions')
 }

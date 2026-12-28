@@ -216,7 +216,9 @@ Noveno repositorio del dominio, hermano e independiente de [`mto-configuration`]
 - **Fase 12 · Producción**: el avance de la obra de `mto-production` (`produccion/*`), a la par con el
   backoffice: el panel por actividad, vía y paquete frente a lo previsto, el mapa de producción de una vía (sus postes por partes, sus vanos y sus cantones con lo que llevan hecho), la tira de una vía con el estado
   de cada poste, los partes diarios de los equipos de construcción (quién trabajó, con qué vehículos y qué se hizo, enviar,
-  aprobar y rechazar), los cantones con su propuesta desde los anclajes, la planificación por paquete y
+  aprobar y rechazar), **marcar avance** a mano para lo que ya estaba hecho antes de usar la aplicación (una
+  actividad o una fase al 100 %, o postes, ménsulas, equipos y cantones uno a uno; `produccion/marcar`, para quien
+  aprueba los partes), los cantones con su propuesta desde los anclajes, la planificación por paquete y
   actividad, los rendimientos por equipo y el catálogo de actividades. Usuarios de desarrollo:
   `produccion.lector`, `produccion.encargado` y `produccion.responsable`.
 
