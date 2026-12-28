@@ -1053,7 +1053,7 @@ describe('las reservas', () => {
         await choose(user, dialog, 'Proyecto', 'PRJ-001 - Renovación')
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
 
-        expect(await screen.findByText('Reserva registrada: 5 m de MAT-001 para PRJ-001')).toBeInTheDocument()
+        expect(await screen.findByText('Reserva registrada: 5 m de MAT-001 para PRJ-001 - Renovación')).toBeInTheDocument()
         expect(creates).toEqual([{materialId: MAT1, warehouseId: WH1, projectId: PRJ_MANUAL, quantity: 5}])
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
         await waitFor(() => expect(readsOf(requests, `${BASE}/reservations`).length).toBeGreaterThan(lists))
@@ -1075,7 +1075,7 @@ describe('las reservas', () => {
         await typeInto(user, dialog, 'Cantidad', '7')
         await user.click(within(dialog).getByRole('button', {name: 'Guardar'}))
 
-        expect(await screen.findByText('Reserva modificada: 7 m de MAT-001 para PRJ-001')).toBeInTheDocument()
+        expect(await screen.findByText('Reserva modificada: 7 m de MAT-001 para PRJ-001 - Renovación')).toBeInTheDocument()
         expect(updates).toEqual([{warehouseId: WH2, projectId: PRJ_MANUAL, quantity: 7}])
     })
 
