@@ -77,6 +77,7 @@ import {
     createMaster,
     deleteMaster,
     deleteWholeTrack,
+    downloadTracksMapKml,
     filterMasters,
     getMaster,
     listBusinessEntities,
@@ -1873,6 +1874,33 @@ describe('configuration/masters.js: los maestros de infraestructura', () => {
         expect(selected.tracks[0].poles[1]).toMatchObject({index: 2, joinsPrevious: true})
         expect(selected.tracks[0].poles[1].poleType).toBeUndefined()
         expect(selected.accessPoints[0]).toMatchObject({kind: 'PREPARED_ACCESS', latitude: 41.15})
+    })
+
+    it('el mapa como KML: se descarga con el token, con la selección del mapa y el nombre que pone el servicio', async () => {
+        useToken()
+        const kml = record('get', '/api/configuration/tracks/map/kml', (request) => new HttpResponse('<kml/>', {
+            headers: {
+                'Content-Type': 'application/vnd.google-earth.kml+xml',
+                ...(new URL(request.url).search ? {'Content-Disposition': 'attachment; filename="catenaria-ep-rubi.kml"'} : {}),
+            },
+        }))
+        Object.defineProperty(URL, 'createObjectURL', {value: vi.fn(() => 'blob:mto/kml'), configurable: true})
+        Object.defineProperty(URL, 'revokeObjectURL', {value: vi.fn(), configurable: true})
+        const saved = []
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+            saved.push(this.download)
+        })
+
+        await expect(downloadTracksMapKml({executionPackageId: 4, trackIds: [7, 8]})).resolves.toBe('catenaria-ep-rubi.kml')
+        // Sin selección, toda la obra; y si el servicio no dice el nombre, el de reserva.
+        await expect(downloadTracksMapKml()).resolves.toBe('catenaria.kml')
+
+        expect(kml[0].url.search).toBe('?executionPackageId=4&trackId=7&trackId=8')
+        expect(kml[0].headers.get('authorization')).toBe('Bearer token-1')
+        expect(kml[1].url.search).toBe('')
+        expect(saved).toEqual(['catenaria-ep-rubi.kml', 'catenaria.kml'])
+        delete URL.createObjectURL
+        delete URL.revokeObjectURL
     })
 
     it('las coordenadas de un perfil viajan como números JSON y vuelven como se leyeron con el resto de la fila', async () => {

@@ -1,4 +1,5 @@
 import {apiFetch} from '../http.js'
+import {downloadFile} from '../download.js'
 import {sortParam, toPage, toPageParams} from '../paging.js'
 import {prefixOf} from '../services.js'
 
@@ -127,6 +128,17 @@ export function trackSchematic(trackId, {signal} = {}) {
  */
 export function tracksMap({executionPackageId = null, trackIds = []} = {}, {signal} = {}) {
     return apiFetch(`${base('tracks')}/map`, {query: {executionPackageId, trackId: trackIds}, signal})
+}
+
+/**
+ * Ese mapa como fichero KML, para Google Earth: la misma selección, descargada con el token. El nombre lo pone el
+ * servicio (catenaria-<paquete>.kml). Una selección sin postes situados da un documento sin vías: la pantalla no
+ * lo ofrece entonces.
+ */
+export function downloadTracksMapKml({executionPackageId = null, trackIds = []} = {}, {signal} = {}) {
+    return downloadFile(`${base('tracks')}/map/kml`, {
+        query: {executionPackageId, trackId: trackIds}, fallbackName: 'catenaria.kml', signal,
+    })
 }
 
 /**

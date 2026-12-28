@@ -791,6 +791,12 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     encuadra todo. Las vías sin ningún poste situado van al final, atenuadas, con «Sin coordenadas». El mapa es una
     `region`, «Mapa de la catenaria». Sin ningún poste situado no hay mapa sino un aviso que dice dónde se ponen las
     coordenadas (`NO_COORDINATES_NOTICE`).
+  - **«Descargar KML» baja el mapa que se ve, para Google Earth** (`downloadTracksMapKml`:
+    `GET /tracks/map/kml` con la misma selección, con el token y un `Blob`, como cualquier fichero; el nombre lo pone
+    el servicio, `catenaria-<paquete>.kml`). El fichero lo hace `mto-configuration` (una carpeta por vía con su línea
+    y un punto por poste con su ficha, y los accesos), así que las dos aplicaciones bajan lo mismo. Solo lleva postes
+    con coordenadas: mientras no hay mapa, o si la selección no tiene ninguno situado (`located` a 0), el botón no se
+    puede pulsar y dice por qué (`NO_KML_HINT`). Un fallo se avisa como cualquier otro.
   - **Las teselas de fondo son del entorno, y opcionales** (`mapTilesUrl` y `mapTilesAttribution` de `/config.json`;
     `MTO_MAP_TILES_URL` y `MTO_MAP_TILES_ATTRIBUTION` en la imagen): una URL XYZ de un solo host (con `{z}`, `{x}` e
     `{y}` y ningún otro hueco, ni `{s}`; sin saltos de línea). Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y no pide nada fuera de
