@@ -68,14 +68,17 @@ export const MAPPER_TYPES = Object.freeze(['basic', 'default', 'technical'])
 
 /**
  * Qué se puede republicar y qué filtro admite cada cosa: la vía acota los perfiles y los puntos de
- * acceso; la estación, los seccionadores y los aisladores; «Todo» no admite ninguno (y los incluye a
- * todos, también los puntos de acceso).
+ * acceso; la estación, los seccionadores y los aisladores; los paquetes, las estaciones y las vías van
+ * siempre enteros, y «Todo», que los incluye a todos, tampoco admite ninguno.
  */
 export const REPUBLISH_TARGETS = Object.freeze([
     Object.freeze({value: 'profile', label: 'Perfiles', scope: 'track'}),
     Object.freeze({value: 'disconnector', label: 'Seccionadores', scope: 'station'}),
     Object.freeze({value: 'section-insulator', label: 'Aisladores de sección', scope: 'station'}),
     Object.freeze({value: 'track-access-point', label: 'Puntos de acceso a vía', scope: 'track'}),
+    Object.freeze({value: 'execution-package', label: 'Paquetes de ejecución', scope: null}),
+    Object.freeze({value: 'station', label: 'Estaciones', scope: null}),
+    Object.freeze({value: 'track', label: 'Vías', scope: null}),
     Object.freeze({value: 'all', label: 'Todo', scope: null}),
 ])
 

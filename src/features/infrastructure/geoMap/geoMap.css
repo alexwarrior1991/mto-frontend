@@ -126,6 +126,44 @@
     box-shadow: 0 0 0 0.5px rgb(10 85 49 / 45%), 0 1px 3px rgb(0 0 0 / 30%);
 }
 
+/* Una marca: un aviso, redondo, o un equipo, cuadrado. De lejos es un punto; de cerca lleva su texto. */
+.mto-geomap .mto-geomap-mark {
+    display: grid;
+    place-items: center;
+    background: none;
+    border: none;
+}
+
+.mto-geomap .mto-geomap-mark:focus-visible {
+    outline: 2px solid var(--mto-geomap-brand-dark);
+    border-radius: 6px;
+}
+
+.mto-geomap .mto-geomap-mark-shape {
+    display: grid;
+    place-items: center;
+    width: 11px;
+    height: 11px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-sizing: border-box;
+    font-size: 0;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 0 0 0.5px rgb(16 40 28 / 35%), 0 1px 3px rgb(0 0 0 / 30%);
+}
+
+.mto-geomap .mto-geomap-mark--square .mto-geomap-mark-shape {
+    border-width: 1.5px;
+    border-radius: 2px;
+}
+
+.mto-geomap--close .mto-geomap-mark--pin .mto-geomap-mark-shape {
+    width: 19px;
+    height: 19px;
+    font-size: 11px;
+}
+
 .mto-geomap .mto-geomap-tooltip {
     border: none;
     border-radius: 6px;
@@ -323,6 +361,18 @@
     transform: rotate(45deg);
     border-radius: 1.5px;
     box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgb(20 38 28 / 18%);
+}
+
+.mto-geomap-legend-swatch--pin > span,
+.mto-geomap-legend-swatch--square > span {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    box-sizing: border-box;
+}
+
+.mto-geomap-legend-swatch--square > span {
+    border-radius: 2px;
 }
 
 @media (max-width: 480px) {

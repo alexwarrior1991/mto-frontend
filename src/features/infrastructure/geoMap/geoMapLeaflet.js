@@ -15,6 +15,7 @@ import L from 'leaflet'
  * - los postes, desde el zoom POLES_FROM_ZOOM, más grandes desde LARGE_POLES_FROM_ZOOM, y con su código como
  *   etiqueta desde LABELS_FROM_ZOOM (solo los que se ven, y solo las etiquetas que no pisan a otra);
  * - los accesos a vía, que se quitan y se ponen con setAccessPointsVisible;
+ * - las marcas del modelo (un defecto, un equipo), cada una con su popup: los avisos, siempre; los equipos, con los postes;
  * - la leyenda abajo a la izquierda, y la escala métrica y la atribución abajo a la derecha.
  */
 
@@ -36,6 +37,7 @@ const FIT_PADDING = [36, 36]
 const FIT_MAX_ZOOM = 18
 const POLES_PANE = 'mto-geomap-poles'
 const ACCESS_PANE = 'mto-geomap-access'
+const MARKS_PANE = 'mto-geomap-marks'
 const DEFAULT_VIEW = Object.freeze({center: [40.2, -4.5], zoom: 5})
 
 const DEFAULT_TEXTS = Object.freeze({
@@ -56,13 +58,19 @@ const DEFAULT_TEXTS = Object.freeze({
  * @param {(pole: object) => void} [options.onOpenSheet] «Ficha» de un poste: recibe el poste del modelo
  * @param {(pole: object) => void} [options.onOpenProductionMap] «Mapa de producción» de un poste; sin él, el
  *        enlace (pole.popup.productionMapHref) se sigue como cualquier enlace
+ * @param {(href: string) => void} [options.onFollowLink] un enlace de un popup, si la aplicación lo navega ella; sin él,
+ *        se sigue como cualquier enlace
  * @param {object} [options.texts] textos que sustituyen a los de por defecto (sheet, productionMap, legend,
  *        zoomIn, zoomOut, close)
  * @returns {GeoMapHandle}
  */
 export function createGeoMap(container, options = {}) {
     const texts = {...DEFAULT_TEXTS, ...(options.texts ?? {})}
-    const callbacks = {onOpenSheet: options.onOpenSheet ?? null, onOpenProductionMap: options.onOpenProductionMap ?? null}
+    const callbacks = {
+        onOpenSheet: options.onOpenSheet ?? null,
+        onOpenProductionMap: options.onOpenProductionMap ?? null,
+        onFollowLink: options.onFollowLink ?? null,
+    }
     container.classList.add('mto-geomap')
 
     const map = L.map(container, {
@@ -93,9 +101,10 @@ export function createGeoMap(container, options = {}) {
         }).addTo(map)
     }
 
-    // Los postes van por encima de las líneas, y los accesos por encima de los postes.
+    // Los postes van por encima de las líneas; los accesos, por encima de los postes, y las marcas, por encima de todo.
     map.createPane(POLES_PANE).style.zIndex = '450'
     map.createPane(ACCESS_PANE).style.zIndex = '460'
+    map.createPane(MARKS_PANE).style.zIndex = '610'
     // Miles de postes se pintan mejor en un canvas; donde no lo hay (jsdom, en los tests), en SVG.
     const polesRenderer = typeof CanvasRenderingContext2D === 'undefined'
         ? L.svg({pane: POLES_PANE, padding: 0.3})
@@ -105,6 +114,8 @@ export function createGeoMap(container, options = {}) {
     const polesLayer = L.featureGroup()
     const labelsLayer = L.layerGroup().addTo(map)
     const accessLayer = L.layerGroup()
+    const pinsLayer = L.layerGroup().addTo(map)
+    const equipmentLayer = L.layerGroup()
     const legend = legendControl(texts).addTo(map)
     const hoverTooltip = L.tooltip({direction: 'top', offset: [0, -6], className: 'mto-geomap-tooltip', opacity: 1})
 
@@ -134,13 +145,14 @@ export function createGeoMap(container, options = {}) {
         }
     })
 
-    function openPopup(pole, focus) {
+    /** El popup de un poste o de una marca: los dos dicen lo suyo en `popup`. */
+    function openPopup(place, focus) {
         const popup = L.popup({className: 'mto-geomap-popup', maxWidth: 320, minWidth: 220, autoPanPadding: [24, 24], closeButton: true})
-            .setLatLng([pole.lat, pole.lng])
-            .setContent(popupContent(pole, texts, callbacks, () => map.closePopup(popup)))
+            .setLatLng([place.lat, place.lng])
+            .setContent(popupContent(place, texts, callbacks, () => map.closePopup(popup)))
         popup.openOn(map)
         state.popup = popup
-        state.openPoleId = pole.id
+        state.openPoleId = isMark(place) ? null : place.id
         popup.on('remove', () => {
             if (state.popup === popup) {
                 state.popup = null
@@ -165,8 +177,10 @@ export function createGeoMap(container, options = {}) {
         const visible = zoom >= POLES_FROM_ZOOM
         if (visible && !map.hasLayer(polesLayer)) {
             polesLayer.addTo(map)
+            equipmentLayer.addTo(map)
         } else if (!visible && map.hasLayer(polesLayer)) {
             polesLayer.remove()
+            equipmentLayer.remove()
             hoverTooltip.remove()
         }
         const radius = zoom >= LARGE_POLES_FROM_ZOOM ? LARGE_POLE_RADIUS : SMALL_POLE_RADIUS
@@ -264,6 +278,8 @@ export function createGeoMap(container, options = {}) {
             linesLayer.clearLayers()
             polesLayer.clearLayers()
             accessLayer.clearLayers()
+            pinsLayer.clearLayers()
+            equipmentLayer.clearLayers()
             map.closePopup()
             hoverTooltip.remove()
 
@@ -271,12 +287,12 @@ export function createGeoMap(container, options = {}) {
                 const entry = {casings: [], lines: [], bounds: track.bounds}
                 for (const segment of track.segments) {
                     entry.casings.push(L.polyline(segment.points, {
-                        color: '#ffffff', weight: CASING_WEIGHT, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false,
+                        color: '#ffffff', weight: CASING_WEIGHT, opacity: 0.9 * (segment.opacity ?? 1), lineCap: 'round', lineJoin: 'round', interactive: false,
                     }).addTo(linesLayer))
                 }
                 for (const segment of track.segments) {
                     entry.lines.push(L.polyline(segment.points, {
-                        color: segment.color, weight: LINE_WEIGHT, opacity: 1, lineCap: 'round', lineJoin: 'round',
+                        color: segment.color, weight: LINE_WEIGHT, opacity: segment.opacity ?? 1, lineCap: 'round', lineJoin: 'round',
                         dashArray: segment.dashed ? '2 9' : null, interactive: false, className: 'mto-geomap-line',
                     }).addTo(linesLayer))
                 }
@@ -300,6 +316,27 @@ export function createGeoMap(container, options = {}) {
                 })
                 marker.bindTooltip(textNode(point.tooltip), {direction: 'top', offset: [0, -8], className: 'mto-geomap-tooltip', opacity: 1})
                 accessLayer.addLayer(marker)
+            }
+            for (const mark of model?.marks ?? []) {
+                const [right, down] = mark.offset ?? [0, 0]
+                const marker = L.marker([mark.lat, mark.lng], {
+                    pane: MARKS_PANE,
+                    keyboard: true,
+                    alt: mark.tooltip,
+                    // Un aviso que sigue abierto se ve siempre, también donde se amontonan.
+                    zIndexOffset: mark.hollow ? 0 : 1000,
+                    icon: L.divIcon({
+                        className: `mto-geomap-mark mto-geomap-mark--${mark.shape}`, html: markElement(mark), iconSize: [MARK_BOX, MARK_BOX],
+                        iconAnchor: [MARK_BOX / 2 - right, MARK_BOX / 2 - down],
+                    }),
+                })
+                marker.bindTooltip(textNode(mark.tooltip), {direction: 'top', offset: [right, down - 9], className: 'mto-geomap-tooltip', opacity: 1})
+                marker.on('click', () => {
+                    marker.closeTooltip()
+                    openPopup(mark, false)
+                })
+                marker.on('add', () => marker.getElement()?.setAttribute('aria-label', mark.tooltip))
+                ;(mark.shape === 'pin' ? pinsLayer : equipmentLayer).addLayer(marker)
             }
             legend.update(model?.legend ?? [])
             applyHighlight()
@@ -354,6 +391,7 @@ export function createGeoMap(container, options = {}) {
         setCallbacks(next = {}) {
             callbacks.onOpenSheet = next.onOpenSheet ?? null
             callbacks.onOpenProductionMap = next.onOpenProductionMap ?? null
+            callbacks.onFollowLink = next.onFollowLink ?? null
         },
 
         /** El contenedor cambió de tamaño. */
@@ -377,6 +415,11 @@ export function createGeoMap(container, options = {}) {
     handle.setAccessPointsVisible(true)
     return handle
 }
+
+/** El hueco de una marca, en px: lo que se puede pulsar, más grande que lo que se ve. */
+const MARK_BOX = 20
+
+const isMark = (place) => place.shape !== undefined
 
 const LABEL_HEIGHT = 16
 const LABEL_CHAR = 6.7
@@ -434,7 +477,36 @@ function accessElement(point) {
     return node
 }
 
-/** El contenido del popup de un poste: su título, sus datos y sus acciones. */
+/** Una marca: llena o hueca, con lo que lleve escrito, que se lee de cerca. */
+function markElement(mark) {
+    const node = document.createElement('span')
+    node.className = 'mto-geomap-mark-shape'
+    node.style.background = mark.hollow ? '#ffffff' : mark.color
+    node.style.borderColor = mark.hollow ? mark.color : '#ffffff'
+    node.style.color = mark.hollow ? '#14261c' : mark.ink ?? '#ffffff'
+    if (mark.faded) {
+        node.style.opacity = '0.25'
+    }
+    node.textContent = mark.text ?? ''
+    return node
+}
+
+/** Un enlace de un popup: lo navega la aplicación si lo dice, y con Ctrl o el botón central, el navegador. */
+function linkElement(href, text, follow) {
+    const link = document.createElement('a')
+    link.className = 'mto-geomap-button'
+    link.href = href
+    link.textContent = text
+    link.addEventListener('click', (event) => {
+        if (follow && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) {
+            event.preventDefault()
+            follow()
+        }
+    })
+    return link
+}
+
+/** El contenido del popup de un poste o de una marca: su título, sus datos y sus acciones. */
 function popupContent(pole, texts, callbacks, close) {
     const root = document.createElement('div')
     root.className = 'mto-geomap-popup-body'
@@ -444,7 +516,7 @@ function popupContent(pole, texts, callbacks, close) {
     const swatch = document.createElement('span')
     swatch.className = 'mto-geomap-popup-swatch'
     swatch.style.background = pole.color
-    swatch.style.borderColor = pole.border === '#ffffff' ? pole.color : pole.border
+    swatch.style.borderColor = pole.border && pole.border !== '#ffffff' ? pole.border : pole.color
     title.append(swatch, textNode(pole.popup.title))
     root.append(title)
 
@@ -468,29 +540,28 @@ function popupContent(pole, texts, callbacks, close) {
 
     const actions = document.createElement('div')
     actions.className = 'mto-geomap-popup-actions'
-    const sheet = document.createElement('button')
-    sheet.type = 'button'
-    sheet.className = 'mto-geomap-button mto-geomap-button--primary'
-    sheet.textContent = texts.sheet
-    sheet.addEventListener('click', () => {
-        close()
-        callbacks.onOpenSheet?.(pole)
-    })
-    actions.append(sheet)
-    if (pole.popup.productionMapHref) {
-        const link = document.createElement('a')
-        link.className = 'mto-geomap-button'
-        link.href = pole.popup.productionMapHref
-        link.textContent = texts.productionMap
-        link.addEventListener('click', (event) => {
-            if (callbacks.onOpenProductionMap && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) {
-                event.preventDefault()
-                callbacks.onOpenProductionMap(pole)
-            }
+    if (!isMark(pole)) {
+        const sheet = document.createElement('button')
+        sheet.type = 'button'
+        sheet.className = 'mto-geomap-button mto-geomap-button--primary'
+        sheet.textContent = texts.sheet
+        sheet.addEventListener('click', () => {
+            close()
+            callbacks.onOpenSheet?.(pole)
         })
-        actions.append(link)
+        actions.append(sheet)
     }
-    root.append(actions)
+    if (pole.popup.productionMapHref) {
+        const {onOpenProductionMap} = callbacks
+        actions.append(linkElement(pole.popup.productionMapHref, texts.productionMap, onOpenProductionMap && (() => onOpenProductionMap(pole))))
+    }
+    for (const {label, href} of pole.popup.links ?? []) {
+        const {onFollowLink} = callbacks
+        actions.append(linkElement(href, label, onFollowLink && (() => onFollowLink(href))))
+    }
+    if (actions.childElementCount > 0) {
+        root.append(actions)
+    }
     return root
 }
 
@@ -535,7 +606,10 @@ function legendSwatch(entry) {
         }
     } else {
         const mark = document.createElement('span')
-        mark.style.background = colors[0] ?? '#868e96'
+        mark.style.background = entry.hollow ? '#ffffff' : colors[0] ?? '#868e96'
+        if (entry.hollow) {
+            mark.style.border = `2px solid ${colors[0]}`
+        }
         swatch.append(mark)
     }
     return swatch
@@ -554,7 +628,7 @@ function escapeText(text) {
  * @property {(trackId: number) => boolean} fitTrack
  * @property {(trackId: number|null) => void} highlightTrack
  * @property {(poleId: number) => boolean} openPole
- * @property {(callbacks: {onOpenSheet?: Function, onOpenProductionMap?: Function}) => void} setCallbacks
+ * @property {(callbacks: {onOpenSheet?: Function, onOpenProductionMap?: Function, onFollowLink?: Function}) => void} setCallbacks
  * @property {() => void} resize
  * @property {() => void} destroy
  */

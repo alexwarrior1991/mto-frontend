@@ -1,4 +1,4 @@
-import {act, screen, waitFor, within} from '@testing-library/react'
+import {act, fireEvent, screen, waitFor, within} from '@testing-library/react'
 import {http, HttpResponse} from 'msw'
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {endOfDayInstant, startOfDayInstant, toLocalDateParam} from '../api/dates.js'
@@ -6,8 +6,16 @@ import {ASSET_TYPE} from '../api/maintenance/enums.js'
 import {FOLLOW_INTERVAL_MS, GENERATION_PREFER} from '../api/maintenance/operations.js'
 import {buildMenu} from '../app/navigation.js'
 import {P} from '../auth/permissions.js'
+import {maintenanceGeoOptions} from '../features/infrastructure/geoMap/geoMapMaintenance.js'
+import {buildGeoMapModel} from '../features/infrastructure/geoMap/geoMapModel.js'
 import {ASSET_KINDS, readAssetSelection} from '../features/maintenance/assetSelection.js'
+import {countAxis, daysText, decimalText, donutArcs, percentText} from '../features/maintenance/overview/overviewCharts.js'
+import {SEVERITY_COLORS, STATE_COLORS} from '../features/maintenance/overview/overviewColors.js'
+import {datesOf, readPeriod} from '../features/maintenance/overview/overviewPeriod.js'
+import {kpOf, mapFilter, mapPath, readMapSelection} from '../features/maintenance/overview/overviewSelection.js'
+import {pinsOf, poleAt, ribbonPercent, ribbonRuns, stretchAround, stretchSchematic} from '../features/maintenance/overview/trackStretch.js'
 import {formatDateTime} from '../ui/format.js'
+import {dashboard, maintenanceMap, OPEN_DEFECT, REPAIR_ORDER, schematic, SECTION_DEFECT, tracksMap} from './fixtures/maintenanceOverview.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
 import {loginAs, sessionWith} from './session.js'
@@ -396,8 +404,9 @@ describe('el menú y las rutas', () => {
         const menu = buildMenu(loginAs('mantenimiento.lector'))
         const maintenance = menu.find((item) => item.key === 'mantenimiento')
         expect(maintenance.children.map((child) => [child.label, child.path])).toEqual([
-            ['Órdenes', '/mantenimiento'], ['Activos', '/mantenimiento/activos'], ['Turnos', '/mantenimiento/turnos'],
-            ['Inspecciones', '/mantenimiento/inspecciones'], ['Defectos', '/mantenimiento/defectos'], ['Informes', '/mantenimiento/informes'],
+            ['Órdenes', '/mantenimiento'], ['Panel', '/mantenimiento/panel'], ['Mapa', '/mantenimiento/mapa'], ['Activos', '/mantenimiento/activos'],
+            ['Turnos', '/mantenimiento/turnos'], ['Inspecciones', '/mantenimiento/inspecciones'], ['Defectos', '/mantenimiento/defectos'],
+            ['Informes', '/mantenimiento/informes'],
             ['Equipos', '/mantenimiento/equipos'], ['Tipos de tarea', '/mantenimiento/tipos-de-tarea'],
             ['Plantillas de inspección', '/mantenimiento/plantillas']])
         const keys = menu.map((item) => item.key ?? item.path)
@@ -3448,5 +3457,318 @@ describe('abrir una fila', () => {
         await user.dblClick(rowOf('Órdenes de TS-0001 - Tramo TS-0001', 'MO-000001'))
         expect(await screen.findByRole('heading', {name: 'MO-000001 · Revisión tramo 12'})).toBeInTheDocument()
         expect(router.state.location.pathname).toBe(`/mantenimiento/ordenes/${ORDER1}`)
+    })
+})
+
+/** El panel, el mapa y el esquema de mto-maintenance y de mto-configuration; devuelve lo que se pidió. */
+function serveOverview({onDashboard = () => HttpResponse.json(dashboard()), onMap = () => HttpResponse.json(maintenanceMap()),
+    onSchematic = () => HttpResponse.json(schematic())} = {}) {
+    const requests = []
+    serveConfiguration(requests)
+    const serve = (path, respond) => server.use(http.get(path, ({request}) => {
+        const url = new URL(request.url)
+        requests.push(url)
+        return respond(url)
+    }))
+    serve(`${BASE}/reports/dashboard`, onDashboard)
+    serve(`${BASE}/reports/map`, onMap)
+    serve(`${CONFIGURATION}/tracks/:trackId/schematic`, onSchematic)
+    serve(`${CONFIGURATION}/tracks/map`, () => HttpResponse.json(tracksMap()))
+    return {requests, asked: (path) => requests.filter((url) => url.pathname === path)}
+}
+
+describe('el panel de mantenimiento', () => {
+    const DASHBOARD = `${BASE}/reports/dashboard`
+    const tile = (name) => screen.getByRole('group', {name})
+    const barsOf = (name) => within(screen.getByRole('list', {name})).getAllByRole('listitem').map((row) => row.textContent)
+
+    it('dice el avance y los defectos del año con las cifras del servicio, y lo desconocido no lo rompe', async () => {
+        const {asked} = serveOverview()
+        renderRoute('/mantenimiento/panel', {session: loginAs('mantenimiento.lector')})
+
+        expect(await screen.findByText('Lo revisado y los defectos del 01/01/2026 al 29/12/2026')).toBeInTheDocument()
+        const year = new Date().getFullYear()
+        expect(param(asked(DASHBOARD)[0], 'from')).toBe(`${year}-01-01`)
+        expect(has(asked(DASHBOARD)[0], 'executionPackageId')).toBe(false)
+
+        expect(tile('Avance')).toHaveTextContent('48 %96 de 200 activos')
+        expect(tile('Km revisados')).toHaveTextContent('24.8 kmde 51.2 km')
+        expect(tile('Defectos abiertos')).toHaveTextContent('74 al empezar · 3 en reparación')
+        expect(tile('Defectos resueltos')).toHaveTextContent('50 %7 de 14 en el periodo')
+        expect(tile('Tiempo en resolver')).toHaveTextContent('24.8 díasCríticos: —')
+        expect(tile('Críticos abiertos')).toHaveTextContent('1El más antiguo, DEF-000012: 41 días')
+        expect(within(tile('Críticos abiertos')).getByRole('link', {name: 'DEF-000012'})).toHaveAttribute('href', `/mantenimiento/defectos/${OPEN_DEFECT}`)
+
+        expect(barsOf('Avance por paquete')).toEqual(['PAQ NORTE60 %', 'PAQ SUR12 %'])
+        expect(barsOf('Avance por tipo de activo')).toEqual(['Perfil50 %', 'Seccionador33 %', 'Desconocido25 %'])
+        expect(barsOf('Defectos abiertos por gravedad')).toEqual(['Crítica114 %', 'Alta229 %', 'Media457 %', 'Leve00 %'])
+        expect(barsOf('Abiertos y resueltos por gravedad')).toEqual(['Crítica1/2', 'Alta1/3', 'Media3/7', 'Leve2/2'])
+        expect(barsOf('Vías con más defectos abiertos')).toEqual(['PAQ NORTE · VIA 15', 'PAQ NORTE · Sin vía2'])
+        expect(barsOf('Antigüedad de los abiertos')).toEqual(['Menos de 7 días0', 'De 7 a 30 días2', 'De 1 a 3 meses4', 'Más de 3 meses1'])
+        expect(screen.getByRole('img', {name: 'Defectos por mes. ene: 4 detectados, 0 resueltos; feb: 6 detectados, 7 resueltos'})).toBeInTheDocument()
+        // Un trozo por cifra, ninguno por un cero.
+        expect(document.querySelectorAll('circle[data-slice]')).toHaveLength(3 + 3)
+    })
+
+    it('se elige de qué se mira, y queda en la URL: todo, un paquete o una vía, y el periodo', async () => {
+        const {asked} = serveOverview()
+        const {user, router} = renderRoute('/mantenimiento/panel', {session: loginAs('mantenimiento.lector')})
+        await screen.findByRole('list', {name: 'Avance por paquete'})
+        expect(screen.queryByRole('combobox', {name: 'Paquete'})).not.toBeInTheDocument()
+        const scope = within(screen.getByRole('radiogroup', {name: 'Ámbito'}))
+
+        await user.click(scope.getByRole('radio', {name: 'Por vía'}))
+        expect(router.state.location.search).toBe('?executionPackageId=3&trackId=12')
+        await waitFor(() => expect(param(asked(DASHBOARD).at(-1), 'trackId')).toBe('12'))
+        expect(await screen.findByRole('list', {name: 'Avance por vía'})).toBeInTheDocument()
+        // Otro paquete lleva a su primera vía.
+        await choose(user, document.body, 'Paquete', 'PAQ SUR')
+        expect(router.state.location.search).toBe('?executionPackageId=5&trackId=20')
+        await user.click(scope.getByRole('radio', {name: 'Por paquete'}))
+        expect(router.state.location.search).toBe('?executionPackageId=5')
+        await choose(user, document.body, 'Periodo', 'El año pasado')
+        expect(router.state.location.search).toBe('?executionPackageId=5&period=LAST_YEAR')
+        const last = new Date().getFullYear() - 1
+        await waitFor(() => expect([param(asked(DASHBOARD).at(-1), 'from'), param(asked(DASHBOARD).at(-1), 'to')]).toEqual([`${last}-01-01`, `${last}-12-31`]))
+        await user.click(scope.getByRole('radio', {name: 'Global'}))
+        expect(router.state.location.search).toBe('?period=LAST_YEAR')
+    })
+
+    it('un paquete lleva a sus vías, y una vía, a su mapa con el mismo periodo', async () => {
+        serveOverview()
+        const {user, router} = renderRoute('/mantenimiento/panel?period=LAST_3_MONTHS', {session: loginAs('mantenimiento.lector')})
+
+        await user.click(await screen.findByRole('button', {name: 'Ver las vías de PAQ NORTE: 60 %'}))
+        expect(router.state.location.search).toBe('?executionPackageId=3&period=LAST_3_MONTHS')
+        await user.click(await screen.findByRole('button', {name: 'Ver en el mapa VIA 2: 20 %'}))
+        expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/mantenimiento/mapa?executionPackageId=3&trackId=14&period=LAST_3_MONTHS')
+    })
+
+    it('se descarga lo que se ve, y si no llega se dice en su sitio', async () => {
+        const saved = []
+        Object.defineProperty(URL, 'createObjectURL', {value: vi.fn(() => 'blob:mto/1'), configurable: true})
+        Object.defineProperty(URL, 'revokeObjectURL', {value: vi.fn(), configurable: true})
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+            saved.push(this.download)
+        })
+        const {asked} = serveOverview({onDashboard: (url) => (has(url, 'format')
+            ? new HttpResponse('PK', {headers: {'Content-Disposition': `attachment; filename="maintenance-dashboard.${param(url, 'format')}"`}})
+            : HttpResponse.json(dashboard()))})
+        const {user, unmount} = renderRoute('/mantenimiento/panel?executionPackageId=3', {session: loginAs('mantenimiento.lector')})
+        await user.click(await screen.findByRole('button', {name: 'Descargar el panel en PDF'}))
+        await waitFor(() => expect(saved).toEqual(['maintenance-dashboard.pdf']))
+        await user.click(screen.getByRole('button', {name: 'Descargar el panel en Excel'}))
+        await waitFor(() => expect(saved).toHaveLength(2))
+        expect(asked(DASHBOARD).filter((url) => has(url, 'format')).map((url) => [param(url, 'format'), param(url, 'executionPackageId')]))
+            .toEqual([['pdf', '3'], ['xlsx', '3']])
+        unmount()
+
+        serveOverview({onDashboard: () => maintenanceError(500, 'APP-500', 'Boom')})
+        renderRoute('/mantenimiento/panel', {session: loginAs('mantenimiento.lector')})
+        expect(await screen.findByText(/^No se ha podido leer el panel: /)).toHaveAttribute('role', 'alert')
+        expect(screen.getByRole('button', {name: 'Descargar el panel en PDF'})).toBeDisabled()
+    })
+
+    it('las cuentas de las gráficas: ejes redondos, anillos con su hueco y cifras sin inventar', () => {
+        expect(countAxis([0, 0])).toEqual({top: 1, ticks: [0, 1]})
+        expect(countAxis([3])).toEqual({top: 3, ticks: [0, 1, 2, 3]})
+        expect(countAxis([54, 12]).ticks).toEqual([0, 20, 40, 60])
+        expect(donutArcs([{label: 'a', value: 0}])).toEqual([])
+        expect(donutArcs([{label: 'a', value: 5}, {label: 'b', value: 0}])).toEqual([{label: 'a', value: 5, start: 0, sweep: 360}])
+        expect(donutArcs([{label: 'a', value: 1}, {label: 'b', value: 3}]).map(({start, sweep}) => [start, sweep])).toEqual([[1, 88], [91, 268]])
+        expect([percentText(null), percentText('0.4850'), decimalText(null), decimalText(24.75), daysText(1), daysText(null)]).toEqual(['—', '49 %', '—', '24.8', '1 día', '—'])
+        // El periodo son días de quien mira, y uno a medida manda sobre su nombre.
+        const today = new Date(2026, 2, 31)
+        expect(datesOf({period: 'LAST_3_MONTHS'}, today)).toEqual({from: '2026-01-01', to: '2026-03-31'})
+        expect(datesOf({period: 'LAST_12_MONTHS'}, today)).toEqual({from: '2025-04-01', to: '2026-03-31'})
+        expect(datesOf(readPeriod(new URLSearchParams('period=NEVER')), today)).toEqual({from: '2026-01-01', to: '2026-03-31'})
+        expect(readPeriod(new URLSearchParams('period=LAST_YEAR&from=2026-02-01'))).toEqual({period: 'CUSTOM', from: '2026-02-01', to: null})
+    })
+})
+
+describe('el mapa de mantenimiento', () => {
+    const MAP = `${BASE}/reports/map`
+    const drawing = () => screen.findByRole('group', {name: 'Esquema de la vía VIA 1'})
+    const colorsOf = (container, kind) => [...container.querySelectorAll(`[data-kind="${kind}"]`)].map((node) => node.querySelector('[data-state-color]')?.dataset.stateColor)
+
+    it('dibuja cada vía entera y un trozo con sus ménsulas, cada cosa con su estado, sus defectos y su ficha', async () => {
+        const {asked} = serveOverview()
+        const {user} = renderRoute('/mantenimiento/mapa', {session: loginAs('mantenimiento.lector')})
+
+        // Sin paquete en la URL, el primero.
+        const ribbons = await screen.findByRole('list', {name: 'Vías'})
+        expect(param(asked(MAP)[0], 'executionPackageId')).toBe('3')
+        expect(screen.getByLabelText('Resumen del mapa')).toHaveTextContent('26 activos · 14 revisados · 2 defectos abiertos · 1 resuelto · del 01/01/2026 al 29/12/2026')
+        expect(within(ribbons).getAllByRole('img').map((ribbon) => ribbon.getAttribute('aria-label')))
+            .toEqual(['PAQ NORTE · VIA 1: 48 % revisado, 2 defectos abiertos', 'PAQ NORTE · VIA 2: 100 % revisado, 0 defectos abiertos'])
+        expect(ribbons.querySelectorAll('rect[data-run]')).toHaveLength(3)
+
+        // Se abre por el defecto abierto más grave: el del poste 16, con el que ya se resolvió en la misma marca.
+        const svg = await drawing()
+        expect(screen.getByText('Postes 9 a 20 de 20 · KP 17+400 a 17+950')).toBeInTheDocument()
+        await waitFor(() => expect(svg.querySelectorAll('[data-kind="arm"]')).toHaveLength(12))
+        expect(svg.querySelectorAll('[data-row="poleType"]')[0]).toHaveTextContent('HEB-240')
+        expect(colorsOf(svg, 'pole').slice(0, 3)).toEqual([STATE_COLORS.CHECKED, STATE_COLORS.CHECKED, STATE_COLORS.PENDING])
+        expect(svg).toHaveTextContent('SNT · Sants')
+        expect(within(svg).getAllByRole('button').map((pin) => [pin.getAttribute('aria-label'), pin.querySelector('text').textContent])).toEqual([
+            ['12-16: DEF-000012, alta, abierto; DEF-000009, crítica, resuelto', '2'],
+            ['Tramo norte: DEF-000015, leve, abierto', '!'],
+        ])
+
+        await user.click(within(svg).getAllByRole('button')[0])
+        const details = screen.getByRole('region', {name: 'Perfil 12-16'})
+        expect(details).toHaveTextContent('EstadoPendienteKP17+750Ménsulas1Última revisiónNunca')
+        expect(within(details).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+            'DEF-000012AltaEn cursoPéndola rotaAbierto el 18/11/2026, hace 41 díasAbrir defectoOrden MO-000007',
+            'DEF-000009CríticaResueltoPéndola rotaResuelto el 04/03/2026, en 1 díaAbrir defecto',
+        ])
+        expect(within(details).getByRole('link', {name: 'Orden MO-000007'})).toHaveAttribute('href', `/mantenimiento/ordenes/${REPAIR_ORDER}`)
+        expect(within(details).getByRole('link', {name: 'Abrir el defecto DEF-000012'})).toHaveAttribute('href', `/mantenimiento/defectos/${OPEN_DEFECT}`)
+    })
+
+    it('los seccionadores y los aisladores van con su estado, se recorre la vía y se busca un sitio por su nombre', async () => {
+        serveOverview()
+        const {user} = renderRoute('/mantenimiento/mapa?executionPackageId=3', {session: loginAs('mantenimiento.lector')})
+        const svg = await drawing()
+
+        await user.click(screen.getByRole('button', {name: 'Tramo anterior'}))
+        expect(screen.getByText('Postes 1 a 12 de 20 · KP 17+000 a 17+550')).toBeInTheDocument()
+        expect(screen.getByRole('button', {name: 'Tramo anterior'})).toBeDisabled()
+        await waitFor(() => expect(colorsOf(svg, 'disconnector')).toEqual([STATE_COLORS.IN_PROGRESS]))
+        expect(colorsOf(svg, 'insulator')).toEqual([STATE_COLORS.CHECKED])
+        await user.click(svg.querySelector('[data-kind="insulator"] text'))
+        expect(screen.getByRole('region', {name: 'Aislador de sección SI W31-W41'})).toHaveTextContent('Última revisión01/02/2026Sin defectos en el periodo.')
+        await user.click(svg.querySelector('[data-kind="disconnector"] circle'))
+        expect(screen.getByRole('region', {name: 'Seccionador HSA-NS1'})).toHaveTextContent('Próxima31/12/2026')
+        // El que no se sabe dónde va se dice aparte, y también se abre.
+        expect(screen.getByText('1 equipo de esta vía no se sabe dónde va:')).toBeInTheDocument()
+        await user.click(screen.getByRole('button', {name: 'HSA-SUB1'}))
+        expect(screen.getByRole('region', {name: 'Seccionador HSA-SUB1'})).toHaveTextContent('EstadoPendiente')
+
+        await choose(user, document.body, 'Buscar un poste o un defecto', 'DEF-000015 · PAQ NORTE · VIA 1')
+        expect(screen.getByText('Postes 9 a 20 de 20 · KP 17+400 a 17+950')).toBeInTheDocument()
+        expect(screen.getByRole('region', {name: 'Tramo de vía Tramo norte'})).toHaveTextContent('DEF-000015')
+        await user.click(screen.getByRole('button', {name: 'Ver PAQ NORTE · VIA 2'}))
+        expect(await screen.findByText('Postes 1 a 3 de 3 · KP 17+000 a 17+100')).toBeInTheDocument()
+    })
+
+    it('los filtros viajan en la URL y al servicio, lo que no casa se atenúa y se quitan de una vez', async () => {
+        const filtered = () => {
+            const map = maintenanceMap()
+            const [track] = map.tracks
+            track.poles.forEach((pole, index) => {
+                pole.matches = index === 15
+            })
+            track.equipment.forEach((item) => {
+                item.matches = false
+            })
+            track.defects.forEach((defect) => {
+                defect.matches = defect.id !== SECTION_DEFECT
+            })
+            return {...map, matching: {assets: 1, checked: 0, inProgress: 0, pending: 1, openDefects: 1, resolvedDefects: 1}}
+        }
+        const {asked} = serveOverview({onMap: (url) => HttpResponse.json(has(url, 'severity') ? filtered() : maintenanceMap())})
+        const {user, router} = renderRoute('/mantenimiento/mapa?executionPackageId=3', {session: loginAs('mantenimiento.lector')})
+        await drawing()
+        const filters = within(screen.getByRole('group', {name: 'Buscar en el mapa'}))
+        expect(filters.queryByRole('button', {name: 'Quitar filtros'})).not.toBeInTheDocument()
+
+        await user.click(filters.getByRole('checkbox', {name: 'Perfiles'}))
+        await user.click(filters.getByRole('checkbox', {name: 'Pendiente'}))
+        await user.click(filters.getByRole('checkbox', {name: 'Alta'}))
+        await user.click(filters.getByRole('checkbox', {name: 'Crítica'}))
+        await choose(user, document.body, 'Defectos', 'Con defectos abiertos')
+        await choose(user, document.body, 'Estación', 'Sants (PAQ NORTE)')
+        await user.type(filters.getByRole('textbox', {name: 'Desde KP'}), '17+x')
+        await user.tab()
+        expect(filters.getByText('KP no válido')).toBeInTheDocument()
+        await user.clear(filters.getByRole('textbox', {name: 'Desde KP'}))
+        await user.type(filters.getByRole('textbox', {name: 'Desde KP'}), '17+500{Enter}')
+
+        const search = new URLSearchParams(router.state.location.search)
+        expect(Object.fromEntries(search)).toEqual({executionPackageId: '3', stationId: '4', assetType: 'PROFILE', state: 'PENDING', severity: 'HIGH,CRITICAL', defects: 'OPEN', fromKp: '17500'})
+        await waitFor(() => expect(asked(MAP).at(-1).searchParams.getAll('severity')).toEqual(['HIGH', 'CRITICAL']))
+        const url = asked(MAP).at(-1)
+        expect(['stationId', 'assetType', 'state', 'defects', 'fromKp', 'toKp'].map((name) => param(url, name))).toEqual(['4', 'PROFILE', 'PENDING', 'OPEN', '17500', null])
+        await waitFor(() => expect(screen.getByLabelText('Resumen del mapa')).toHaveTextContent(/^1 de 26 activos · 0 revisados · 1 defecto abierto/))
+        const svg = await drawing()
+        expect([...svg.querySelectorAll('[data-kind="pole"]:not([data-faded])')].map((node) => node.dataset.id)).toEqual(['1215'])
+
+        await user.click(filters.getByRole('button', {name: 'Quitar filtros'}))
+        expect(router.state.location.search).toBe('?executionPackageId=3')
+    })
+
+    it('sin leer configuración, o si su esquema falla, el dibujo sale igual con lo que sabe mantenimiento', async () => {
+        const {asked} = serveOverview()
+        const {unmount} = renderRoute('/mantenimiento/mapa', {session: sessionWith([P.MAINTENANCE_READ])})
+        let svg = await drawing()
+        expect(has(asked(MAP)[0], 'executionPackageId')).toBe(false)
+        expect(asked(`${CONFIGURATION}/tracks/12/schematic`)).toHaveLength(0)
+        expect(svg.querySelectorAll('[data-kind="pole"]')).toHaveLength(12)
+        expect(svg.querySelectorAll('[data-kind="arm"]')).toHaveLength(12)
+        unmount()
+
+        serveOverview({onSchematic: () => HttpResponse.json({status: 500}, {status: 500})})
+        renderRoute('/mantenimiento/mapa', {session: loginAs('mantenimiento.lector')})
+        svg = await drawing()
+        expect(svg.querySelectorAll('[data-kind="pole"]')).toHaveLength(12)
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('en el cartográfico, los mismos estados y defectos sobre los postes con coordenadas, con sus enlaces', async () => {
+        vi.stubGlobal('ResizeObserver', class {
+            observe() {}
+
+            unobserve() {}
+
+            disconnect() {}
+        })
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900)
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+        serveMaintenance({defects: [defect('OPEN', {id: OPEN_DEFECT})], defectHistory: {[OPEN_DEFECT]: []}})
+        const {asked} = serveOverview()
+        const {user, router} = renderRoute('/mantenimiento/mapa?executionPackageId=3', {session: loginAs('mantenimiento.lector')})
+        await drawing()
+        await user.click(within(screen.getByRole('radiogroup', {name: 'Vista'})).getByRole('radio', {name: 'Cartográfico'}))
+        expect(router.state.location.search).toBe('?executionPackageId=3&view=geo')
+
+        const region = await screen.findByRole('region', {name: 'Mapa del mantenimiento'})
+        expect(param(asked(`${CONFIGURATION}/tracks/map`)[0], 'executionPackageId')).toBe('3')
+        const tracks = within(screen.getByRole('list', {name: 'Vías'})).getAllByRole('listitem').map((row) => row.textContent)
+        expect(tracks).toEqual(['VIA 1PAQ NORTE2 defectos abiertos48 %', 'VIA 2PAQ NORTESin coordenadas'])
+        // Leaflet pasa el punto de la pulsación a coordenadas: hace falta uno.
+        fireEvent.click(within(region).getByRole('button', {name: /^12-16: DEF-000012 · Alta · Abierto · 41 días/}), {clientX: 1, clientY: 1})
+        expect(region).toHaveTextContent('Perfil 12-16')
+        await user.click(within(region).getByRole('link', {name: 'DEF-000012'}))
+        expect(router.state.location.pathname).toBe(`/mantenimiento/defectos/${OPEN_DEFECT}`)
+    })
+
+    it('las cuentas: la cinta, el trozo, las marcas, los kp y el modelo del cartográfico', () => {
+        const [track] = maintenanceMap().tracks
+        expect(ribbonRuns(track.poles)).toEqual([{from: 0, count: 10, state: 'CHECKED', matches: true}, {from: 10, count: 10, state: 'PENDING', matches: true}])
+        expect([ribbonPercent(0, 20), ribbonPercent(19, 20), ribbonPercent(5, 0), poleAt(0.99, 20), poleAt(1, 20)]).toEqual([2.5, 97.5, 0, 19, 19])
+        expect([stretchAround(0, 20), stretchAround(10, 20), stretchAround(1, 3), stretchAround(0, 0)])
+            .toEqual([{from: 0, to: 12}, {from: 4, to: 16}, {from: 0, to: 3}, {from: 0, to: 0}])
+        expect(pinsOf(track).map(({position, severity, open, text}) => [position, severity, open, text])).toEqual([[15, 'HIGH', true, '2'], [16.6, 'LOW', true, '!']])
+        // La estación se recorta al trozo, y su kp sale de los postes.
+        expect(stretchSchematic(track, null, {from: 8, to: 16}).stationZones).toEqual([{name: 'SNT', fullName: 'Sants', fromKp: 17650, toKp: 17750}])
+        expect(stretchSchematic(track, null, {from: 0, to: 8}).stationZones).toEqual([])
+        expect(['17+525', '17525,5', '-0+077.96', 'x', ''].map(kpOf)).toEqual(['17525', '17525.5', '-77.96', '', ''])
+        expect(mapPath({packageId: null, trackId: 12, period: 'THIS_YEAR', from: null, to: null})).toBe('/mantenimiento/mapa?trackId=12')
+        // Lo que la URL trae de más no llega al servicio.
+        const read = readMapSelection(new URLSearchParams('executionPackageId=all&trackId=7,x,7&assetType=PROFILE,TRACK_SECTION&state=NEW&severity=LOW&defects=NONE'))
+        expect(mapFilter(read)).toMatchObject({executionPackageId: null, trackIds: [7], assetTypes: ['PROFILE'], states: [], severities: ['LOW'], defects: null})
+
+        const states = Object.fromEntries(Object.entries(STATE_COLORS).map(([state, color]) => [state, {label: state, color}]))
+        const severities = Object.fromEntries(Object.entries(SEVERITY_COLORS).map(([severity, color]) => [severity, {label: severity, color}]))
+        const options = maintenanceGeoOptions(maintenanceMap(), tracksMap(), {states, severities, kinds: {}, defectHref: (id) => `/d/${id}`})
+        const model = buildGeoMapModel(tracksMap(), options)
+        const [first] = model.tracks
+        expect(first.poles.map((pole) => pole.color).slice(8, 10)).toEqual([STATE_COLORS.CHECKED, STATE_COLORS.PENDING])
+        // El sexto poste no está situado: la línea se corta donde lo dice el servicio, y el aislador se queda en el quinto.
+        expect(first.segments.map(({color, points}) => [color, points.length])).toEqual([[STATE_COLORS.CHECKED, 5], [STATE_COLORS.CHECKED, 5], [STATE_COLORS.PENDING, 10]])
+        expect(model.marks.map((mark) => [mark.shape, Number(mark.lat.toFixed(4)), mark.hollow ?? false])).toEqual([
+            ['square', 41.002, false], ['square', 41.004, false], ['pin', 41.015, false], ['pin', 41.0166, false]])
+        expect(model.legend.map((entry) => entry.kind)).toEqual(['line', 'line', 'line', 'line', 'access', 'square', 'pin', 'pin', 'pin', 'pin', 'pin'])
     })
 })

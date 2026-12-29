@@ -26,6 +26,8 @@
     "almacen/conjuntos",
     "mantenimiento",
     "mantenimiento/ordenes/:orderId",
+    "mantenimiento/panel",
+    "mantenimiento/mapa",
     "mantenimiento/activos",
     "mantenimiento/turnos",
     "mantenimiento/turnos/:shiftId",

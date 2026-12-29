@@ -16,6 +16,8 @@ import InspectionsPage from '../features/maintenance/InspectionsPage.jsx'
 import InspectionTemplatesPage from '../features/maintenance/InspectionTemplatesPage.jsx'
 import OrderDetailPage from '../features/maintenance/OrderDetailPage.jsx'
 import OrdersPage from '../features/maintenance/OrdersPage.jsx'
+import MaintenanceDashboardPage from '../features/maintenance/overview/MaintenanceDashboardPage.jsx'
+import MaintenanceMapPage from '../features/maintenance/overview/MaintenanceMapPage.jsx'
 import ReportsPage from '../features/maintenance/ReportsPage.jsx'
 import ShiftDetailPage from '../features/maintenance/ShiftDetailPage.jsx'
 import ShiftsPage from '../features/maintenance/ShiftsPage.jsx'
@@ -91,6 +93,8 @@ export const PAGES = Object.freeze({
     stockAssemblies: AssembliesPage,
     maintenanceOrders: OrdersPage,
     maintenanceOrder: OrderDetailPage,
+    maintenanceDashboard: MaintenanceDashboardPage,
+    maintenanceMap: MaintenanceMapPage,
     maintenanceShifts: ShiftsPage,
     maintenanceShift: ShiftDetailPage,
     maintenanceInspections: InspectionsPage,

@@ -23,6 +23,9 @@ export const ACCESS_POINT_COLOR = '#0a5531'
 /** El relleno de un poste desactivado en el maestro. */
 export const DISABLED_OPACITY = 0.35
 
+/** Lo que no casa con lo que se busca, si quien colorea lo dice (`faded` en un poste o en un vano). */
+export const FADED_OPACITY = 0.2
+
 export const COLOR_BY_TRACK = 'track'
 export const COLOR_BY_PROGRESS = 'progress'
 
@@ -86,6 +89,10 @@ export function trackColor(index) {
  * @param {(kind: string) => string} [options.accessPointKindLabel] el tipo de un acceso
  * @param {(trackId: number, executionPackageId: number|null) => string|null} [options.productionMapHref] el
  *        enlace al mapa de producción de una vía; nulo si no se ofrece
+ * @param {(pole: object, track: object) => Array<[string, string]>} [options.poleRows] lo que se añade al popup de
+ *        un poste, detrás de lo suyo
+ * @param {GeoMapMark[]} [options.marks] marcas sobre el mapa (un defecto, un equipo), ya con su sitio
+ * @param {GeoMapLegendEntry[]} [options.legend] lo que dicen esas marcas, detrás de la leyenda
  * @param {object} [options.texts] textos que sustituyen a los de GEO_MAP_TEXTS
  * @returns {GeoMapModel} ver el final del fichero
  */
@@ -99,11 +106,14 @@ export function buildGeoMapModel(response, options = {}) {
         formatRatio = (ratio) => `${Math.round(Number(ratio) * 100)} %`,
         accessPointKindLabel = (kind) => String(kind ?? ''),
         productionMapHref = () => null,
+        poleRows = () => [],
+        marks = [],
+        legend = [],
     } = options
     const texts = {...GEO_MAP_TEXTS, ...(options.texts ?? {})}
     const byProgress = colorBy === COLOR_BY_PROGRESS
     const none = {label: noState.label ?? texts.noProgress, color: noState.color ?? NO_STATE.color, border: noState.border ?? NO_STATE.border}
-    const context = {byProgress, progress, states, none, formatKp, formatRatio, productionMapHref, texts}
+    const context = {byProgress, progress, states, none, formatKp, formatRatio, productionMapHref, poleRows, texts}
 
     const tracks = (Array.isArray(response?.tracks) ? response.tracks : []).map((track, index) => trackModel(track, index, context))
     // En la lista, las que no tienen ningún poste situado van al final, en su orden.
@@ -128,7 +138,8 @@ export function buildGeoMapModel(response, options = {}) {
         summary: texts.summary(tracks.length, numberOr(response?.located, located), profiles),
         tracks: listed,
         accessPoints,
-        legend: legendOf(byProgress, states, none, texts),
+        marks,
+        legend: [...legendOf(byProgress, states, none, texts), ...legend],
         bounds: boundsOf(tracks.flatMap((track) => track.poles)),
     }
 }
@@ -163,6 +174,7 @@ function trackModel(track, index, context) {
         if (byProgress) {
             rows.push([texts.progress, state?.status === PROGRESS_LOADING ? texts.loading : poleState.label])
         }
+        rows.push(...context.poleRows(pole, track))
         return {
             id: pole.id,
             trackId: track.id,
@@ -172,7 +184,7 @@ function trackModel(track, index, context) {
             lng,
             color: byProgress ? poleState.color : color,
             border: byProgress && poleState.border ? poleState.border : '#ffffff',
-            opacity: enabled ? 1 : DISABLED_OPACITY,
+            opacity: poleState?.faded ? FADED_OPACITY : enabled ? 1 : DISABLED_OPACITY,
             enabled,
             tooltip: [code, kp, name].filter(Boolean).join(' · '),
             popup: {title: code, note: enabled ? null : texts.disabled, rows, productionMapHref: href},
@@ -215,11 +227,12 @@ function segmentsOf(poles, styleOf) {
         }
         const style = styleOf(from, to)
         const point = [Number(to.latitude), Number(to.longitude)]
-        if (current && current.color === style.color && current.dashed === style.dashed) {
+        const opacity = style.faded ? FADED_OPACITY : 1
+        if (current && current.color === style.color && current.dashed === style.dashed && current.opacity === opacity) {
             current.points.push(point)
             continue
         }
-        current = {color: style.color, dashed: style.dashed, points: [[Number(from.latitude), Number(from.longitude)], point]}
+        current = {color: style.color, dashed: style.dashed, opacity, points: [[Number(from.latitude), Number(from.longitude)], point]}
         segments.push(current)
     }
     return segments
@@ -233,22 +246,32 @@ function progressOf(progress, trackId) {
     return own.status === PROGRESS_READY && !own.map ? {status: PROGRESS_ERROR} : own
 }
 
-/** Los postes de producción por su código (el mismo puede estar dos veces en una vía) y sus vanos por su puesto. */
+/**
+ * Los postes de producción por su código (el mismo puede estar dos veces en una vía), y por el id de su perfil si lo dicen,
+ * y sus vanos por su puesto.
+ */
 function productionIndex(map) {
     const poles = Array.isArray(map?.poles) ? map.poles : []
     const byCode = new Map()
+    const byProfile = new Map()
     poles.forEach((pole, index) => {
         const code = String(pole?.code ?? '')
         byCode.set(code, [...(byCode.get(code) ?? []), index])
+        if (pole?.profileId !== null && pole?.profileId !== undefined) {
+            byProfile.set(String(pole.profileId), index)
+        }
     })
     const spans = Array.isArray(map?.spans) ? map.spans : []
     const spanAt = (index) => spans.find((span) => span?.index === index) ?? (spans[index]?.index === undefined ? spans[index] : null) ?? null
-    return {poles, byCode, spanAt, ratio: map?.ratio ?? null}
+    const indexesOf = (pole) => (byProfile.size > 0
+        ? [byProfile.get(String(pole.id))].filter((index) => index !== undefined)
+        : byCode.get(String(pole.code ?? '')) ?? [])
+    return {poles, indexesOf, spanAt, ratio: map?.ratio ?? null}
 }
 
-/** El poste de producción con el mismo código; si hay varios, el de su mismo KP. */
+/** El poste de producción de ese perfil o con su mismo código; si hay varios, el de su mismo KP. */
 function productionPole(production, pole) {
-    const indexes = production?.byCode.get(String(pole.code ?? '')) ?? []
+    const indexes = production?.indexesOf(pole) ?? []
     if (indexes.length === 0) {
         return null
     }
@@ -260,23 +283,25 @@ function stateOfPole(production, pole, {states, none}) {
     if (!production) {
         return {...none, border: null}
     }
-    const known = states[productionPole(production, pole)?.state]
+    const found = productionPole(production, pole)
+    const known = states[found?.state]
     // Lo que no casa va hueco, con el borde gris: un relleno gris claro se confundiría con «Pendiente».
-    return known ? {label: known.label, color: known.color, border: null} : {label: none.label, color: '#ffffff', border: none.border}
+    return known
+        ? {label: known.label, color: known.color, border: null, faded: found.faded === true}
+        : {label: none.label, color: '#ffffff', border: none.border, faded: found?.faded === true}
 }
 
-/** El vano de producción entre esos dos mismos códigos, seguidos: su estado; lo demás, gris a trazos. */
+/** El vano de producción entre esos dos mismos postes, seguidos: su estado; lo demás, gris a trazos. */
 function stateOfSpan(production, from, to, {states, none}) {
     if (!production) {
         return {color: none.color, dashed: false}
     }
-    const next = String(to.code ?? '')
-    for (const index of production.byCode.get(String(from.code ?? '')) ?? []) {
-        if (String(production.poles[index + 1]?.code ?? '') === next && production.poles[index + 1] !== undefined) {
-            const known = states[production.spanAt(index)?.state]
-            if (known) {
-                return {color: known.color, dashed: false}
-            }
+    const next = production.indexesOf(to)
+    for (const index of production.indexesOf(from)) {
+        const span = next.includes(index + 1) ? production.spanAt(index) : null
+        const known = states[span?.state]
+        if (known) {
+            return {color: known.color, dashed: false, faded: span.faded === true}
         }
     }
     return {color: none.border, dashed: true}
@@ -355,8 +380,25 @@ function sameNumber(one, other) {
  * @property {string} summary «12 vías · 873 de 2.400 postes situados»
  * @property {GeoMapTrack[]} tracks las vías, las que no tienen postes situados al final
  * @property {Array<{id, trackId, lat: number, lng: number, enabled: boolean, color: string, tooltip: string}>} accessPoints
- * @property {Array<{kind: 'line'|'pole'|'access', colors: string[], dashed?: boolean, border?: string, label: string}>} legend
+ * @property {GeoMapMark[]} marks
+ * @property {GeoMapLegendEntry[]} legend
  * @property {[[number, number], [number, number]]|null} bounds [[sur, oeste], [norte, este]] de todos los postes
+ *
+ * @typedef {{kind: 'line'|'pole'|'access'|'pin'|'square', colors: string[], dashed?: boolean, hollow?: boolean, border?: string, label: string}} GeoMapLegendEntry
+ *
+ * @typedef {object} GeoMapMark una marca sobre el mapa: un botón que abre su popup
+ * @property {string} id
+ * @property {number} lat
+ * @property {number} lng
+ * @property {'pin'|'square'} shape un aviso, siempre a la vista, o un equipo, que se ve con los postes
+ * @property {string} color
+ * @property {string} [ink] el de su texto
+ * @property {string} [text] lo que lleva escrito de cerca
+ * @property {boolean} [hollow] solo el borde
+ * @property {boolean} [faded] lo que no casa con lo que se busca
+ * @property {[number, number]} [offset] lo que se aparta de su punto, en px
+ * @property {string} tooltip
+ * @property {{title: string, note?: string|null, rows: Array<[string, string]>, links?: Array<{label: string, href: string}>}} popup
  *
  * @typedef {object} GeoMapTrack
  * @property {number} id
@@ -372,7 +414,7 @@ function sameNumber(one, other) {
  * @property {string|null} progressText por avance: su porcentaje, «Cargando…» o «Sin datos de obra»
  * @property {'loading'|'ready'|'error'|null} progressStatus
  * @property {string|null} productionMapHref
- * @property {Array<{color: string, dashed: boolean, points: Array<[number, number]>}>} segments
+ * @property {Array<{color: string, dashed: boolean, opacity: number, points: Array<[number, number]>}>} segments
  * @property {GeoMapPole[]} poles
  * @property {[[number, number], [number, number]]|null} bounds
  *

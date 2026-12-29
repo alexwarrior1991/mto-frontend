@@ -351,12 +351,18 @@ describe('lanzar y seguir', () => {
         await user.click(within(republisher).getByRole('button', {name: 'Republicar'}))
         expect(await screen.findByText('Trabajo encolado: Republicado de puntos de acceso a vía')).toBeInTheDocument()
 
+        await choose(user, republisher, 'Qué republicar', 'Vías')
+        expect(within(republisher).getByRole('combobox', {name: 'Solo la vía'})).toBeDisabled()
+        expect(within(republisher).getByRole('combobox', {name: 'Solo la vía'})).toHaveValue('')
+        await user.click(within(republisher).getByRole('button', {name: 'Republicar'}))
+        expect(await screen.findByText('Trabajo encolado: Republicado de vías')).toBeInTheDocument()
+
         await choose(user, republisher, 'Qué republicar', 'Todo')
         await user.click(within(republisher).getByRole('button', {name: 'Republicar'}))
         expect(await screen.findByText('Trabajo encolado: Republicado de todo')).toBeInTheDocument()
 
         expect(republished).toEqual(['?entity=profile&trackId=3', '?entity=disconnector&stationId=12', '?entity=track-access-point&trackId=3',
-            '?entity=all'])
+            '?entity=track', '?entity=all'])
     })
 
     it('un 429 se apunta como rechazado y dice cuándo volver a intentarlo; no hay nada que seguir', async () => {
