@@ -1,8 +1,8 @@
-import {Button, CloseButton, Group, Select, Stack, Text, TextInput, Title} from '@mantine/core'
-import {DateInput} from '@mantine/dates'
+import {Button, Group, Stack, Text, Title} from '@mantine/core'
 import {useDebouncedValue} from '@mantine/hooks'
 import {IconBan, IconCircleCheck, IconHistory, IconListCheck, IconPencil, IconPlus} from '@tabler/icons-react'
 import {useState} from 'react'
+import {useSearchParams} from 'react-router'
 import {endOfDayInstant} from '../../api/dates.js'
 import {assetRevisionsPath, canReactivate, isDisabledLocally, isSynchronizedAsset} from '../../api/maintenance/assets.js'
 import {ASSET_TYPE} from '../../api/maintenance/enums.js'
@@ -15,20 +15,23 @@ import {notifySuccess} from '../../ui/notifySuccess.js'
 import RevisionsModal from '../../ui/RevisionsModal.jsx'
 import RowActionButton from '../../ui/RowActionButton.jsx'
 import ServerDataTable from '../../ui/ServerDataTable.jsx'
-import TriStateFilter from '../../ui/TriStateFilter.jsx'
-import {DATE_FORMAT, parseTypedDate} from '../../ui/typedDates.js'
-import {ReferenceSelect} from '../infrastructure/ReferencePickers.jsx'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import AssetEditorModal from './AssetEditorModal.jsx'
+import AssetFilters from './AssetFilters.jsx'
 import AssetOrdersModal from './AssetOrdersModal.jsx'
+import {assetKindOf, assetSelectionParams, readAssetSelection} from './assetSelection.js'
 import {assetState, countText, describeAsset, kpRange} from './maintenanceTexts.js'
 import {MAINTENANCE_PAGE_SIZE, useAssetAction, useAssetList} from './useMaintenance.js'
 
 const SEARCH_DELAY_MS = 300
+const NO_DETAILS = {name: '', enabled: null, dueBy: null}
 
 /**
  * Los activos de catenaria (el port de AssetsView), paginados y filtrados en el servidor.
  *
+ * - Se buscan como se piensan (AssetFilters): qué es, de qué paquete y en qué vía. Eso viaja en la URL, así que al
+ *   volver de una orden se sigue donde se estaba. Una vía trae también lo que la une con otra (el aislador entre dos
+ *   vías sale en las dos): lo decide el servicio.
  * - Un tramo de vía se da de alta aquí y se modifica entero. Perfiles, seccionadores y aisladores
  *   llegan de mto-configuration, y aquí solo cambian su descripción y su intervalo preventivo.
  * - Desactivar es un DELETE (maintenance-delete) y reactivar, un PATCH con enabled=true
@@ -47,19 +50,20 @@ export default function AssetsPage({title}) {
     const canDelete = session.has(P.MAINTENANCE_DELETE)
     const names = useConfigurationNames({stations: true, tracks: true})
 
-    const [type, setType] = useState(null)
-    const [trackId, setTrackId] = useState(null)
-    const [stationId, setStationId] = useState(null)
-    const [packageId, setPackageId] = useState(null)
-    const [enabled, setEnabled] = useState(null)
-    const [name, setName] = useState('')
-    const [debouncedName] = useDebouncedValue(name, SEARCH_DELAY_MS)
-    const [dueBy, setDueBy] = useState(null)
+    const [params, setParams] = useSearchParams()
+    const selection = readAssetSelection(params)
+    // flushSync: lo elegido se aplica en el acto. Si no, un segundo clic mientras la tabla se repinta partiría de lo de antes
+    // y se perdería lo primero.
+    const select = (changes) => setParams(assetSelectionParams({...selection, ...changes}), {replace: true, flushSync: true})
+    const [details, setDetails] = useState(NO_DETAILS)
+    const [debouncedName] = useDebouncedValue(details.name, SEARCH_DELAY_MS)
     const [sort, setSort] = useState(null)
     const filters = {
-        type, trackId, stationId, executionPackageId: packageId, enabled, name: debouncedName.trim(),
-        preventiveDueBefore: dueBy ? endOfDayInstant(dueBy) : null,
+        type: selection.type, trackId: selection.trackId, stationId: selection.stationId, executionPackageId: selection.packageId,
+        enabled: details.enabled, name: debouncedName.trim(),
+        preventiveDueBefore: details.dueBy ? endOfDayInstant(details.dueBy) : null,
     }
+    const kind = assetKindOf(selection.type)
     // La página vuelve a la primera en cuanto cambia lo que se pide.
     const listKey = JSON.stringify([filters, sort])
     const [paging, setPaging] = useState({key: listKey, page: 1})
@@ -123,27 +127,20 @@ export default function AssetsPage({title}) {
     return (
         <Stack>
             <Title order={2}>{title}</Title>
-            <Group align="flex-end" gap="sm">
-                <Select label="Tipo" placeholder="Todos" clearable w={200} data={ASSET_TYPE.selectable()} value={type} onChange={setType}/>
-                <ReferenceSelect label="Vía" placeholder="Todas" w={220} options={names.trackOptions} value={trackId} onChange={setTrackId}/>
-                <ReferenceSelect label="Estación" placeholder="Todas" w={220} options={names.stationOptions} value={stationId}
-                                 onChange={setStationId}/>
-                <ReferenceSelect label="Paquete" placeholder="Todos" w={220} options={names.packageOptions} value={packageId}
-                                 onChange={setPackageId}/>
-                <TriStateFilter label="Estado" labels={['Todos', 'Activos', 'Desactivados']} value={enabled} onChange={setEnabled}/>
-                <TextInput label="Nombre" placeholder="12-2.27, HSA-NS5…" w={200} value={name} onChange={(event) => setName(event.currentTarget.value)}
-                           rightSection={name ? <CloseButton size="sm" aria-label="Borrar el nombre" onClick={() => setName('')}/> : null}/>
-                <DateInput label="Preventivo vence hasta" clearable w={190} valueFormat={DATE_FORMAT} dateParser={parseTypedDate}
-                           placeholder="DD/MM/AAAA" value={dueBy} onChange={setDueBy}/>
-            </Group>
+            <AssetFilters names={names} selection={selection} onSelect={select} details={details}
+                          onDetails={(changes) => setDetails((current) => ({...current, ...changes}))}
+                          onClear={filtering ? () => {
+                              setParams({}, {replace: true})
+                              setDetails(NO_DETAILS)
+                          } : null}/>
             <Group justify="space-between" align="flex-end">
-                <Text size="sm" c="dimmed" aria-live="polite">{list.data ? countText(list.data.totalElements, 'activo', 'activos') : ''}</Text>
+                <Text size="sm" c="dimmed" aria-live="polite">{list.data ? countText(list.data.totalElements, kind.one, kind.many) : ''}</Text>
                 {canWrite && names.readsConfiguration && (
                     <Button leftSection={<IconPlus size={16}/>} onClick={() => setEditing({asset: null})}>Nuevo tramo</Button>
                 )}
             </Group>
             <ServerDataTable ariaLabel={title} columns={columns} rows={list.data?.content ?? []} loading={list.isPending}
-                             emptyText={emptyText(list, filtering)} sort={sort} onSortChange={setSort} page={page}
+                             emptyText={emptyText(list, filtering, kind)} sort={sort} onSortChange={setSort} page={page}
                              pageSize={MAINTENANCE_PAGE_SIZE} totalElements={list.data?.totalElements ?? 0}
                              onPageChange={(next) => setPaging({key: listKey, page: next})} rowActions={actions} minWidth={1280}/>
             {editing && <AssetEditorModal asset={editing.asset} names={names} onClose={() => setEditing(null)}/>}
@@ -168,9 +165,9 @@ function disableWarning(asset) {
     return `Deja de admitir trabajo nuevo; las órdenes que tiene no cambian.${survives} Se puede reactivar.`
 }
 
-function emptyText(list, filtering) {
+function emptyText(list, filtering, kind) {
     if (list.isError) {
         return 'No se ha podido leer la lista.'
     }
-    return filtering ? 'Ningún activo coincide con los filtros.' : 'No hay activos.'
+    return filtering ? `Ningún ${kind.one} coincide con los filtros.` : 'No hay activos.'
 }

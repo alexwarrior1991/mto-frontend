@@ -311,7 +311,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `ReasonModal` para cancelar), `OrderEditorModal` y las pestañas en `LazyTabs`: `OrderTasksPanel`
     (con `TaskEditorModal` y `GenerateTasksModal`), `OrderMaterialsPanel` (con `MaterialUsageModal`),
     `OrderDefectsPanel`, `OrderInspectionsPanel` y los estados en `StatusHistoryTable`;
-  - `AssetsPage`, con `AssetEditorModal` y `AssetOrdersModal`;
+  - `AssetsPage`, con `AssetFilters`, `assetSelection.js` (lo que se busca y viaja en la URL), `AssetEditorModal` y
+    `AssetOrdersModal`;
   - `ShiftsPage` y `ShiftDetailPage`, con `ShiftEditorModal`, `ShiftTransitionModal`,
     `AssignTasksModal`, `ShiftTasksPanel`, `ShiftProfilesPanel` y `ShiftReportPanel` (el parte);
     `CompleteTaskModal` (completar una tarea con sus defectos en línea y el material gastado) y
@@ -940,6 +941,15 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   intervalo del preventivo. `enabledAtSource` y `disabledLocally` son dos voces y el estado dice
   quién lo desactivó. Cualquier activo se desactiva aquí (`DELETE`, con `maintenance-delete` y
   confirmación), y solo se reactiva lo que se desactivó aquí con el origen activo (`canReactivate`).
+- **Un activo se busca por su tipo, su paquete y su vía, en ese orden** (`AssetFilters`, `assetSelection.js`), todo en el
+  servicio. Arriba, el tipo a un toque (todos, perfiles, aisladores de sección, seccionadores y tramos de vía; un tipo de
+  activo nuevo se añade a `ASSET_KINDS`); después «Paquete» y, entre lo de ese paquete, «Vía» y «Estación», que hasta
+  elegirlo no se pueden usar («Elige antes el paquete»: «TRACK 1» existe en casi todos). Cambiar de paquete las conserva si
+  el nuevo las tiene y las vacía si no. Un perfil no lleva estación en `mto-maintenance`, así que con ellos ese filtro no
+  sale ni viaja. Las cuatro cosas viajan en la URL (`?type=PROFILE&executionPackageId=4&trackId=7`), para volver a lo mismo
+  desde una orden y al saltar al backoffice; lo demás (nombre, estado, preventivo) no. «Quitar filtros» sale solo si hay
+  alguno. Una vía trae también lo que la une con otra (un aislador entre dos vías sale en las dos): lo decide el servicio
+  (`trackId` de `GET /assets`).
 - **Los nombres de otros servicios se piden a su servicio** (`useConfigurationNames.js` y `useMaintenanceNames.js`): vías,
   estaciones y paquetes a `mto-configuration`, almacenes y proyectos a `mto-stock`, con el token de
   la persona. Sin `config-read` o sin `stock-read` no se llama (respondería 403) y se pinta `#id`. Un
