@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test'
 import process from 'node:process'
-import {apiAs, createRealmUser, deleteRealmUsers} from './api.js'
+import {apiAs, catalogueEntry, createRealmUser, deleteRealmUsers} from './api.js'
 import {signIn} from './keycloak.js'
 
 /**
@@ -100,13 +100,6 @@ async function searchAndChoose(page, container, label, text) {
     await field.click()
     await field.fill(text)
     await page.getByRole('option', {name: text}).first().click()
-}
-
-/** La entrada de un catálogo con ese código: la de una pasada anterior o, la primera vez, una nueva. */
-async function catalogueEntry(api, catalogue, code, description) {
-    const entries = await api.get(`/api/configuration/${catalogue}`)
-    return entries.find((entry) => entry.code === code)
-        ?? api.post(`/api/configuration/${catalogue}`, {code, description, enabled: true})
 }
 
 const created = {people: [], units: [], profiles: [], rigidProfiles: [], tramProfiles: [], users: []}

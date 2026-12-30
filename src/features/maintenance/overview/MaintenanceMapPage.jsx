@@ -11,6 +11,7 @@ import MaintenanceGeoMap from './MaintenanceGeoMap.jsx'
 import {MapFilters, MapScope} from './MapFilters.jsx'
 import './overview.css'
 import {Downloads} from './OverviewControls.jsx'
+import {namedMap} from './overviewNames.js'
 import {ALL_PACKAGES, GEO_VIEW, hasFilters, mapFilter, mapParams, readMapSelection, TRACKS_VIEW} from './overviewSelection.js'
 import {periodText, trackOfPackage} from './overviewTexts.js'
 import TrackRibbons from './TrackRibbons.jsx'
@@ -34,7 +35,7 @@ export default function MaintenanceMapPage({title, config}) {
     const filter = mapFilter(selection)
     const map = useMaintenanceMap(filter, selection.packageId !== null)
     const select = (change) => setParams(mapParams({...selection, ...change}), {flushSync: true})
-    const data = map.data
+    const data = useMemo(() => map.data && namedMap(map.data, names), [map.data, names])
 
     return (
         <Stack gap="md">

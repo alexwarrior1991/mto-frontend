@@ -3477,6 +3477,13 @@ function serveOverview({onDashboard = () => HttpResponse.json(dashboard()), onMa
     return {requests, asked: (path) => requests.filter((url) => url.pathname === path)}
 }
 
+/** Lo mismo que responde mantenimiento, sin los nombres de Infraestructura: no le han llegado todavía. */
+function withoutNames(response) {
+    const unnamed = JSON.parse(JSON.stringify(response, (key, value) => (['executionPackageName', 'trackName'].includes(key) ? null : value)))
+    unnamed.tracks?.forEach((track) => track.stations.forEach((station) => Object.assign(station, {name: null, fullName: null})))
+    return unnamed
+}
+
 describe('el panel de mantenimiento', () => {
     const DASHBOARD = `${BASE}/reports/dashboard`
     const tile = (name) => screen.getByRole('group', {name})
@@ -3583,6 +3590,24 @@ describe('el panel de mantenimiento', () => {
         expect(datesOf({period: 'LAST_12_MONTHS'}, today)).toEqual({from: '2025-04-01', to: '2026-03-31'})
         expect(datesOf(readPeriod(new URLSearchParams('period=NEVER')), today)).toEqual({from: '2026-01-01', to: '2026-03-31'})
         expect(readPeriod(new URLSearchParams('period=LAST_YEAR&from=2026-02-01'))).toEqual({period: 'CUSTOM', from: '2026-02-01', to: null})
+    })
+
+    it('si mantenimiento no sabe un nombre se dice el de Infraestructura; sin poder leerla, el id', async () => {
+        serveOverview({onDashboard: () => HttpResponse.json(withoutNames(dashboard()))})
+        const everything = renderRoute('/mantenimiento/panel', {session: loginAs('mantenimiento.lector')})
+        await screen.findByRole('list', {name: 'Avance por paquete'})
+        await waitFor(() => expect(barsOf('Avance por paquete')).toEqual(['PAQ NORTE60 %', 'PAQ SUR12 %']))
+        expect(barsOf('Vías con más defectos abiertos')).toEqual(['PAQ NORTE · VIA 15', 'PAQ NORTE · Sin vía2'])
+        everything.unmount()
+
+        const onePackage = renderRoute('/mantenimiento/panel?executionPackageId=3', {session: loginAs('mantenimiento.lector')})
+        await screen.findByRole('list', {name: 'Avance por vía'})
+        await waitFor(() => expect(barsOf('Avance por vía')).toEqual(['VIA 180 %', 'VIA 220 %']))
+        onePackage.unmount()
+
+        renderRoute('/mantenimiento/panel', {session: sessionWith([P.MAINTENANCE_READ])})
+        await screen.findByRole('list', {name: 'Avance por paquete'})
+        expect(barsOf('Avance por paquete')).toEqual(['Paquete #360 %', 'Paquete #512 %'])
     })
 })
 
@@ -3713,6 +3738,24 @@ describe('el mapa de mantenimiento', () => {
         svg = await drawing()
         expect(svg.querySelectorAll('[data-kind="pole"]')).toHaveLength(12)
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('si mantenimiento no sabe un nombre se dice el de Infraestructura; sin poder leerla, el id', async () => {
+        serveOverview({onMap: () => HttpResponse.json(withoutNames(maintenanceMap()))})
+        const {user, unmount} = renderRoute('/mantenimiento/mapa?executionPackageId=3', {session: loginAs('mantenimiento.lector')})
+        const ribbonsOf = (list) => within(list).getAllByRole('img').map((ribbon) => ribbon.getAttribute('aria-label').split(':')[0])
+        const ribbons = await screen.findByRole('list', {name: 'Vías'})
+        await waitFor(() => expect(ribbonsOf(ribbons)).toEqual(['PAQ NORTE · VIA 1', 'PAQ NORTE · VIA 2']))
+        expect(screen.getByRole('heading', {name: 'PAQ NORTE · VIA 1'})).toBeInTheDocument()
+        expect(await drawing()).toHaveTextContent('Sants')
+        expect(screen.queryByText(/#\d/)).not.toBeInTheDocument()
+        await choose(user, document.body, 'Buscar un poste o un defecto', '14-1 · PAQ NORTE · VIA 2')
+        expect(screen.getByRole('heading', {name: 'PAQ NORTE · VIA 2'})).toBeInTheDocument()
+        unmount()
+
+        renderRoute('/mantenimiento/mapa', {session: sessionWith([P.MAINTENANCE_READ])})
+        expect(ribbonsOf(await screen.findByRole('list', {name: 'Vías'}))).toEqual(['Paquete #3 · Vía #12', 'Paquete #3 · Vía #14'])
+        expect(await screen.findByRole('group', {name: /^Esquema de la vía/})).toHaveTextContent('#4')
     })
 
     it('en el cartográfico, los mismos estados y defectos sobre los postes con coordenadas, con sus enlaces', async () => {

@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {apiAs, createRealmUser, deleteRealmUsers} from './api.js'
+import {apiAs, catalogueEntry, createRealmUser, deleteRealmUsers} from './api.js'
 import {signIn} from './keycloak.js'
 
 /**
@@ -16,6 +16,9 @@ import {signIn} from './keycloak.js'
  * - la orden completada, con sus estados y su historial;
  * - el informe de avance de la vía, consultado y descargado;
  * - y el tramo desactivado al final.
+ *
+ * Aparte, el panel y el mapa de esa vía, con un poste de usar y tirar puesto por la API: el paquete y la vía salen por su
+ * nombre en las dos aplicaciones, y también en lo que responde mantenimiento, que es lo que se imprime en el PDF y en el Excel.
  *
  * La orden y el turno se quedan, terminados: en mto-maintenance no se borran. El equipo, sus personas y su
  * vehículo se desactivan o se retiran al acabar, y el usuario de su jefe (de usar y tirar, que nunca entra: el
@@ -36,6 +39,9 @@ const TRACK = `${TRACK_NAME} (${PACKAGE_NAME})`
 const SHORT = SUFFIX.slice(-6)
 const MAINTENANCE_DEPARTMENT = '0195b000-0000-7000-8000-000000000002'
 const TEAM = {code: `E2E-Q${SHORT}`, name: `Brigada e2e ${SHORT}`}
+
+// La primera visita al backoffice pasa por Keycloak y crea la sesión de Vaadin.
+const FIRST_VISIT = {timeout: 60_000}
 
 /** Por el menú y no con goto: recargar la página es volver a entrar por el SSO. */
 async function openFromMenu(page, name) {
@@ -294,6 +300,46 @@ test.describe('con su propia vía', () => {
         await page.getByRole('button', {name: `Desactivar ${SECTION_LABEL}`}).click()
         await page.getByRole('dialog', {name: `Desactivar ${SECTION_LABEL}`}).getByRole('button', {name: 'Desactivar'}).click()
         await expect(page.getByText(`Desactivado ${SECTION_LABEL}`)).toBeVisible()
+    })
+
+    test('el panel y el mapa dicen el paquete y la vía por su nombre, en las dos aplicaciones', async ({page, context, playwright}) => {
+        test.setTimeout(150_000)
+        const named = `${PACKAGE_NAME} · ${TRACK_NAME}`
+        const configuration = await apiAs(playwright, 'config.responsable')
+        const maintenance = await apiAs(playwright, 'mantenimiento.lector')
+        let profile = null
+        try {
+            const status = await catalogueEntry(configuration, 'profile-statuses', 'E2E-OK', 'Estado de las pruebas e2e')
+            profile = await configuration.post('/api/configuration/profiles', {
+                profileId: `E2E-M-${SUFFIX}`, kp: '100.000', trackId: created.track.id, profileStatus: {id: status.id, code: status.code},
+            })
+            // El poste y los nombres llegan a mantenimiento por evento, cada uno por el suyo.
+            await expect.poll(async () => (await maintenance.get(`/api/maintenance/reports/map?trackId=${created.track.id}`)).tracks
+                .map((track) => [track.executionPackageName, track.trackName, track.poles.length]), {timeout: 60_000})
+                .toEqual([[PACKAGE_NAME, TRACK_NAME, 1]])
+
+            await page.goto(`/mantenimiento/mapa?executionPackageId=${created.package.id}`)
+            await signIn(page, 'mantenimiento.lector')
+            await expect(page.getByRole('heading', {name: 'Mapa de mantenimiento', level: 2})).toBeVisible()
+            await expect(page.getByRole('list', {name: 'Vías'}).getByRole('button', {name: `Ver ${named}`})).toBeVisible()
+            await expect(page.getByRole('heading', {name: named, level: 3})).toBeVisible()
+
+            await page.goto(`/mantenimiento/panel?executionPackageId=${created.package.id}`)
+            await expect(page.getByRole('list', {name: 'Avance por vía'})).toContainText(TRACK_NAME)
+
+            const [backoffice] = await Promise.all([
+                context.waitForEvent('page'),
+                page.getByRole('link', {name: 'Abrir en el backoffice'}).click(),
+            ])
+            await expect(backoffice.getByRole('region', {name: 'Avance por via'})).toContainText(TRACK_NAME, FIRST_VISIT)
+            await backoffice.close()
+        } finally {
+            if (profile) {
+                await configuration.delete(`/api/configuration/profiles/${profile.id}`).catch(() => undefined)
+            }
+            await maintenance.dispose()
+            await configuration.dispose()
+        }
     })
 })
 
