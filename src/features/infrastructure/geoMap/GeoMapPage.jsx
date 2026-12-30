@@ -22,6 +22,7 @@ import {ReferenceSelect, ReferencesMultiSelect} from '../ReferencePickers.jsx'
 import {useReferenceCatalog} from '../useMasters.js'
 import GeoMap from './GeoMap.jsx'
 import {buildGeoMapModel, COLOR_BY_PROGRESS, COLOR_BY_TRACK, PROGRESS_READY} from './geoMapModel.js'
+import {NO_COORDINATES_NOTICE} from './geoMapNotices.js'
 import {useGeoMap, useTrackProgressMaps} from './useGeoMap.js'
 
 const PACKAGE_PARAM = 'executionPackageId'
@@ -30,10 +31,6 @@ const COLOR_PARAM = 'color'
 
 /** Por qué no se ofrece el KML: lo dice el botón, deshabilitado. */
 export const NO_KML_HINT = 'Sin postes con coordenadas: no hay nada que descargar'
-
-/** El mensaje de una selección sin ningún poste con coordenadas. */
-export const NO_COORDINATES_NOTICE = 'Ningún poste de esta selección tiene coordenadas todavía. Se ponen en Infraestructura > Perfiles '
-    + '(latitud y longitud) o al importar el maestro.'
 
 /**
  * Los estados de obra con su nombre y su color: los del mapa de producción (MAP_STATE y el trazo de

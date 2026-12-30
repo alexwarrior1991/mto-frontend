@@ -403,7 +403,7 @@ function cellsOf(profile, rows) {
  * @param {object} schematic la proyección normalizada
  * @param {{sideOf?: Function}} [options] de qué lado va cada poste: sideOf, abajo todos, mientras el maestro no lo diga
  */
-export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
+export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf, labelRoom = 0} = {}) {
     const {profiles, sectionInsulators: insulators, trackName} = schematic
     const sides = profiles.map(sideOfPole)
     const count = {top: sides.filter((side) => side === 'top').length, bottom: sides.filter((side) => side === 'bottom').length}
@@ -414,7 +414,7 @@ export function schematicLayout(schematic, {sideOf: sideOfPole = sideOf} = {}) {
     const places = insulators.map((mark) => insulatorPlace(mark, trackName, profiles))
     const lines = insulators.map((mark, k) => insulatorLines(mark, trackName, Boolean(places[k].slot.outside)))
     const labelLines = Math.max(0, ...lines.map((rows) => rows.length))
-    const labelWidths = lines.map((rows) => Math.max(...rows.map((line) => textWidth(line.text, LABEL_FONT))) + GAP)
+    const labelWidths = lines.map((rows) => Math.max(...rows.map((line) => textWidth(line.text, LABEL_FONT))) + GAP + labelRoom)
 
     // Lo que hay a cada lado de la vía, de dentro hacia fuera, como distancias a su eje.
     const geometry = {}

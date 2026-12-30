@@ -138,6 +138,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     el defecto y la orden correctiva que generan), `maintenance/defects.js` (los defectos y sus
     transiciones: vincular a una orden, resolver, cerrar y descartar) y `maintenance/reports.js` (el
     parte de un turno, el avance y el mes, en JSON y como fichero);
+  - `maintenance/overview.js` (el panel y el mapa de mantenimiento, `getDashboard` y `getMaintenanceMap`, y sus ficheros), con
+    `CHECK_STATE`, `DEFECT_AGE` y `DEFECT_SITUATION` en `enums.js`;
   - `maintenance/operations.js` (las operaciones de fondo que deja un `Prefer: respond-async`:
     `GENERATION_PREFER`, `getOperation` por su id, `OPERATION_STATUS` tolerante, `isFinishedOperation` y
     `operationError`, su error como el de la llamada síncrona; `startTaskGeneration`, en `tasks.js`,
@@ -249,8 +251,9 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     ficha fuera del dibujo);
   - `geoMap/`, el mapa cartográfico de la catenaria (`infraestructura/mapa`): `geoMapModel.js` (las cuentas puras: de
     la respuesta del servicio y del avance al modelo de dibujo, plano y sin importar nada), `geoMapLeaflet.js` (el
-    núcleo del dibujo sobre Leaflet, sin React ni Mantine: `createGeoMap(contenedor, opciones)`) y `geoMap.css`, los
-    tres copiables tal cual a un proyecto sin React (el backoffice los copia); y encima, `GeoMap.jsx` (monta el núcleo
+    núcleo del dibujo sobre Leaflet, sin React ni Mantine: `createGeoMap(contenedor, opciones)`), `geoMapMaintenance.js` (el
+    mantenimiento sobre ese mapa) y `geoMap.css`, los
+    cuatro copiables tal cual a un proyecto sin React (el backoffice los copia); y encima, `GeoMap.jsx` (monta el núcleo
     en una `ref`), `GeoMapPage.jsx` (los controles, la lista de vías y las consultas) y `useGeoMap.js` (la clave
     `['configuration', 'tracks', 'map', selección]` y el avance de cada vía, de cuatro en cuatro);
   - `masterResources.js`, `references.js` (nombres de las referencias y `#id`), `formValues.js` (de
@@ -324,6 +327,12 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     lectura), `TaskTypesPage` (con `TaskEquipmentModal`, el equipo que exige un tipo) e
     `InspectionTemplatesPage` (con `InspectionTemplateVersionModal`, la versión nueva con su lista de
     puntos, e `InspectionTemplateRenameModal`);
+  - `overview/`, el panel y el mapa (el port de `ui/maintenance/overview`): `MaintenanceDashboardPage` con sus gráficas
+    (`charts.jsx`, y sus cuentas, `overviewCharts.js`); `MaintenanceMapPage` con `MapFilters`, `TrackRibbons` (la cinta de cada
+    vía), `TrackStretch` (el trozo dibujado con el `SchematicSvg` de Infraestructura) y `AssetDetails`, y `MaintenanceGeoMap`
+    (el cartográfico, con el núcleo de `geoMap/`); las cuentas del mapa, `trackStretch.js`; lo que viaja en la URL,
+    `overviewSelection.js` y `overviewPeriod.js`; los colores, `overviewColors.js`, y `overview.css`, que el backoffice copia
+    tal cual;
   - `MaintenancePickers.jsx` (los activos buscados en el servidor, los equipos, los tipos de tarea y la persona
     de una orden, `AssignedUserField`),
     `useMaintenance.js` (las claves `['maintenance', …]`,
@@ -968,6 +977,36 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
   llega como fracción y solo se pinta como porcentaje; aquí no se suma nada. El parte de un turno
   trae debajo de las tareas las inspecciones registradas en él, con su recuento del servicio, y
   guardar una inspección lo relee.
+- **El panel de mantenimiento pinta las cifras de `mto-maintenance`, y aquí no se suma nada** (`mantenimiento/panel`, «Panel»,
+  con `maintenance-read`; `GET /reports/dashboard`).
+  - Se mira toda la obra, un paquete o una vía («Global», «Por paquete», «Por vía»: pasar a uno elige el primero) en un
+    periodo: por defecto este año, uno de los de siempre o dos días a medida. Lo elegido viaja en la URL
+    (`?executionPackageId=4&trackId=7&period=LAST_YEAR`, o `from` y `to`), igual en las dos aplicaciones: uno con nombre viaja por
+    su nombre, para que el enlace de «este mes» siga siendo el de este mes, y sus días se calculan en la zona del navegador.
+  - Seis cifras (avance, km revisados, defectos abiertos, críticos abiertos con el más antiguo, defectos resueltos y tiempo en
+    resolver) y siete gráficas: el avance por paquete o por vía, por tipo de activo, los defectos por mes, por gravedad y por
+    antigüedad, y las vías con más abiertos. Un paquete lleva a sus vías y una vía, a su mapa, con el mismo periodo.
+  - Las gráficas son HTML, CSS y SVG de React, sin ninguna librería: cada cifra va escrita al lado de su marca, el detalle al
+    pasar por encima, y los colores (`overviewColors.js`: los de sus informes en `mto-maintenance` y los del backoffice)
+    distinguen a quien no distingue los colores y **nunca van solos ni son el color de un texto**.
+- **El mapa de mantenimiento dibuja cada vía con lo que tiene revisado y sus defectos** (`mantenimiento/mapa`, «Mapa»;
+  `GET /reports/map`). Dónde va cada cosa (`position`, sobre los postes de su vía en su orden) lo dice el servicio.
+  - Arriba, una cinta por vía, un trozo por poste del color de su estado y encima sus defectos: llenos los abiertos y huecos los
+    resueltos, del color de su gravedad. Pulsar una lleva allí el dibujo de abajo.
+  - Abajo, un trozo de doce postes **con el dibujo del esquema de vía**: sus ménsulas, su hilo, sus seccionadores, sus aisladores
+    y sus estaciones. Es el mismo `SchematicSvg`, con su `overlay`: qué color lleva cada cosa, si se atenúa y su marca. El
+    esquema se pide a `mto-configuration` (con `config-read`); sin él, o si falla, el dibujo sale igual con lo que sabe
+    mantenimiento, sin aviso. Se abre por el defecto abierto más grave de los que casan. Pulsar algo cuenta debajo cómo va, cuándo
+    se revisó, cuándo toca y sus defectos con sus enlaces. Lo que no se sabe dónde va se dice aparte.
+  - **Los filtros no quitan nada**: estación, tipo de activo, estado, defectos, gravedad y KP viajan al servicio y en la URL, y lo
+    que no casa (`matches: false`) se atenúa. Sin paquete en la URL se abre por el primero; «Todos los paquetes» se elige
+    (`executionPackageId=all`).
+  - «Cartográfico» (`view=geo`) pinta lo mismo sobre el mapa de Infraestructura: `geoMap/geoMapMaintenance.js` pasa la respuesta a
+    las opciones de `buildGeoMapModel`, con los equipos y los defectos como marcas (`marks`). Es parte del núcleo: el backoffice
+    lo copia tal cual, como los otros tres ficheros.
+  - Los dos se descargan en PDF, para imprimir, y en Excel, con sus gráficas, tal como se ven (la misma consulta con `format`); el
+    fichero lo hace `mto-maintenance` y va en inglés, como los demás informes. Los nombres de paquetes, vías y estaciones y el
+    orden de los postes son los que guarda mantenimiento: una instalación de antes los recibe republicando «Todo» una vez.
 - **Una tarea abierta se quita del turno y vuelve a su orden** (`ShiftTasksPanel`, «Quitar del
   turno»: `POST /shifts/{id}/tasks/{taskId}/unassign`, con `maintenance-write` como asignar). Se ofrece
   con el turno planificado o en curso (`isOpenShift`), sin confirmación porque se deshace asignándola

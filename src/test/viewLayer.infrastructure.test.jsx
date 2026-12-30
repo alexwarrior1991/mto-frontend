@@ -7,7 +7,8 @@ import {labelSpot} from '../features/infrastructure/geoMap/geoMapLeaflet.js'
 import {
     ACCESS_POINT_COLOR, boundsOf, buildGeoMapModel, DISABLED_OPACITY, groupThousands, TRACK_PALETTE, trackColor,
 } from '../features/infrastructure/geoMap/geoMapModel.js'
-import {NO_COORDINATES_NOTICE, NO_KML_HINT} from '../features/infrastructure/geoMap/GeoMapPage.jsx'
+import {NO_KML_HINT} from '../features/infrastructure/geoMap/GeoMapPage.jsx'
+import {NO_COORDINATES_NOTICE} from '../features/infrastructure/geoMap/geoMapNotices.js'
 import {limitConcurrency, MAX_PROGRESS_REQUESTS} from '../features/infrastructure/geoMap/useGeoMap.js'
 import {MASTER_HISTORY} from '../features/infrastructure/masterHistory.js'
 import {deleteWarning, MASTERS} from '../features/infrastructure/masterResources.js'
@@ -2532,7 +2533,7 @@ describe('el mapa cartográfico de la catenaria', () => {
 
             // La línea une cada poste con el anterior solo si lo dice joinsPrevious: aquí, un tramo de tres y un poste suelto.
             const [first] = model.tracks
-            expect(first.segments).toEqual([{color: TRACK_PALETTE[0], dashed: false, points: [[41.1608, -8.6285], [41.1604, -8.6283], [41.1596, -8.6279]]}])
+            expect(first.segments).toEqual([{color: TRACK_PALETTE[0], dashed: false, opacity: 1, points: [[41.1608, -8.6285], [41.1604, -8.6283], [41.1596, -8.6279]]}])
             expect(model.tracks[1].segments[0].points).toHaveLength(3)
 
             // Cada poste, con su tooltip y su popup ya compuestos.
@@ -2600,14 +2601,14 @@ describe('el mapa cartográfico de la catenaria', () => {
             expect(first.poles[3].popup.rows.at(-1)).toEqual(['Estado de obra', 'Sin datos de obra'])
             // P-01–P-02 es el vano 0 de producción (hecho). P-02–P-04 no son seguidos allí: no casa, gris a trazos.
             expect(first.segments).toEqual([
-                {color: '#2b8a3e', dashed: false, points: [[41.1608, -8.6285], [41.1604, -8.6283]]},
-                {color: '#868e96', dashed: true, points: [[41.1604, -8.6283], [41.1596, -8.6279]]},
+                {color: '#2b8a3e', dashed: false, opacity: 1, points: [[41.1608, -8.6285], [41.1604, -8.6283]]},
+                {color: '#868e96', dashed: true, opacity: 1, points: [[41.1604, -8.6283], [41.1596, -8.6279]]},
             ])
             expect(first).toMatchObject({progressText: '47.31 %', progressStatus: 'ready', color: '#e67700'})
 
             // La que falló se queda en gris y lo dice su fila; la que no tiene postes no pide nada.
             expect(second).toMatchObject({progressText: 'Sin datos de obra', progressStatus: 'error', color: '#ced4da'})
-            expect(second.segments).toEqual([{color: '#ced4da', dashed: false, points: [[41.1708, -8.6385], [41.1704, -8.6383], [41.17, -8.6381]]}])
+            expect(second.segments).toEqual([{color: '#ced4da', dashed: false, opacity: 1, points: [[41.1708, -8.6385], [41.1704, -8.6383], [41.17, -8.6381]]}])
             expect(second.poles.every((item) => item.color === '#ced4da' && item.border === '#ffffff')).toBe(true)
             expect(model.tracks[2]).toMatchObject({progressText: null, progressStatus: null})
             expect(model.legend.map((entry) => [entry.label, entry.colors[0], entry.dashed ?? null])).toEqual([
@@ -2622,14 +2623,14 @@ describe('el mapa cartográfico de la catenaria', () => {
 
             const loading = buildGeoMapModel(response, options).tracks[0]
             expect(loading).toMatchObject({progressText: 'Cargando…', progressStatus: 'loading', color: '#ced4da'})
-            expect(loading.segments).toEqual([{color: '#ced4da', dashed: false, points: [[1, 1], [1.001, 1], [1.002, 1], [1.003, 1]]}])
+            expect(loading.segments).toEqual([{color: '#ced4da', dashed: false, opacity: 1, points: [[1, 1], [1.001, 1], [1.002, 1], [1.003, 1]]}])
             expect(loading.poles[0].popup.rows.at(-1)).toEqual(['Estado de obra', 'Cargando…'])
 
             const ready = buildGeoMapModel(response, {...options,
                 progress: {4: {status: 'ready', map: production(['A', 'B', 'C', 'D'], ['DONE', 'DONE', 'DONE', null], ['DONE', 'DONE', null], 1)}}}).tracks[0]
             expect(ready.segments).toEqual([
-                {color: '#2b8a3e', dashed: false, points: [[1, 1], [1.001, 1], [1.002, 1]]},
-                {color: '#868e96', dashed: true, points: [[1.002, 1], [1.003, 1]]},
+                {color: '#2b8a3e', dashed: false, opacity: 1, points: [[1, 1], [1.001, 1], [1.002, 1]]},
+                {color: '#868e96', dashed: true, opacity: 1, points: [[1.002, 1], [1.003, 1]]},
             ])
             // Un poste de producción sin estado (nada que hacer) tampoco casa.
             expect(ready.poles[3]).toMatchObject({color: '#ffffff', border: '#868e96'})

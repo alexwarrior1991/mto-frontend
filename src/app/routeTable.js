@@ -67,6 +67,8 @@ export const ROUTES = Object.freeze([
 
     {path: 'mantenimiento', title: 'Órdenes', page: 'maintenanceOrders', requires: MAINTENANCE, menu: {group: 'mantenimiento', order: 60, icon: 'maintenance'}},
     {path: 'mantenimiento/ordenes/:orderId', title: 'Orden', page: 'maintenanceOrder', requires: MAINTENANCE},
+    {path: 'mantenimiento/panel', title: 'Panel de mantenimiento', page: 'maintenanceDashboard', requires: MAINTENANCE, menu: {group: 'mantenimiento', order: 60.1, icon: 'dashboard', label: 'Panel'}},
+    {path: 'mantenimiento/mapa', title: 'Mapa de mantenimiento', page: 'maintenanceMap', requires: MAINTENANCE, menu: {group: 'mantenimiento', order: 60.2, icon: 'maintenanceMap', label: 'Mapa'}},
     {path: 'mantenimiento/activos', title: 'Activos', page: 'maintenanceAssets', requires: MAINTENANCE, menu: {group: 'mantenimiento', order: 61, icon: 'assets'}},
     {path: 'mantenimiento/turnos', title: 'Turnos', page: 'maintenanceShifts', requires: MAINTENANCE, menu: {group: 'mantenimiento', order: 62, icon: 'shifts'}},
     {path: 'mantenimiento/turnos/:shiftId', title: 'Turno', page: 'maintenanceShift', requires: MAINTENANCE},

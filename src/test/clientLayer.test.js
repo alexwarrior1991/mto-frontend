@@ -157,6 +157,7 @@ import {
 } from '../api/maintenance/defects.js'
 import {
     ASSET_TYPE,
+    DEFECT_SEVERITY,
     DRIVE_TYPE,
     GENERATION_OUTCOME,
     isOpenTask,
@@ -207,6 +208,7 @@ import {
     transitionOrder,
     transitionRequest,
 } from '../api/maintenance/orders.js'
+import {downloadDashboard, downloadMaintenanceMap, getDashboard, getMaintenanceMap} from '../api/maintenance/overview.js'
 import {
     downloadMonthlyReport,
     downloadProgressReport,
@@ -2144,7 +2146,8 @@ describe('configuration/jobs.js: los trabajos en segundo plano', () => {
         expect(exports[0].body).toBe('')
         expect(MAPPER_TYPES).toEqual(['basic', 'default', 'technical'])
         expect(REPUBLISH_TARGETS.map((target) => [target.value, target.scope])).toEqual([
-            ['profile', 'track'], ['disconnector', 'station'], ['section-insulator', 'station'], ['track-access-point', 'track'], ['all', null]])
+            ['profile', 'track'], ['disconnector', 'station'], ['section-insulator', 'station'], ['track-access-point', 'track'],
+            ['execution-package', null], ['station', null], ['track', null], ['all', null]])
     })
 
     it('la lista pide la página del servicio (desde 0), 20 filas y los filtros, sin sort: ordena el servicio', async () => {
@@ -3894,6 +3897,36 @@ describe('maintenance/*.js: el mantenimiento de mto-maintenance', () => {
         expect(down).toBeInstanceOf(UnavailableError)
         expect([down.status, down.code]).toEqual([503, 'STK-503'])
         expect(errorMessage(down)).toBe('El almacén no responde: la línea de material se queda como estaba. Inténtalo más tarde. Stock service unavailable')
+    })
+
+    it('el panel y el mapa se piden con sus días tal cual y cada filtro repetido, y se descargan con la misma consulta', async () => {
+        useToken()
+        Object.defineProperty(URL, 'createObjectURL', {value: vi.fn(() => 'blob:mto/1'), configurable: true})
+        Object.defineProperty(URL, 'revokeObjectURL', {value: vi.fn(), configurable: true})
+        const saved = []
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+            saved.push(this.download)
+        })
+        const respond = (body) => (request) => (new URL(request.url).searchParams.has('format')
+            ? new HttpResponse('PK', {headers: {'Content-Type': 'application/octet-stream'}}) : HttpResponse.json(body))
+        const dashboards = record('get', `${BASE}/reports/dashboard`, respond({progress: {ratio: 0.48}, byType: [{assetType: 'PANTOGRAPH'}]}))
+        const maps = record('get', `${BASE}/reports/map`, respond({tracks: [{trackId: null, poles: [], defects: [{severity: 'EXTREME'}]}]}))
+
+        const panel = await getDashboard({executionPackageId: 3, trackId: null, from: '2026-01-01', to: '2026-12-29'})
+        await getDashboard({})
+        await downloadDashboard({executionPackageId: 3, from: '2026-01-01', to: '2026-12-29'}, 'pdf')
+        const filter = {executionPackageId: 3, trackIds: [12, 14], from: '2026-01-01', to: '2026-12-29', stationId: 4, assetTypes: ['PROFILE', 'DISCONNECTOR'], states: ['PENDING'],
+            severities: ['HIGH', 'CRITICAL'], defects: 'OPEN', fromKp: '17500', toKp: null}
+        const map = await getMaintenanceMap(filter)
+        await downloadMaintenanceMap(filter, 'xlsx')
+
+        expect(dashboards.map((request) => request.url.search)).toEqual([
+            '?executionPackageId=3&from=2026-01-01&to=2026-12-29', '', '?executionPackageId=3&from=2026-01-01&to=2026-12-29&format=pdf'])
+        const search = '?executionPackageId=3&trackId=12&trackId=14&from=2026-01-01&to=2026-12-29&stationId=4&assetType=PROFILE&assetType=DISCONNECTOR&state=PENDING'
+            + '&severity=HIGH&severity=CRITICAL&defects=OPEN&fromKp=17500'
+        expect(maps.map((request) => request.url.search)).toEqual([search, `${search}&format=xlsx`])
+        expect([panel.progress.ratio, ASSET_TYPE.label(panel.byType[0].assetType), DEFECT_SEVERITY.label(map.tracks[0].defects[0].severity)]).toEqual([0.48, 'Desconocido', 'Desconocido'])
+        expect(saved).toEqual(['panel-mantenimiento.pdf', 'mapa-mantenimiento.xlsx'])
     })
 
     it('los informes vienen en JSON o como fichero con su nombre por la misma ruta; el avance es una fracción y se lee tal cual', async () => {

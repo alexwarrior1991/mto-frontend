@@ -45,11 +45,12 @@ export function limitConcurrency(max) {
 const progressTurn = limitConcurrency(MAX_PROGRESS_REQUESTS)
 
 /** El mapa cartográfico de una selección (un paquete, unas vías o toda la obra). */
-export function useGeoMap({executionPackageId, trackIds}) {
+export function useGeoMap({executionPackageId, trackIds}, enabled = true) {
     return useQuery({
         queryKey: geoMapKey({executionPackageId: executionPackageId ?? null, trackIds}),
         queryFn: ({signal}) => tracksMap({executionPackageId, trackIds}, {signal}),
         staleTime: 0,
+        enabled,
     })
 }
 

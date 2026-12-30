@@ -119,6 +119,10 @@ Noveno repositorio del dominio, hermano e independiente de [`mto-configuration`]
     de un conjunto responde 500 y consumir una reserva no deja la salida en el libro.
 - **Fase 6 · Mantenimiento**: el mantenimiento de la catenaria de `mto-maintenance` (`mantenimiento`
   y `mantenimiento/*`).
+  - El **panel** (`mantenimiento/panel`): el avance de lo revisado y los defectos de un periodo, de toda la obra, de un
+    paquete o de una vía, con sus gráficas; y el **mapa** (`mantenimiento/mapa`): cada vía con el estado de cada poste,
+    seccionador y aislador y sus defectos por gravedad, dibujada con sus ménsulas o sobre el mapa cartográfico, con sus
+    filtros. Los dos se descargan en PDF y en Excel.
   - Los activos, paginados y filtrados en el servicio: primero qué se busca (perfiles, aisladores,
     seccionadores o tramos), después su paquete y, entre lo suyo, su vía o su estación; lo elegido queda
     en la dirección de la página. Un tramo de vía se da de alta aquí; perfiles,

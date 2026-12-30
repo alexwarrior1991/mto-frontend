@@ -19,8 +19,9 @@ import {createGeoMap} from './geoMapLeaflet.js'
  * @param {string} props.label el nombre de la región
  * @param {(pole: object) => void} [props.onOpenSheet]
  * @param {(pole: object) => void} [props.onOpenProductionMap]
+ * @param {(href: string) => void} [props.onFollowLink]
  */
-export default function GeoMap({ref, model, tiles = null, showAccessPoints = true, fitKey = '', label, onOpenSheet, onOpenProductionMap}) {
+export default function GeoMap({ref, model, tiles = null, showAccessPoints = true, fitKey = '', label, onOpenSheet, onOpenProductionMap, onFollowLink}) {
     const element = useRef(null)
     const handle = useRef(null)
     const fitted = useRef(null)
@@ -41,8 +42,8 @@ export default function GeoMap({ref, model, tiles = null, showAccessPoints = tru
     }, [tilesUrl, tilesAttribution])
 
     useEffect(() => {
-        handle.current?.setCallbacks({onOpenSheet, onOpenProductionMap})
-    }, [onOpenSheet, onOpenProductionMap, tilesUrl, tilesAttribution])
+        handle.current?.setCallbacks({onOpenSheet, onOpenProductionMap, onFollowLink})
+    }, [onOpenSheet, onOpenProductionMap, onFollowLink, tilesUrl, tilesAttribution])
 
     useEffect(() => {
         const fit = Boolean(model?.bounds) && fitted.current !== fitKey

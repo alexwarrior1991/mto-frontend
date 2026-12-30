@@ -106,6 +106,28 @@ export const DEFECT_SEVERITY = defineEnum({
     CRITICAL: 'Crítica',
 })
 
+/** Cómo va un activo en un periodo: con algo hecho en él, con una tarea en marcha, o nada. */
+export const CHECK_STATE = defineEnum({
+    CHECKED: 'Revisado',
+    IN_PROGRESS: 'En curso',
+    PENDING: 'Pendiente',
+})
+
+/** El tiempo que lleva abierto un defecto. */
+export const DEFECT_AGE = defineEnum({
+    UNDER_ONE_WEEK: 'Menos de 7 días',
+    UNDER_ONE_MONTH: 'De 7 a 30 días',
+    UNDER_THREE_MONTHS: 'De 1 a 3 meses',
+    OVER_THREE_MONTHS: 'Más de 3 meses',
+})
+
+/** Qué defectos se buscan en el mapa: los abiertos, los resueltos en el periodo, o cualquiera. */
+export const DEFECT_SITUATION = defineEnum({
+    ANY: 'Con defectos',
+    OPEN: 'Con defectos abiertos',
+    RESOLVED: 'Con defectos resueltos',
+})
+
 /** Uno correcto no genera nada; uno leve, un defecto solo si se fuerza; uno inseguro, una orden urgente. */
 export const INSPECTION_RESULT = defineEnum({
     OK: 'Correcta',
