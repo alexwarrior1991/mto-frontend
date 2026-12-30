@@ -1,5 +1,6 @@
 import {Button, Center, Group, Loader, SegmentedControl, Stack, Text, Title} from '@mantine/core'
 import {IconMap2, IconRefresh} from '@tabler/icons-react'
+import {useMemo} from 'react'
 import {Link, useNavigate, useSearchParams} from 'react-router'
 import {ASSET_TYPE, CHECK_STATE, DEFECT_AGE, DEFECT_SEVERITY} from '../../../api/maintenance/enums.js'
 import {downloadDashboard} from '../../../api/maintenance/overview.js'
@@ -13,6 +14,7 @@ import './overview.css'
 import {ageColor, DETECTED_COLOR, RESOLVED_COLOR, severityColor, STATE_COLORS} from './overviewColors.js'
 import {Downloads, PeriodPicker} from './OverviewControls.jsx'
 import {daysText, daysUnit, decimalText, percentText} from './overviewCharts.js'
+import {namedDashboard} from './overviewNames.js'
 import {dashboardParams, dashboardQuery, mapPath, readDashboardSelection} from './overviewSelection.js'
 import {monthText, packageText, periodText, trackOfPackage, trackText} from './overviewTexts.js'
 import {useDashboard} from './useOverview.js'
@@ -37,6 +39,7 @@ export default function MaintenanceDashboardPage({title}) {
     const selection = readDashboardSelection(params)
     const query = dashboardQuery(selection)
     const dashboard = useDashboard(query)
+    const data = useMemo(() => dashboard.data && namedDashboard(dashboard.data, names), [dashboard.data, names])
     const select = (change) => setParams(dashboardParams({...selection, ...change}), {flushSync: true})
 
     return (
@@ -44,18 +47,18 @@ export default function MaintenanceDashboardPage({title}) {
             <Group justify="space-between" align="flex-end">
                 <div>
                     <Title order={2}>{title}</Title>
-                    {dashboard.data && <Text size="sm" c="dimmed">Lo revisado y los defectos {periodText(dashboard.data.from, dashboard.data.to)}</Text>}
+                    {data && <Text size="sm" c="dimmed">Lo revisado y los defectos {periodText(data.from, data.to)}</Text>}
                 </div>
                 <Group gap="xs">
-                    <Downloads what="el panel" disabled={!dashboard.data} download={(format) => downloadDashboard(query, format)}/>
+                    <Downloads what="el panel" disabled={!data} download={(format) => downloadDashboard(query, format)}/>
                     <Button variant="default" leftSection={<IconRefresh size={16}/>} loading={dashboard.isFetching}
                             onClick={() => void dashboard.refetch()}>Actualizar</Button>
                 </Group>
             </Group>
             <DashboardScope names={names} selection={selection} onSelect={select}/>
             {dashboard.isPending && <Center py="xl"><Loader aria-label="Leyendo el panel"/></Center>}
-            {dashboard.isError && !dashboard.data && <Text role="alert">No se ha podido leer el panel: {errorMessage(dashboard.error)}</Text>}
-            {dashboard.data && <Dashboard data={dashboard.data} selection={selection} onSelect={select}/>}
+            {dashboard.isError && !data && <Text role="alert">No se ha podido leer el panel: {errorMessage(dashboard.error)}</Text>}
+            {data && <Dashboard data={data} selection={selection} onSelect={select}/>}
         </Stack>
     )
 }

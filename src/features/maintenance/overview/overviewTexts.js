@@ -1,6 +1,6 @@
 import {formatDate} from '../../../ui/format.js'
 
-/** Cómo se nombra lo del panel y el mapa: con el nombre que guarda mantenimiento, o su id si todavía no le ha llegado. */
+/** Cómo se nombra lo del panel y el mapa: con su nombre (overviewNames.js completa los que falten), o con su id si no se sabe. */
 
 export const packageText = (id, name) => name ?? (id === null || id === undefined ? 'Sin paquete' : `Paquete #${id}`)
 

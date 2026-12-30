@@ -331,8 +331,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     (`charts.jsx`, y sus cuentas, `overviewCharts.js`); `MaintenanceMapPage` con `MapFilters`, `TrackRibbons` (la cinta de cada
     vía), `TrackStretch` (el trozo dibujado con el `SchematicSvg` de Infraestructura) y `AssetDetails`, y `MaintenanceGeoMap`
     (el cartográfico, con el núcleo de `geoMap/`); las cuentas del mapa, `trackStretch.js`; lo que viaja en la URL,
-    `overviewSelection.js` y `overviewPeriod.js`; los colores, `overviewColors.js`, y `overview.css`, que el backoffice copia
-    tal cual;
+    `overviewSelection.js` y `overviewPeriod.js`; los nombres que le falten a la respuesta, `overviewNames.js`; los colores,
+    `overviewColors.js`, y `overview.css`, que el backoffice copia tal cual;
   - `MaintenancePickers.jsx` (los activos buscados en el servidor, los equipos, los tipos de tarea y la persona
     de una orden, `AssignedUserField`),
     `useMaintenance.js` (las claves `['maintenance', …]`,
@@ -1005,8 +1005,13 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     las opciones de `buildGeoMapModel`, con los equipos y los defectos como marcas (`marks`). Es parte del núcleo: el backoffice
     lo copia tal cual, como los otros tres ficheros.
   - Los dos se descargan en PDF, para imprimir, y en Excel, con sus gráficas, tal como se ven (la misma consulta con `format`); el
-    fichero lo hace `mto-maintenance` y va en inglés, como los demás informes. Los nombres de paquetes, vías y estaciones y el
-    orden de los postes son los que guarda mantenimiento: una instalación de antes los recibe republicando «Todo» una vez.
+    fichero lo hace `mto-maintenance` y va en inglés, como los demás informes.
+  - **Un paquete, una vía y una estación se dicen siempre por su nombre** (`overviewNames.js`: `namedDashboard` y `namedMap`). Los
+    da mantenimiento, que los guarda de `mto-configuration`; el que no tenga (`null`), se completa al leer la respuesta con los
+    que la pantalla ya pide para sus desplegables (`packageRow`, `trackRow` y `stationRow` del catálogo de referencias: el nombre a
+    secas, sin el paquete detrás), y solo lo que tampoco se sabe así (sin `config-read`, o un maestro borrado) se dice con su id.
+    Nada de lo que se dibuja lo pregunta. Los ficheros solo llevan los nombres que guarda mantenimiento: una instalación de antes
+    los recibe, con el orden de los postes, republicando «Todo» una vez.
 - **Una tarea abierta se quita del turno y vuelve a su orden** (`ShiftTasksPanel`, «Quitar del
   turno»: `POST /shifts/{id}/tasks/{taskId}/unassign`, con `maintenance-write` como asignar). Se ofrece
   con el turno planificado o en curso (`isOpenShift`), sin confirmación porque se deshace asignándola
@@ -1547,7 +1552,9 @@ secciones. Quien dirige un equipo lleva un usuario de usar y tirar, dado de alta
 en `e2e/api.js`) y borrado al acabar, nunca el de un usuario de desarrollo (el ámbito por EP de mantenimiento
 limita a la persona del token, y esos usuarios nuevos no entran nunca), y cada equipo nace con su vehículo, que
 no comparte con otro equipo activo; lo mismo el equipo de construcción de `production.spec.js` y el del turno de
-`maintenance.spec.js`, que sin su jefe y sus 2 linemen no se inicia. Nada de esto afirma lo que solo hace un
+`maintenance.spec.js`, que sin su jefe y sus 2 linemen no se inicia. Ese fichero mira además el panel y el mapa de mantenimiento de
+su vía, con un poste puesto por la API: el paquete y la vía salen por su nombre en las dos aplicaciones, y también en lo que
+responde mantenimiento, adonde llegan por evento (`expect.poll`). Nada de esto afirma lo que solo hace un
 servicio nuevo: en el CI corren las imágenes publicadas de los hermanos. `production.spec.js` pone por la API una vía con
 tres perfiles anclada en sus extremos, un equipo de construcción (y su departamento, que la plataforma no trae) y
 un material con existencias, espera a que lleguen a `mto-production` por evento (`expect.poll`) y recorre en

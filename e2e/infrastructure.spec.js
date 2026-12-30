@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test'
 import process from 'node:process'
-import {apiAs} from './api.js'
+import {apiAs, catalogueEntry} from './api.js'
 import {signIn} from './keycloak.js'
 
 /**
@@ -69,13 +69,6 @@ async function deleteNamed(page, name, singular, done) {
     await page.getByRole('dialog', {name: `Borrar ${singular} ${name}`}).getByRole('button', {name: 'Borrar'}).click()
     await expect(page.getByText(`${done} ${name}`)).toBeVisible()
     await expect(page.getByRole('cell', {name, exact: true})).toHaveCount(0)
-}
-
-/** La entrada de un catálogo con ese código: la de una pasada anterior o, la primera vez, una nueva. */
-async function catalogueEntry(api, catalogue, code, description) {
-    const entries = await api.get(`/api/configuration/${catalogue}`)
-    return entries.find((entry) => entry.code === code)
-        ?? api.post(`/api/configuration/${catalogue}`, {code, description, enabled: true})
 }
 
 /** El perfil del esquema en la vía, con su ménsula: el estado y el tipo viajan por su código. */

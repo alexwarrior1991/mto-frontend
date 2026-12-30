@@ -61,6 +61,16 @@ export async function apiAs(playwright, username) {
 }
 
 /**
+ * La entrada de un catálogo de mto-configuration con ese código: la de una pasada anterior o, la primera vez, una nueva. No se
+ * borra al acabar: el servicio no quita una entrada que usa un perfil, aunque el perfil esté borrado.
+ */
+export async function catalogueEntry(api, catalogue, code, description) {
+    const entries = await api.get(`/api/configuration/${catalogue}`)
+    return entries.find((entry) => entry.code === code)
+        ?? api.post(`/api/configuration/${catalogue}`, {code, description, enabled: true})
+}
+
+/**
  * Un usuario de usar y tirar en Keycloak, dado de alta por mto-users (usuarios.responsable): el de una persona de
  * mto-resources que dirige una unidad, que tiene que tener un usuario que exista en el realm. Nunca entra en
  * ninguna aplicación, así que el ámbito por EP de mantenimiento y de producción, que limita a la persona del

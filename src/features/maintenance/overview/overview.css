@@ -104,7 +104,8 @@
 button.mto-ov-bar { cursor: pointer; }
 button.mto-ov-bar:hover, button.mto-ov-bar:focus-visible { background: #eef7f1; }
 button.mto-ov-bar:focus-visible { outline: 2px solid #17804a; outline-offset: -2px; }
-.mto-ov-bar-label { overflow: hidden; color: #263238; font-size: 0.82rem; text-overflow: ellipsis; white-space: nowrap; }
+/* Un nombre largo parte la línea: cortado, dos vías de «EP RUBI Casa da Musica - Santo Ovidio» se leerían igual. */
+.mto-ov-bar-label { color: #263238; font-size: 0.82rem; line-height: 1.25; overflow-wrap: anywhere; }
 .mto-ov-bar-value { min-width: 2.75rem; color: #263238; font-size: 0.82rem; font-weight: 700; text-align: right; white-space: nowrap; }
 .mto-ov-bar-track { display: flex; gap: 2px; height: 16px; }
 .mto-ov-bar-piece { height: 100%; min-width: 2px; }
@@ -139,7 +140,7 @@ button.mto-ov-bar:focus-visible { outline: 2px solid #17804a; outline-offset: -2
 .mto-ov-ribbons { display: grid; gap: 0.125rem; max-height: 26rem; overflow-y: auto; }
 .mto-ov-ribbon { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 8.5rem; align-items: end; gap: 0.75rem; padding: 0.25rem 0.375rem; border-radius: 8px; }
 .mto-ov-ribbon[data-selected='true'] { background: #eef7f1; }
-.mto-ov-ribbon-name { overflow: hidden; padding: 0; border: 0; background: none; color: #263238; font: inherit; font-size: 0.82rem; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.mto-ov-ribbon-name { padding: 0; border: 0; background: none; color: #263238; font: inherit; font-size: 0.82rem; font-weight: 600; text-align: left; line-height: 1.25; overflow-wrap: anywhere; cursor: pointer; }
 .mto-ov-ribbon-name:hover, .mto-ov-ribbon-name:focus-visible { color: #106b3d; text-decoration: underline; }
 .mto-ov-ribbon-note { color: #5f6f67; font-size: 0.75rem; text-align: right; white-space: nowrap; }
 .mto-ov-ribbon-bar { min-width: 0; }

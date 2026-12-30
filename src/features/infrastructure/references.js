@@ -10,6 +10,10 @@ import {formatKp} from '../../api/production/values.js'
  */
 
 export function buildReferenceCatalog({packages = [], stations = [], tracks = [], companies = []} = {}) {
+    const rowOf = (rows) => {
+        const byId = new Map(rows.map((row) => [row.id, row]))
+        return (id) => byId.get(id)
+    }
     const packageNames = new Map(packages.map((row) => [row.id, row.name ?? `#${row.id}`]))
     const withPackage = (row) => {
         const packageName = packageNames.get(row.executionPackageId) ?? ''
@@ -24,6 +28,10 @@ export function buildReferenceCatalog({packages = [], stations = [], tracks = []
         stationName: (id) => labelOf(stationLabels, id),
         trackName: (id) => labelOf(trackLabels, id),
         companyName: (id) => labelOf(companyLabels, id),
+        // La fila leída, para decir su nombre a secas donde el paquete ya va al lado; undefined si no está.
+        packageRow: rowOf(packages),
+        stationRow: rowOf(stations),
+        trackRow: rowOf(tracks),
         packageOptions: options(packageNames),
         stationOptions: options(stationLabels),
         trackOptions: options(trackLabels),
