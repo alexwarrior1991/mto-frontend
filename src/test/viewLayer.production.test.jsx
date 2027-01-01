@@ -1,6 +1,6 @@
 import {screen, waitFor, within} from '@testing-library/react'
 import {http, HttpResponse} from 'msw'
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {buildMenu} from '../app/navigation.js'
 import {P} from '../auth/permissions.js'
 import {errorMessage} from '../ui/errors/messages.js'
@@ -10,8 +10,13 @@ import {
     pendingOfRun, segmentsOf, spanShape, STATE_COLORS, STEP, xOf,
 } from '../features/production/productionMap.js'
 import {appliesToWireRun} from '../api/production/enums.js'
+import {curveLayout, groupedText, pointsText, scaleSegments} from '../ui/dashboard/chartMath.js'
+import {datesOf, monthOfDay, readPeriod, WORKS_PERIODS} from '../ui/dashboard/period.js'
+import {dashboardParams, readDashboardSelection} from '../ui/dashboard/selection.js'
+import {furthestBehind, monthlyActivity} from '../features/production/dashboard/dashboardData.js'
 import {between, cellKind, resultText, runCell} from '../features/production/marking.js'
 import {activitiesByStage} from '../features/production/productionTexts.js'
+import {productionDashboard, productionDashboardOf, untouchedDashboard} from './fixtures/productionDashboard.js'
 import {renderRoute} from './render.jsx'
 import {server} from './server.js'
 import {loginAs, sessionWith} from './session.js'
@@ -119,6 +124,7 @@ function useProduction({current = report(), respond = {}} = {}) {
         http.get(`${BASE}/progress/tracks`, answer('progressTracks', () => HttpResponse.json(
             [{trackId: 7, executionPackageId: 4, ratio: 0.5, activities: [{activityCode: 'FOUNDATION_CONCRETE', total: 2, done: 1, ratio: 0.5}]}]))),
         http.get(`${BASE}/progress/teams`, answer('progressTeams', () => HttpResponse.json([]))),
+        http.get(`${BASE}/progress/dashboard`, answer('dashboard', (call) => HttpResponse.json(productionDashboardOf(call.url.searchParams)))),
         http.get(`${BASE}/progress`, answer('progress', () => HttpResponse.json({
             executionPackageId: null, asOf: '2026-12-04', ratio: 0.3, plannedRatio: 0.4, status: 'BEHIND',
             activities: [
@@ -199,13 +205,13 @@ const findRow = (table, text) => waitFor(() => {
 })
 
 describe('el menú de producción', () => {
-    it('sale solo con production-read, con sus siete entradas, y un rol de realm no lo abre', () => {
+    it('sale solo con production-read, con sus entradas, y un rol de realm no lo abre', () => {
         const labels = (session) => buildMenu(session).find((item) => item.label === 'Producción')?.children.map((child) => child.label)
 
-        expect(labels(loginAs('produccion.lector'))).toEqual(['Avance', 'Mapa', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
+        expect(labels(loginAs('produccion.lector'))).toEqual(['Avance', 'Panel', 'Mapa', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
         // Marcar a mano es de quien aprueba los partes: hacen falta los dos permisos.
         expect(labels(loginAs('produccion.responsable'))).toEqual(
-            ['Avance', 'Mapa', 'Marcar avance', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
+            ['Avance', 'Panel', 'Mapa', 'Marcar avance', 'Partes diarios', 'Cantones', 'Planificación', 'Rendimientos', 'Actividades'])
         expect(labels(loginAs('produccion.encargado'))).not.toContain('Marcar avance')
         expect(labels(sessionWith([P.PRODUCTION_READ, P.PRODUCTION_SUPERVISE]))).not.toContain('Marcar avance')
         expect(buildMenu(loginAs('config.lector')).some((item) => item.label === 'Producción')).toBe(false)
@@ -306,6 +312,212 @@ describe('produccion: el avance de la obra', () => {
         expect(links).toHaveLength(1)
         expect(links[0]).toHaveTextContent('PR-000042')
         expect(links[0]).toHaveAttribute('href', `/produccion/partes/${REPORT}`)
+    })
+})
+
+describe('produccion/panel: cómo va la obra', () => {
+    const DASHBOARD = `${BASE}/progress/dashboard`
+    const tile = (name) => screen.getByRole('group', {name})
+    const barsOf = (name) => within(screen.getByRole('list', {name})).getAllByRole('listitem').map((row) => row.textContent)
+    const asked = (calls) => calls.filter((call) => call.url.pathname === DASHBOARD).map((call) => call.url.search)
+    const placeOf = (router) => `${router.state.location.pathname}${router.state.location.search}`
+
+    it('dice cómo va toda la obra con las cifras del servicio, y lo desconocido no lo rompe', async () => {
+        const calls = useProduction()
+        renderRoute('/produccion/panel', {session: loginAs('produccion.lector')})
+
+        expect(await screen.findByLabelText('Resumen del panel')).toHaveTextContent('Toda la obra · cómo va a 30/12/2026')
+        // Sin periodo no viaja ningún día: los pone el servicio, de la obra entera.
+        expect(asked(calls)).toEqual([''])
+
+        expect(tile('Avance')).toHaveTextContent('39 %Previsto: 47 %')
+        expect(tile('Frente a lo previsto')).toHaveTextContent('-8 puntosAtrasada')
+        expect(tile('Ritmo')).toHaveTextContent('+6.2 puntosal mes, últimos 90 días')
+        expect(tile('Fin previsto')).toHaveTextContent('ene 2027A este ritmo, oct 2027')
+        expect(tile('Partes por aprobar')).toHaveTextContent('6de 167 · Verlos')
+        expect(tile('Horas trabajadas')).toHaveTextContent('6.981 h2 equipos')
+
+        expect(barsOf('Avance por fase')).toEqual(['Cimentación98 %', 'Poste37 %', 'Desconocido0 %'])
+        expect(barsOf('Avance por paquete')).toEqual(['EP 445 %', 'EP 512 %'])
+        // La marca es lo previsto; la fase sin fechas no la lleva.
+        expect([...screen.getByRole('list', {name: 'Avance por fase'}).querySelectorAll('[data-mark]')].map((mark) => mark.dataset.mark)).toEqual(['100', '62'])
+        expect(barsOf('Actividades por situación')).toEqual(['Terminadas117 %', 'Adelantadas00 %', 'En plazo00 %', 'Atrasadas350 %', 'Aún no tocan00 %', 'Sin previsto117 %', 'Desconocido117 %'])
+        expect(barsOf('Partes del periodo')).toEqual(['Aprobados15794 %', 'Por aprobar64 %', 'En borrador42 %'])
+        // La peor primero: cuánto lleva de cuánto debería.
+        expect(barsOf('Actividades más atrasadas')).toEqual(['Pórtico0 % de 90 %', 'Izado de poste56 % de 78 %', 'Hormigonado de macizo95 % de 100 %'])
+        expect(barsOf('Equipos')).toEqual(['EC-01 · Cimentaciones Norte2.840 h · 61 partes', 'EC-02 · Izado310 h · 1 parte'])
+
+        const curve = screen.getByRole('img', {name: /^Avance acumulado\./})
+        expect(curve).toHaveTextContent('Real 39 %')
+        expect(curve).toHaveTextContent('Previsto 47 %')
+        // Lo real se para hoy; lo previsto sigue.
+        expect(curve.querySelector('[data-curve="actual"]').getAttribute('d').match(/[ML]/g)).toHaveLength(4)
+        expect(curve.querySelector('[data-curve="planned"]').getAttribute('d').match(/[ML]/g)).toHaveLength(6)
+    })
+
+    it('lo hecho cada mes es de una actividad, en su unidad, y dice lo que se marcó a mano sin día', async () => {
+        useProduction()
+        const {user} = renderRoute('/produccion/panel', {session: loginAs('produccion.lector')})
+
+        // Se abre por la más atrasada de las que llevan algo con fecha.
+        const card = await screen.findByRole('region', {name: 'Hecho cada mes'})
+        expect(within(card).getByRole('img', {name: 'Izado de poste por mes. oct: 40 previsto, 12 hecho; nov: 40 previsto, 60 hecho; dic: 40 previsto, 35 hecho'})).toBeInTheDocument()
+        expect(card).toHaveTextContent('En unidades')
+        expect(card).toHaveTextContent('240 ud se marcaron a mano, sin decir qué día: cuentan en el avance y no salen aquí.')
+
+        await user.click(within(card).getByRole('combobox', {name: 'Actividad'}))
+        await user.click(await screen.findByRole('option', {name: 'Tendido de hilo de contacto'}))
+        // Sin fechas en Planificación, solo lo hecho.
+        expect(within(card).getByRole('img', {name: 'Tendido de hilo de contacto por mes. oct: 0 hecho; nov: 0 hecho; dic: 3621 hecho'})).toBeInTheDocument()
+        expect(card).toHaveTextContent('En metros')
+        expect(card).not.toHaveTextContent('se marcaron a mano')
+    })
+
+    it('se elige de qué se mira y de cuándo, y queda en la URL; a medida parte de los días que se ven', async () => {
+        const calls = useProduction()
+        const {user, router} = renderRoute('/produccion/panel', {session: loginAs('produccion.lector')})
+        await screen.findByRole('list', {name: 'Avance por paquete'})
+
+        await user.click(within(screen.getByRole('radiogroup', {name: 'Ámbito'})).getByRole('radio', {name: 'Por paquete'}))
+        expect(placeOf(router)).toBe('/produccion/panel?executionPackageId=4')
+        expect(await screen.findByRole('list', {name: 'Avance por vía'})).toBeInTheDocument()
+
+        await user.click(screen.getByRole('combobox', {name: 'Periodo'}))
+        await user.click(await screen.findByRole('option', {name: 'A medida'}))
+        expect(placeOf(router)).toBe('/produccion/panel?executionPackageId=4&from=2026-10-01&to=2027-01-31')
+        await waitFor(() => expect(asked(calls).at(-1)).toBe('?executionPackageId=4&from=2026-10-01&to=2027-01-31'))
+        expect(screen.getByLabelText('Resumen del panel')).toHaveTextContent('partes y meses del 01/10/2026 al 31/01/2027')
+
+        await user.click(screen.getByRole('combobox', {name: 'Periodo'}))
+        await user.click(await screen.findByRole('option', {name: 'Toda la obra'}))
+        expect(placeOf(router)).toBe('/produccion/panel?executionPackageId=4')
+    })
+
+    it('un paquete lleva a sus vías, una vía a su mapa, los partes a su lista y un equipo a los rendimientos ya consultados', async () => {
+        const calls = useProduction()
+        const session = loginAs('produccion.lector')
+        const {user, router} = renderRoute('/produccion/panel', {session})
+
+        await user.click(await screen.findByRole('button', {name: 'Ver las vías de EP 5: 12 %'}))
+        expect(placeOf(router)).toBe('/produccion/panel?executionPackageId=5')
+        // Lo que no es de ninguna vía no tiene mapa.
+        const tracks = await screen.findByRole('list', {name: 'Avance por vía'})
+        expect(within(tracks).getAllByRole('button')).toHaveLength(2)
+        expect(within(tracks).getByText('Sin vía')).toBeInTheDocument()
+        expect(screen.getByRole('link', {name: 'Por aprobar'})).toHaveAttribute('href', '/produccion/partes?executionPackageId=5&status=SUBMITTED')
+
+        await user.click(screen.getByRole('link', {name: 'Verlos'}))
+        await screen.findByRole('table', {name: 'Partes diarios'})
+        await waitFor(() => expect(calls.some((call) => call.url.pathname === `${BASE}/daily-reports` && call.url.searchParams.get('status') === 'SUBMITTED'
+            && call.url.searchParams.get('executionPackageId') === '5')).toBe(true))
+        expect(screen.getByRole('combobox', {name: 'Estado'})).toHaveValue('Enviado')
+
+        await router.navigate('/produccion/panel?executionPackageId=5')
+        await user.click(await screen.findByRole('button', {name: 'Ver los rendimientos de EC-01 · Cimentaciones Norte: 2.840 h · 61 partes'}))
+        expect(placeOf(router)).toBe('/produccion/rendimientos?executionPackageId=5&from=2026-10-01&to=2027-01-31')
+        await waitFor(() => expect(calls.some((call) => call.url.pathname === `${BASE}/progress/teams` && call.url.search === '?executionPackageId=5&from=2026-10-01&to=2027-01-31')).toBe(true))
+
+        await router.navigate('/produccion/panel?executionPackageId=5')
+        await user.click(await screen.findByRole('button', {name: 'Ver en el mapa VIA 2: 12 %'}))
+        expect(placeOf(router)).toBe('/produccion/mapa?executionPackageId=5&trackId=8')
+    })
+
+    it('mirando una vía los partes no se enlazan, porque su lista no sabe de vías', async () => {
+        useProduction()
+        renderRoute('/produccion/panel?executionPackageId=4&trackId=7', {session: loginAs('produccion.lector')})
+        await screen.findByRole('list', {name: 'Partes del periodo'})
+        expect(screen.queryByRole('link', {name: 'Por aprobar'})).not.toBeInTheDocument()
+        expect(tile('Partes por aprobar')).toHaveTextContent('6de 167')
+    })
+
+    it('sin nada hecho ni previsto no inventa nada, y donde no hay qué hacer lo dice', async () => {
+        useProduction({respond: {dashboard: () => HttpResponse.json(untouchedDashboard())}})
+        const started = renderRoute('/produccion/panel', {session: loginAs('produccion.lector')})
+        await screen.findByRole('list', {name: 'Avance por fase'})
+        expect(tile('Avance')).toHaveTextContent('0 %Sin nada previsto')
+        expect(within(tile('Frente a lo previsto')).getByRole('link', {name: 'Poner fechas en Planificación'})).toHaveAttribute('href', '/produccion/planificacion')
+        expect(tile('Ritmo')).toHaveTextContent('—Sin partes todavía')
+        expect(tile('Fin previsto')).toHaveTextContent('—A este ritmo, sin fecha')
+        expect(screen.getByText('Ninguna va por detrás de lo previsto')).toBeInTheDocument()
+        expect(screen.getByText('Ningún parte enviado en el periodo')).toBeInTheDocument()
+        started.unmount()
+
+        useProduction({respond: {dashboard: () => HttpResponse.json(productionDashboard({activities: []}))}})
+        renderRoute('/produccion/panel', {session: loginAs('produccion.lector')})
+        expect(await screen.findByText('Aquí no hay nada que hacer: los postes y los equipos llegan de Infraestructura.')).toBeInTheDocument()
+        expect(screen.queryByRole('group', {name: 'Avance'})).not.toBeInTheDocument()
+    })
+
+    it('los nombres que producción no tiene los pone Infraestructura; sin poder leerla, el id', async () => {
+        const unnamed = JSON.parse(JSON.stringify(productionDashboard({executionPackageId: 4}), (key, value) => (['executionPackageName', 'trackName'].includes(key) ? null : value)))
+        useProduction({respond: {dashboard: () => HttpResponse.json(unnamed)}})
+        const named = renderRoute('/produccion/panel?executionPackageId=4', {session: loginAs('produccion.lector')})
+        await screen.findByRole('list', {name: 'Avance por vía'})
+        await waitFor(() => expect(barsOf('Avance por vía')).toEqual(['VIA 145 %', 'VIA 212 %', 'Sin vía5 %']))
+        expect(screen.getByLabelText('Resumen del panel')).toHaveTextContent('EP 4 · cómo va a 30/12/2026')
+        named.unmount()
+
+        renderRoute('/produccion/panel?executionPackageId=4', {session: sessionWith([P.PRODUCTION_READ])})
+        await screen.findByRole('list', {name: 'Avance por vía'})
+        expect(barsOf('Avance por vía')).toEqual(['Vía #745 %', 'Vía #812 %', 'Sin vía5 %'])
+        expect(screen.getByLabelText('Resumen del panel')).toHaveTextContent('Paquete #4 · cómo va a 30/12/2026')
+    })
+
+    it('se descarga lo que se ve, y si no llega se dice en su sitio', async () => {
+        const saved = []
+        Object.defineProperty(URL, 'createObjectURL', {value: vi.fn(() => 'blob:mto/1'), configurable: true})
+        Object.defineProperty(URL, 'revokeObjectURL', {value: vi.fn(), configurable: true})
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+            saved.push(this.download)
+        })
+        const calls = useProduction({respond: {dashboard: (call) => (call.url.searchParams.has('format')
+            ? new HttpResponse('PK', {headers: {'Content-Disposition': `attachment; filename="production-dashboard.${call.url.searchParams.get('format')}"`}})
+            : HttpResponse.json(productionDashboardOf(call.url.searchParams)))}})
+        const {user, unmount} = renderRoute('/produccion/panel?executionPackageId=4', {session: loginAs('produccion.lector')})
+        await screen.findByRole('list', {name: 'Avance por vía'})
+        await user.click(screen.getByRole('button', {name: 'Descargar el panel en PDF'}))
+        await waitFor(() => expect(saved).toEqual(['production-dashboard.pdf']))
+        await user.click(screen.getByRole('button', {name: 'Descargar el panel en Excel'}))
+        await waitFor(() => expect(saved).toHaveLength(2))
+        expect(asked(calls).slice(-2)).toEqual(['?executionPackageId=4&format=pdf', '?executionPackageId=4&format=xlsx'])
+        unmount()
+
+        useProduction({respond: {dashboard: () => productionError(500, 'APP-500', 'Boom')}})
+        renderRoute('/produccion/panel', {session: loginAs('produccion.lector')})
+        expect(await screen.findByText(/^No se ha podido leer el panel: /)).toHaveAttribute('role', 'alert')
+        expect(screen.getByRole('button', {name: 'Descargar el panel en PDF'})).toBeDisabled()
+    })
+
+    it('las cuentas: la curva pone cada día en su sitio, las barras no se salen y el periodo de partida es la obra entera', () => {
+        const day = (date, ratio, plannedRatio) => ({date, ratio, plannedRatio})
+        // 31 y 61 días: el segundo punto no cae en medio.
+        const layout = curveLayout([day('2026-01-01', 0, 0), day('2026-02-01', 0.5, 1), day('2026-04-03', null, 1)], '2026-02-01')
+        expect(layout.actual).toBe('M38 190 L230.1 101')
+        expect(layout.today.marks.map((mark) => [mark.key, mark.y, mark.label.anchor])).toEqual([['actual', 101, 'start'], ['planned', 12, 'end']])
+        expect(layout.months.map((month) => month.label)).toEqual(['ene 26', 'feb', 'mar'])
+        // Un solo día, sin nada previsto y fuera de la curva: no se cae.
+        expect(curveLayout([day('2026-01-01', null, null)], '2026-02-01')).toMatchObject({actual: '', planned: '', area: '', today: null})
+        // Diez años: los nombres se saltan meses y dicen su año.
+        const decade = curveLayout([day('2026-01-01', 0, 0), day('2035-12-31', 1, 1)], '2035-12-31')
+        expect(decade.months).toHaveLength(15)
+        expect(decade.months[1].label).toBe('sep 26')
+
+        expect(scaleSegments([{value: 0.7}, {value: 0.6}, {value: 0}], 1.2)).toEqual({pieces: [{value: 0.7, start: 0, percent: 70}, {value: 0.6, start: 70, percent: 30}], mark: 100})
+        expect(scaleSegments([{value: 0}], null)).toEqual({pieces: [], mark: null})
+        expect([pointsText(null), pointsText(-0.0813), pointsText(0.0622, 1), pointsText(0), groupedText(6980.5), groupedText(310), groupedText(1234567)])
+            .toEqual(['—', '-8', '+6.2', '0', '6.981', '310', '1.234.567'])
+        expect([monthOfDay('2027-07-15'), monthOfDay(null)]).toEqual(['jul 2027', '—'])
+
+        const whole = readPeriod(new URLSearchParams(), WORKS_PERIODS)
+        expect([whole.period, datesOf(whole)]).toEqual(['WHOLE', {from: null, to: null}])
+        expect(readDashboardSelection(new URLSearchParams('executionPackageId=8&period=THIS_YEAR'), WORKS_PERIODS)).toMatchObject({packageId: '8', period: 'THIS_YEAR'})
+        expect(dashboardParams({packageId: '8', trackId: null, period: 'THIS_YEAR', from: null, to: null}, WORKS_PERIODS).toString()).toBe('executionPackageId=8&period=THIS_YEAR')
+
+        const {activities} = productionDashboard()
+        expect(furthestBehind(activities).map((activity) => activity.code)).toEqual(['PORTAL', 'POLE_ERECTION', 'FOUNDATION_CONCRETE'])
+        expect(monthlyActivity(activities).code).toBe('POLE_ERECTION')
+        expect(monthlyActivity(activities.filter((activity) => activity.code === 'PORTAL')).code).toBe('PORTAL')
+        expect(monthlyActivity([])).toBeNull()
     })
 })
 

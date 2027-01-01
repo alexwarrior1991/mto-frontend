@@ -3,7 +3,7 @@ import {DateInput} from '@mantine/dates'
 import {useDebouncedValue} from '@mantine/hooks'
 import {IconArrowRight, IconPlus} from '@tabler/icons-react'
 import {useState} from 'react'
-import {useNavigate} from 'react-router'
+import {useNavigate, useSearchParams} from 'react-router'
 import {REPORT_STATUS, WORK_SHIFT} from '../../api/production/enums.js'
 import {teamLabel} from '../../api/production/values.js'
 import {P} from '../../auth/permissions.js'
@@ -12,6 +12,7 @@ import {formatDate, formatQuantity} from '../../ui/format.js'
 import RowActionButton from '../../ui/RowActionButton.jsx'
 import ServerDataTable from '../../ui/ServerDataTable.jsx'
 import {DATE_FORMAT, parseTypedDate} from '../../ui/typedDates.js'
+import {dayOf, idOf, numberOf} from '../../ui/urlParams.js'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import PackageFilter from './PackageFilter.jsx'
 import {reportPath} from './productionRoutes.js'
@@ -25,8 +26,26 @@ const SEARCH_DELAY_MS = 300
  * produccion/partes: los partes diarios (el port de DailyReportsView), paginados, filtrados y ordenados en
  * el servidor, el más reciente primero. Una fila se abre con doble clic o con su botón. «Nuevo parte» pide
  * production-write; que el equipo sea de quien escribe lo dice el servicio (403 SCP-403).
+ *
+ * El panel enlaza aquí con los filtros en la URL (?status=SUBMITTED&executionPackageId=8), que se aplican al entrar; lo que no se
+ * conoce se ignora. Otra URL empieza de cero (key).
  */
 export default function ReportsPage({title}) {
+    const [params] = useSearchParams()
+    return <ReportList key={params.toString()} title={title} initial={filtersFrom(params)}/>
+}
+
+function filtersFrom(params) {
+    const status = params.get('status')
+    return {
+        packageId: numberOf(idOf(params.get('executionPackageId'))),
+        status: REPORT_STATUS.isKnown(status) ? status : null,
+        from: dayOf(params.get('from')),
+        to: dayOf(params.get('to')),
+    }
+}
+
+function ReportList({title, initial}) {
     const session = useSession()
     const canWrite = session.has(P.PRODUCTION_WRITE)
     const navigate = useNavigate()
@@ -36,11 +55,11 @@ export default function ReportsPage({title}) {
     const [search, setSearch] = useState('')
     const [debouncedSearch] = useDebouncedValue(search, SEARCH_DELAY_MS)
     const [teamId, setTeamId] = useState(null)
-    const [packageId, setPackageId] = useState(null)
-    const [status, setStatus] = useState(null)
+    const [packageId, setPackageId] = useState(initial.packageId)
+    const [status, setStatus] = useState(initial.status)
     const [shift, setShift] = useState(null)
-    const [from, setFrom] = useState(null)
-    const [to, setTo] = useState(null)
+    const [from, setFrom] = useState(initial.from)
+    const [to, setTo] = useState(initial.to)
     const [sort, setSort] = useState(null)
     const filters = {search: debouncedSearch.trim(), teamId, executionPackageId: packageId, status, shift, from, to}
     const listKey = JSON.stringify([filters, sort])

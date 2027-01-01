@@ -2,15 +2,19 @@ import {Button, Group, Select} from '@mantine/core'
 import {DateInput} from '@mantine/dates'
 import {IconFileSpreadsheet, IconFileTypePdf} from '@tabler/icons-react'
 import {useMutation} from '@tanstack/react-query'
-import {DATE_FORMAT, parseTypedDate} from '../../../ui/typedDates.js'
-import {CUSTOM, datesOf, PERIODS} from './overviewPeriod.js'
+import {DATE_FORMAT, parseTypedDate} from '../typedDates.js'
+import {CUSTOM, datesOf, PERIODS, WHOLE} from './period.js'
 
-/** El periodo: uno de los de siempre, o dos días a medida, que parten de los del que había. */
-export function PeriodPicker({value, onChange}) {
-    const choose = (period) => onChange(period === CUSTOM ? {period, ...datesOf(value)} : {period, from: null, to: null})
+/**
+ * El periodo: uno de los que ofrece el panel, o dos días a medida, que parten de los del que había. El de toda la obra no dice los
+ * suyos: son los que enseña la respuesta (`shown`).
+ */
+export function PeriodPicker({value, onChange, periods = PERIODS, shown = null}) {
+    const start = () => (value.period === WHOLE ? {from: shown?.from ?? null, to: shown?.to ?? null} : datesOf(value))
+    const choose = (period) => onChange(period === CUSTOM ? {period, ...start()} : {period, from: null, to: null})
     return (
         <>
-            <Select label="Periodo" w={190} allowDeselect={false} data={PERIODS.map(({value: period, label}) => ({value: period, label}))}
+            <Select label="Periodo" w={190} allowDeselect={false} data={periods.map(({value: period, label}) => ({value: period, label}))}
                     value={value.period} onChange={choose}/>
             {value.period === CUSTOM && (
                 <>

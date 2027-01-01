@@ -1,12 +1,12 @@
 import {DEFECT_SEVERITY, DEFECT_SITUATION, CHECK_STATE} from '../../../api/maintenance/enums.js'
-import {datesOf, periodParams, readPeriod} from './overviewPeriod.js'
+import {datesOf, periodParams, readPeriod} from '../../../ui/dashboard/period.js'
+import {idOf, listOf, numberOf, paramsOf} from '../../../ui/urlParams.js'
 
 /**
- * Lo que se mira en el panel y en el mapa, que viaja en la URL, igual en las dos aplicaciones: el enlace lleva a lo mismo, y
- * «Abrir en el backoffice» también. Los ids van como texto, como en los desplegables, y lo que no se entiende se ignora.
+ * Lo que se mira en el mapa, que viaja en la URL, igual en las dos aplicaciones: el enlace lleva a lo mismo, y «Abrir en el
+ * backoffice» también. Lo que no se entiende se ignora. La del panel es la de los dos paneles (ui/dashboard/selection.js).
  */
 
-export const DASHBOARD_PATH = '/mantenimiento/panel'
 export const MAP_PATH = '/mantenimiento/mapa'
 
 /** El paquete de «todos»: sin paquete en la URL, el mapa abre por el primero, que toda la obra a la vez es mucho dibujo. */
@@ -19,23 +19,6 @@ export const TRACKS_VIEW = 'tracks'
 export const GEO_VIEW = 'geo'
 
 const KP = /^-?\d{1,9}(\.\d{1,3})?$/
-
-// ------------------------------------------------------------------------------------------------ el panel
-
-export function readDashboardSelection(params) {
-    return {packageId: idOf(params.get('executionPackageId')), trackId: idOf(params.get('trackId')), ...readPeriod(params)}
-}
-
-export function dashboardParams({packageId, trackId, ...period}) {
-    return paramsOf({executionPackageId: packageId, trackId, ...periodParams(period)})
-}
-
-/** Lo que se pide al servicio. */
-export function dashboardQuery({packageId, trackId, ...period}, today) {
-    return {executionPackageId: numberOf(packageId), trackId: numberOf(trackId), ...datesOf(period, today)}
-}
-
-// ------------------------------------------------------------------------------------------------ el mapa
 
 /** Un mapa sin buscar nada en él. */
 export const NO_FILTERS = Object.freeze({stationId: null, types: [], states: [], severities: [], defects: null, fromKp: '', toKp: ''})
@@ -83,26 +66,6 @@ export function mapPath({packageId = null, trackId = null, ...rest}) {
     const search = params.toString()
     return search ? `${MAP_PATH}?${search}` : MAP_PATH
 }
-
-// ------------------------------------------------------------------------------------------------ lo común
-
-function paramsOf(values) {
-    const params = new URLSearchParams()
-    for (const [key, value] of Object.entries(values)) {
-        if (value !== null && value !== undefined && value !== '') {
-            params.set(key, value)
-        }
-    }
-    return params
-}
-
-function idOf(value) {
-    return /^\d{1,15}$/.test(value ?? '') ? String(Number(value)) : null
-}
-
-const numberOf = (id) => (id === null ? null : Number(id))
-
-const listOf = (value) => [...new Set((value ?? '').split(',').map((part) => part.trim()).filter(Boolean))]
 
 /** Un kp como número con punto; nada si no lo es. Vale «17+525», como se lee en las pantallas. */
 export function kpOf(value) {

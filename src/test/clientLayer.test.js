@@ -28,8 +28,9 @@ import {
 } from '../api/configuration/jobs.js'
 import {findLovResource, LOV_RESOURCES} from '../api/configuration/lovResources.js'
 import {activityPatch, listActivities, listFleet, listTargets, listTeams as listProductionTeams, patchActivity, putTarget, removeTarget, searchElements} from '../api/production/catalogue.js'
+import {downloadProductionDashboard, getProductionDashboard} from '../api/production/dashboard.js'
 import {
-    CELL_STATE, MAP_STATE, MATERIAL_SYNC_STATUS, PROGRESS_STATUS, REPORT_STATUS, WIRE_SYSTEM, WORK_APPLICABILITY, WORK_STAGE, isDraft, isMeasuredOnWireRuns, isRemovableMaterial, isSubmitted, isSyncableMaterial, wireSystemOf,
+    ACTIVITY_SITUATION, CELL_STATE, MAP_STATE, MATERIAL_SYNC_STATUS, PROGRESS_STATUS, REPORT_STATUS, WIRE_SYSTEM, WORK_APPLICABILITY, WORK_STAGE, isDraft, isMeasuredOnWireRuns, isRemovableMaterial, isSubmitted, isSyncableMaterial, wireSystemOf,
 } from '../api/production/enums.js'
 import {clearProgress, listMarkings, markingRequest, markingStatus, markProgress, undoMarking} from '../api/production/markings.js'
 import {progressByTrack, progressSummary, teamPerformance, trackMap, trackProgress} from '../api/production/progress.js'
@@ -5098,6 +5099,30 @@ describe('production/*.js: el avance de la obra y los partes diarios de mto-prod
     const report = (extra = {}) => ({
         id: REPORT, code: 'PR-000042', reportDate: '2026-12-03', shift: 'NIGHT', status: 'DRAFT', teamId: TEAM, teamCode: 'C-01',
         teamName: 'Montaje 1', executionPackageId: 4, notes: 'Sin novedad', incidents: null, people: [], entries: [], version: 3, ...extra,
+    })
+
+    it('el panel de la obra se pide con su ámbito y sus días, sin los que no se dicen, y se descarga con la misma consulta', async () => {
+        useToken()
+        Object.defineProperty(URL, 'createObjectURL', {value: vi.fn(() => 'blob:mto/1'), configurable: true})
+        Object.defineProperty(URL, 'revokeObjectURL', {value: vi.fn(), configurable: true})
+        const saved = []
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+            saved.push(this.download)
+        })
+        const dashboards = record('get', `${BASE}/progress/dashboard`, (request) => (new URL(request.url).searchParams.has('format')
+            ? new HttpResponse('PK', {headers: {'Content-Type': 'application/octet-stream'}})
+            : HttpResponse.json({progress: {ratio: 0.3913}, situations: [{situation: 'PAUSED', activities: 1}]})))
+
+        const dashboard = await getProductionDashboard({executionPackageId: null, trackId: null, from: null, to: null})
+        await getProductionDashboard({executionPackageId: 8, trackId: 9, from: '2026-10-01', to: '2026-12-31'})
+        await downloadProductionDashboard({executionPackageId: 8}, 'pdf')
+        await downloadProductionDashboard({executionPackageId: 8}, 'xlsx')
+
+        expect(dashboards.map((request) => request.url.search)).toEqual(['', '?executionPackageId=8&trackId=9&from=2026-10-01&to=2026-12-31',
+            '?executionPackageId=8&format=pdf', '?executionPackageId=8&format=xlsx'])
+        expect([dashboard.progress.ratio, ACTIVITY_SITUATION.label(dashboard.situations[0].situation), ACTIVITY_SITUATION.label('NOT_DUE')])
+            .toEqual([0.3913, 'Desconocido', 'Aún no tocan'])
+        expect(saved).toEqual(['panel-produccion.pdf', 'panel-produccion.xlsx'])
     })
 
     it('el avance: el resumen y las vías con su paquete solo si se elige, la tira de una vía y los rendimientos entre fechas', async () => {

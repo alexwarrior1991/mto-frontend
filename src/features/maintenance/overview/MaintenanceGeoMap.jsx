@@ -14,9 +14,9 @@ import {useGeoMap} from '../../infrastructure/geoMap/useGeoMap.js'
 import ProfileSheetModal from '../../infrastructure/ProfileSheetModal.jsx'
 import {defectPath} from '../maintenanceRoutes.js'
 import {countText} from '../maintenanceTexts.js'
-import {percentText} from './overviewCharts.js'
+import {percentText} from '../../../ui/dashboard/chartMath.js'
 import {SEVERITY_COLORS, SEVERITY_INKS, STATE_COLORS} from './overviewColors.js'
-import {trackText} from './overviewTexts.js'
+import {trackText} from '../../infrastructure/placeNames.js'
 
 const OPTIONS = Object.freeze({
     states: labelled(STATE_COLORS, CHECK_STATE),

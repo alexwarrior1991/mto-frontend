@@ -95,6 +95,7 @@ export const ROUTES = Object.freeze([
     {path: 'recursos/discrepancias', title: 'Puestos y perfiles', page: 'resourcesDiscrepancies', requires: RESOURCES, menu: {group: 'recursos', order: 78, icon: 'discrepancies'}},
 
     {path: 'produccion', title: 'Avance de la obra', page: 'productionProgress', requires: PRODUCTION, menu: {group: 'produccion', order: 79, icon: 'production', label: 'Avance'}},
+    {path: 'produccion/panel', title: 'Panel de producción', page: 'productionDashboard', requires: PRODUCTION, menu: {group: 'produccion', order: 79.02, icon: 'dashboard', label: 'Panel'}},
     {path: 'produccion/mapa', title: 'Mapa de la obra', page: 'productionMap', requires: PRODUCTION, menu: {group: 'produccion', order: 79.05, icon: 'productionMap', label: 'Mapa'}},
     {path: 'produccion/marcar', title: 'Marcar avance', page: 'productionMarking', requires: PRODUCTION_SUPERVISION, menu: {group: 'produccion', order: 79.07, icon: 'markProgress'}},
     {path: 'produccion/vias/:trackId', title: 'Avance de una vía', page: 'productionTrack', requires: PRODUCTION},
