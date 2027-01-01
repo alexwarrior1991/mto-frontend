@@ -67,6 +67,15 @@ export const WORK_STAGE = defineEnum({FOUNDATION: 'Cimentación', POLE: 'Poste',
 /** Cómo está algo en el mapa: hecho del todo, empezado (algo cuenta, o está en un borrador) o sin empezar. */
 export const MAP_STATE = defineEnum({DONE: 'Hecho', IN_PROGRESS: 'En curso', PENDING: 'Pendiente'})
 export const PROGRESS_STATUS = defineEnum({AHEAD: 'Adelantada', ON_TRACK: 'En plazo', BEHIND: 'Atrasada'})
+/** Cómo está una actividad en el panel, dicho de varias, que es como se cuentan. */
+export const ACTIVITY_SITUATION = defineEnum({
+    FINISHED: 'Terminadas',
+    AHEAD: 'Adelantadas',
+    ON_TRACK: 'En plazo',
+    BEHIND: 'Atrasadas',
+    NOT_DUE: 'Aún no tocan',
+    UNPLANNED: 'Sin previsto',
+})
 
 /** Solo un borrador se edita: sus datos, sus personas y sus líneas. */
 export function isDraft(report) {

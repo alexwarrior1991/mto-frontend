@@ -2,11 +2,13 @@ import {Button, Group, Stack, Text, Title} from '@mantine/core'
 import {DateInput} from '@mantine/dates'
 import {IconSearch} from '@tabler/icons-react'
 import {useState} from 'react'
+import {useSearchParams} from 'react-router'
 import {toLocalDateParam} from '../../api/dates.js'
 import {teamLabel} from '../../api/production/values.js'
 import DataTable from '../../ui/DataTable.jsx'
 import {formatQuantity} from '../../ui/format.js'
 import {DATE_FORMAT, parseTypedDate} from '../../ui/typedDates.js'
+import {dayOf, idOf, numberOf} from '../../ui/urlParams.js'
 import {useConfigurationNames} from '../infrastructure/useConfigurationNames.js'
 import PackageFilter from './PackageFilter.jsx'
 import {quantityText} from './productionTexts.js'
@@ -16,16 +18,28 @@ import {useTeamPerformance} from './useProduction.js'
  * produccion/rendimientos: lo que rindió cada equipo en cada actividad entre dos fechas (el port de
  * PerformanceView). La cantidad, en cuántos días y con cuántas horas de persona, y lo que sale por día y
  * por hora de persona. Lo calcula el servicio con los partes enviados y aprobados; las horas de un parte
- * se reparten a partes iguales entre sus líneas. Se consulta al pulsar, con los filtros de ese momento.
+ * se reparten a partes iguales entre sus líneas. Se consulta al pulsar, con los filtros de ese momento; quien llega
+ * desde el panel trae los suyos en la URL (?executionPackageId=8&from=…&to=…), ya consultados.
  */
 export default function PerformancePage({title}) {
+    const [params] = useSearchParams()
+    return <Performance key={params.toString()} title={title} asked={queryFrom(params)}/>
+}
+
+/** Lo que pide la URL, o nada si no dice nada. */
+function queryFrom(params) {
+    const query = {executionPackageId: numberOf(idOf(params.get('executionPackageId'))), from: dayOf(params.get('from')), to: dayOf(params.get('to'))}
+    return params.size === 0 ? null : query
+}
+
+function Performance({title, asked}) {
     const names = useConfigurationNames()
-    const [packageId, setPackageId] = useState(null)
-    const [from, setFrom] = useState(null)
-    const [to, setTo] = useState(null)
+    const [packageId, setPackageId] = useState(asked?.executionPackageId ?? null)
+    const [from, setFrom] = useState(asked?.from ?? null)
+    const [to, setTo] = useState(asked?.to ?? null)
     const [error, setError] = useState(null)
     // La consulta que se pinta: la de la última vez que se pulsó «Consultar».
-    const [query, setQuery] = useState(null)
+    const [query, setQuery] = useState(asked)
     const performance = useTeamPerformance(query)
 
     const consult = () => {

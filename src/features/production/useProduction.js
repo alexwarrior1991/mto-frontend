@@ -9,6 +9,7 @@ import {
     removeTarget,
     searchElements,
 } from '../../api/production/catalogue.js'
+import {getProductionDashboard} from '../../api/production/dashboard.js'
 import {clearProgress, listMarkings, markingStatus, markProgress, undoMarking} from '../../api/production/markings.js'
 import {progressByTrack, progressSummary, teamPerformance, trackMap, trackProgress} from '../../api/production/progress.js'
 import {
@@ -109,6 +110,16 @@ export function useTrackProgress(trackId) {
         queryKey: productionKey('progress', 'track', String(trackId)),
         queryFn: ({signal}) => trackProgress(trackId, {signal}),
         enabled: trackId !== null && trackId !== undefined && trackId !== '',
+        staleTime: NOT_FRESH,
+    })
+}
+
+/** El panel de un ámbito y un periodo. Al cambiar de ámbito se sigue viendo el anterior hasta que llega el nuevo. */
+export function useProductionDashboard(query) {
+    return useQuery({
+        queryKey: productionKey('dashboard', query),
+        queryFn: ({signal}) => getProductionDashboard(query, {signal}),
+        placeholderData: keepPreviousData,
         staleTime: NOT_FRESH,
     })
 }

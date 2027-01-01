@@ -223,7 +223,12 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
   organigrama, porque `Tree` de Mantine no tiene columnas), `typedDates.js` (las fechas escritas en un
   `DateInput`, y el valor de un campo de fecha y hora: `joinDateTime`, `splitDateTime` e `incompleteDateTime`)
   y `DateTimeInput.jsx` (el campo de fecha y hora: el día y la hora en dos casillas). `notifySuccess.js` trae además `notifyWarning`, el aviso amarillo
-  de diez segundos (lo que se hizo a medias, como unas tareas asignadas y otras rechazadas). Cada fase añade aquí lo
+  de diez segundos (lo que se hizo a medias, como unas tareas asignadas y otras rechazadas). `urlParams.js` (lo que una
+  pantalla lleva en la URL: `idOf`, `listOf`, `dayOf`, `paramsOf` y `pathWith`) y `dashboard/`, **lo que comparten los dos
+  paneles**, el de mantenimiento y el de producción: `charts.jsx` (las tarjetas, las cifras, el anillo, las barras, las
+  columnas y la curva), sus cuentas puras, `chartMath.js`; `period.js` (los periodos, `PERIODS`, y los de una obra,
+  `WORKS_PERIODS`, que empiezan por «Toda la obra»), `selection.js` (lo que se mira, en la URL y en la llamada),
+  `controls.jsx` (`PeriodPicker` y `Downloads`) y `dashboard.css`, que el backoffice copia tal cual. Cada fase añade aquí lo
   que comparte.
 - `features/<módulo>/` — las pantallas de cada fase (`catalogues`, `infrastructure`, `jobs`, `users`,
   `stock`, `maintenance`, `notifications`, `resources`). No llaman a `fetch`: usan `api/`. `catalogues/`
@@ -262,6 +267,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     escrituras y referencias), `useCatalogues.js` (varios catálogos para los desplegables, con la caché
     de `catalogues/`) y los enumerados de cada maestro, que vuelven como se leyeron
     (`installationTypes.js`, `disconnectorStates.js`, `accessPointKinds.js`);
+  - `PlaceScope.jsx` (de qué se mira un panel: todo, un paquete o una vía) y `placeNames.js` (cómo se nombran un paquete y
+    una vía, y `namedPlace`, los nombres que le falten a la respuesta de un servicio), que usan los dos paneles;
   - `useConfigurationNames.js` y `ReferencePickers.jsx` (`ReferenceSelect`, `ReferencesMultiSelect`):
     los nombres y los desplegables de las vías, estaciones y paquetes de `mto-configuration`, que
     mantenimiento y recursos solo guardan como id.
@@ -327,12 +334,12 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     lectura), `TaskTypesPage` (con `TaskEquipmentModal`, el equipo que exige un tipo) e
     `InspectionTemplatesPage` (con `InspectionTemplateVersionModal`, la versión nueva con su lista de
     puntos, e `InspectionTemplateRenameModal`);
-  - `overview/`, el panel y el mapa (el port de `ui/maintenance/overview`): `MaintenanceDashboardPage` con sus gráficas
-    (`charts.jsx`, y sus cuentas, `overviewCharts.js`); `MaintenanceMapPage` con `MapFilters`, `TrackRibbons` (la cinta de cada
+  - `overview/`, el panel y el mapa (el port de `ui/maintenance/overview`): `MaintenanceDashboardPage`, sobre `ui/dashboard/`;
+    `MaintenanceMapPage` con `MapFilters`, `TrackRibbons` (la cinta de cada
     vía), `TrackStretch` (el trozo dibujado con el `SchematicSvg` de Infraestructura) y `AssetDetails`, y `MaintenanceGeoMap`
-    (el cartográfico, con el núcleo de `geoMap/`); las cuentas del mapa, `trackStretch.js`; lo que viaja en la URL,
-    `overviewSelection.js` y `overviewPeriod.js`; los nombres que le falten a la respuesta, `overviewNames.js`; los colores,
-    `overviewColors.js`, y `overview.css`, que el backoffice copia tal cual;
+    (el cartográfico, con el núcleo de `geoMap/`); las cuentas del mapa, `trackStretch.js`; lo que el mapa lleva en la URL,
+    `overviewSelection.js`; los nombres que le falten a la respuesta, `overviewNames.js`; los colores,
+    `overviewColors.js`, y `overview.css`, la hoja del mapa, que el backoffice copia tal cual;
   - `MaintenancePickers.jsx` (los activos buscados en el servidor, los equipos, los tipos de tarea y la persona
     de una orden, `AssignedUserField`),
     `useMaintenance.js` (las claves `['maintenance', …]`,
@@ -364,8 +371,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `payload` clave a clave).
 
   `production/` (api) es `mto-production`: `production/values.js` (`productionPath`, `teamLabel`, `formatKp`),
-  `production/enums.js` (`REPORT_STATUS`, `WORK_SHIFT`, `WORK_SCOPE`, `ELEMENT_TYPE`, `WORK_UNIT`,
-  `WORK_APPLICABILITY`, `PERSON_ROLE`, `CELL_STATE` y `PROGRESS_STATUS`, tolerantes, y `isDraft`, `isSubmitted` e
+  `production/dashboard.js` (el panel de la obra, y su fichero), `production/enums.js` (`REPORT_STATUS`, `WORK_SHIFT`, `WORK_SCOPE`, `ELEMENT_TYPE`, `WORK_UNIT`,
+  `WORK_APPLICABILITY`, `PERSON_ROLE`, `CELL_STATE`, `PROGRESS_STATUS` y `ACTIVITY_SITUATION`, tolerantes, y `isDraft`, `isSubmitted` e
   `isMeasuredOnWireRuns`), `production/progress.js` (el resumen, las vías, la tira de una vía, su mapa, `trackMap`, y los
   rendimientos), `production/markings.js` (el avance puesto a mano: cómo está en unas vías, marcar, desmarcar, lo marcado y
   deshacerlo; `markingRequest`), `production/reports.js` (los partes: la lista con su desempate, el alta, `reportPatch`, sus
@@ -403,6 +410,8 @@ Bajo `src/`, por capas que vigila ESLint (`no-restricted-imports` por carpeta):
     `ReportModals.jsx`: `AddEntriesModal`, `AddMaterialModal`, `PeopleModal`, `VehiclesModal` y `RejectModal`;
   - `WireRunsPage` (con su editor y la propuesta desde los anclajes), `TargetsPage` (la planificación) y
     `ActivitiesPage` (el catálogo);
+  - `dashboard/`, el panel de la obra: `ProductionDashboardPage` con `DashboardTiles` y `DashboardCards`, lo que saca de la
+    respuesta sin calcular nada, `dashboardData.js`, y sus colores, `dashboardColors.js`;
   - `PackageFilter`, `ProgressBar`, `useProduction.js` (las claves `['production', …]`), `productionForms.js`,
     `productionTexts.js` y `productionRoutes.js`.
 
@@ -1125,6 +1134,24 @@ arrancar), `Dockerfile`, `compose.yaml` (solo la aplicación, en la red de `mto-
     fases, una sola lista, como antes. El catálogo de actividades enseña la fase de cada una (`stage`), que no cambia. Solo
     cuenta lo de partes enviados o aprobados. Con un paquete elegido viaja `executionPackageId`; «Actualizar»
     lo vuelve a pedir, sin sondeo.
+  - **El panel de la obra** (`produccion/panel`, «Panel» en el menú; el port de `ProductionDashboardView`) dice cómo va, para
+    verlo de un vistazo, sobre todo por paquete (`GET /progress/dashboard`; `features/production/dashboard/`). La pantalla
+    «Avance», con sus tablas, es otra.
+    - Se mira toda la obra, un paquete o una vía, entera (por defecto, y entonces no viaja ningún día) o en un periodo, con
+      las piezas y la URL del de mantenimiento (`?executionPackageId=4&trackId=7&period=LAST_3_MONTHS`, o `from` y `to`).
+      «A medida» desde «Toda la obra» parte de los días que dice la respuesta.
+    - Seis cifras (avance, puntos frente a lo previsto, ritmo, fin previsto y cuándo acabaría a ese ritmo, partes por aprobar
+      y horas) y ocho gráficas: la curva de lo real y lo previsto, el avance por fase y por paquete o por vía con la marca de
+      lo previsto, las actividades por situación (`ACTIVITY_SITUATION`) y las más atrasadas, lo hecho cada mes de la actividad
+      que se elija, los partes y los equipos. Un paquete lleva a sus vías, una vía a su mapa, los partes a su lista
+      (`?status=SUBMITTED&executionPackageId=…`; mirando una vía no, que la lista no sabe de vías) y un equipo a
+      Rendimientos, ya consultado (las dos pantallas toman al entrar los filtros de la URL).
+    - Todo va a la fecha de `asOf`, que se dice: el último día del periodo, u hoy si acaba después. Aquí no se suma ni se
+      promedia nada. Lo marcado a mano no dice qué día se hizo (`undated`): cuenta en el avance y no sale en ningún mes, y la
+      tarjeta lo dice. Sin fechas en Planificación no hay previsto, y se enlaza allí.
+    - Los nombres que el servicio no tenga se completan como en el de mantenimiento (`namedPlace`), y los colores
+      (`dashboardColors.js`) son los de sus informes (`ReportTone` de `mto-production`) y los del backoffice. Se descarga en
+      PDF y en Excel, que hace `mto-production` en inglés.
   - **El mapa de producción** (`produccion/mapa`, «Mapa» en el menú; el port de `ProductionMapView`) dibuja una
     vía con lo que lleva hecho, tal como la da `GET /tracks/{id}/map`: la vía de lado, un poste por perfil a
     distancia uniforme y en el orden del servicio, y de cada uno su macizo, su mástil y su ménsula con el color de
@@ -1560,7 +1587,7 @@ tres perfiles anclada en sus extremos, un equipo de construcción (y su departam
 un material con existencias, espera a que lleguen a `mto-production` por evento (`expect.poll`) y recorre en
 pantalla el parte entero: propone y da de alta el cantón de la vía, crea el parte del equipo, registra avance sobre
 dos perfiles y metros sobre el cantón, apunta el material, lo envía y lo aprueba; comprueba que el material salió de
-`mto-stock`, el panel y la tira de la vía, y la misma vía y la ficha del parte en el backoffice. Un segundo caso recorre una vía de metro del mismo paquete: dos soportes de catenaria rígida (su tipo de soporte, `OCR SUPPORT`), un tramo de carril conductor dado de alta en pantalla con su sistema, un parte de noche con el montaje de los soportes y de las barras (una actividad de la flexible no ofrece ese tramo), y el mapa con los soportes colgados y la barra en las dos aplicaciones. En esa vía van además un tramo de feeder y otro de retorno, y en una tercera vía, de dos postes, uno de catenaria tranviaria: cada actividad de tendido ofrece solo los tramos de su sistema, el feeder y el retorno no dan estado al vano, y el mapa dibuja la tranviaria sin sustentador ni péndolas, también en el backoffice. Un tercero marca a mano, en esa vía de tranvía, un poste
+`mto-stock`, el panel y la tira de la vía, y la misma vía y la ficha del parte en el backoffice. Un segundo caso recorre una vía de metro del mismo paquete: dos soportes de catenaria rígida (su tipo de soporte, `OCR SUPPORT`), un tramo de carril conductor dado de alta en pantalla con su sistema, un parte de noche con el montaje de los soportes y de las barras (una actividad de la flexible no ofrece ese tramo), y el mapa con los soportes colgados y la barra en las dos aplicaciones. En esa vía van además un tramo de feeder y otro de retorno, y en una tercera vía, de dos postes, uno de catenaria tranviaria: cada actividad de tendido ofrece solo los tramos de su sistema, el feeder y el retorno no dan estado al vano, y el mapa dibuja la tranviaria sin sustentador ni péndolas, también en el backoffice. Otro mira el panel de la obra de ese paquete, por su nombre y con el mismo avance que `GET /progress`, baja su PDF y va al mapa de su vía (se salta si el `mto-production` levantado no tiene todavía `/progress/dashboard`). Otro marca a mano, en esa vía de tranvía, un poste
 en su casilla y el resto de la actividad al 100 %, y lo deshace (se salta si el `mto-production` levantado no tiene todavía
 `/progress/markings`). Su parte, aprobado,
 no se borra: queda con el código de su pasada; su material y su almacén se retiran al acabar. El CI construye además la imagen y la prueba de humo

@@ -1,22 +1,23 @@
-import {Button, Center, Group, Loader, SegmentedControl, Stack, Text, Title} from '@mantine/core'
+import {Button, Center, Group, Loader, Stack, Text, Title} from '@mantine/core'
 import {IconMap2, IconRefresh} from '@tabler/icons-react'
 import {useMemo} from 'react'
 import {Link, useNavigate, useSearchParams} from 'react-router'
 import {ASSET_TYPE, CHECK_STATE, DEFECT_AGE, DEFECT_SEVERITY} from '../../../api/maintenance/enums.js'
 import {downloadDashboard} from '../../../api/maintenance/overview.js'
+import {daysText, daysUnit, decimalText, percentText} from '../../../ui/dashboard/chartMath.js'
+import {BarList, Card, ColumnChart, DonutChart, Legend, Tile} from '../../../ui/dashboard/charts.jsx'
+import {Downloads, PeriodPicker} from '../../../ui/dashboard/controls.jsx'
+import {monthText, periodText} from '../../../ui/dashboard/period.js'
+import {dashboardParams, dashboardQuery, readDashboardSelection} from '../../../ui/dashboard/selection.js'
 import {errorMessage} from '../../../ui/errors/messages.js'
-import {ReferenceSelect} from '../../infrastructure/ReferencePickers.jsx'
+import {packageText, trackOfPackage, trackText} from '../../infrastructure/placeNames.js'
+import PlaceScope from '../../infrastructure/PlaceScope.jsx'
 import {useConfigurationNames} from '../../infrastructure/useConfigurationNames.js'
-import {countText} from '../maintenanceTexts.js'
 import {defectPath} from '../maintenanceRoutes.js'
-import {BarList, Card, ColumnChart, DonutChart, Legend, Tile} from './charts.jsx'
-import './overview.css'
+import {countText} from '../maintenanceTexts.js'
 import {ageColor, DETECTED_COLOR, RESOLVED_COLOR, severityColor, STATE_COLORS} from './overviewColors.js'
-import {Downloads, PeriodPicker} from './OverviewControls.jsx'
-import {daysText, daysUnit, decimalText, percentText} from './overviewCharts.js'
 import {namedDashboard} from './overviewNames.js'
-import {dashboardParams, dashboardQuery, mapPath, readDashboardSelection} from './overviewSelection.js'
-import {monthText, packageText, periodText, trackOfPackage, trackText} from './overviewTexts.js'
+import {mapPath} from './overviewSelection.js'
 import {useDashboard} from './useOverview.js'
 
 const STATES = ['CHECKED', 'IN_PROGRESS', 'PENDING']
@@ -55,39 +56,13 @@ export default function MaintenanceDashboardPage({title}) {
                             onClick={() => void dashboard.refetch()}>Actualizar</Button>
                 </Group>
             </Group>
-            <DashboardScope names={names} selection={selection} onSelect={select}/>
+            <PlaceScope names={names} selection={selection} onSelect={select}>
+                <PeriodPicker value={selection} onChange={select}/>
+            </PlaceScope>
             {dashboard.isPending && <Center py="xl"><Loader aria-label="Leyendo el panel"/></Center>}
             {dashboard.isError && !data && <Text role="alert">No se ha podido leer el panel: {errorMessage(dashboard.error)}</Text>}
             {data && <Dashboard data={data} selection={selection} onSelect={select}/>}
         </Stack>
-    )
-}
-
-/** De qué se mira el panel: todo, un paquete o una vía. Pasar a uno elige el primero, y desde ahí se cambia. */
-function DashboardScope({names, selection, onSelect}) {
-    const {packageId, trackId} = selection
-    const scope = trackId !== null ? 'track' : packageId !== null ? 'package' : 'all'
-    const tracks = packageId === null ? names.trackOptions : names.trackOptionsIn(Number(packageId))
-    const choose = (next) => {
-        const chosen = next === 'all' ? null : packageId ?? names.packageOptions[0]?.value ?? null
-        const ofChosen = chosen === null ? [] : names.trackOptionsIn(Number(chosen))
-        onSelect({packageId: chosen, trackId: next === 'track' ? trackId ?? ofChosen[0]?.value ?? null : null})
-    }
-    return (
-        <Group align="flex-end" gap="sm">
-            <SegmentedControl aria-label="Ámbito" value={scope} onChange={choose}
-                              data={[{value: 'all', label: 'Global'}, {value: 'package', label: 'Por paquete'}, {value: 'track', label: 'Por vía'}]}/>
-            {scope !== 'all' && (
-                <ReferenceSelect label="Paquete" placeholder="Todos" w={220} options={names.packageOptions} value={packageId}
-                                 onChange={(next) => onSelect({packageId: next, trackId: scope === 'track' && next !== null
-                                     ? names.trackOptionsIn(Number(next))[0]?.value ?? null : null})}/>
-            )}
-            {scope === 'track' && (
-                <ReferenceSelect label="Vía" placeholder="Todas las del paquete" w={240} options={tracks} value={trackId}
-                                 onChange={(next) => onSelect({trackId: next})}/>
-            )}
-            <PeriodPicker value={selection} onChange={onSelect}/>
-        </Group>
     )
 }
 

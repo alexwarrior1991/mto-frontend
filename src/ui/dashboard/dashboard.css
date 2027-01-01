@@ -1,0 +1,161 @@
+/*
+ * Los paneles, el de mantenimiento y el de producción: sus tarjetas, sus cifras y sus gráficas. Es una copia exacta en las dos
+ * aplicaciones (mto-backoffice la lleva en src/main/frontend/dashboard/dashboard.css): un cambio se hace en las dos. Los colores
+ * de los datos no están aquí: los pone cada pantalla.
+ */
+
+.mto-ov-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 1rem 1.125rem;
+    border: 1px solid #dfe9e3;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(10 85 49 / 5%), 0 6px 18px rgb(10 85 49 / 5%);
+    box-sizing: border-box;
+}
+
+.mto-ov-card a {
+    color: #106b3d;
+    font-weight: 600;
+    text-underline-offset: 2px;
+}
+
+.mto-ov-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.mto-ov-title {
+    margin: 0;
+    color: #0a5531;
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.mto-ov-hint {
+    margin: 0;
+    color: #5f6f67;
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+
+/* Las rejillas: tantas columnas como quepan, y en un móvil una. */
+.mto-ov-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    gap: 0.875rem;
+}
+
+.mto-ov-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 0.875rem;
+}
+
+.mto-ov-grid > * { grid-column: span 12; }
+
+@media (min-width: 62em) {
+    .mto-ov-grid > .mto-ov-wide { grid-column: span 7; }
+    .mto-ov-grid > .mto-ov-narrow { grid-column: span 5; }
+    .mto-ov-grid > .mto-ov-half { grid-column: span 6; }
+    .mto-ov-grid > .mto-ov-third { grid-column: span 4; }
+}
+
+/* Una cifra suelta. */
+.mto-ov-tile { gap: 0.25rem; padding: 0.875rem 1rem; }
+.mto-ov-tile-label { color: #5f6f67; font-size: 0.78rem; }
+.mto-ov-tile-value { color: #0a5531; font-size: 1.75rem; font-weight: 700; line-height: 1.15; }
+.mto-ov-tile-value[data-alert='true'] { color: #93164a; }
+.mto-ov-unit { font-size: 0.95rem; }
+.mto-ov-tile-note { color: #5f6f67; font-size: 0.75rem; }
+.mto-ov-meter { height: 6px; margin-top: 0.375rem; overflow: hidden; border-radius: 3px; background: #e6efe9; }
+.mto-ov-meter > div { height: 100%; border-radius: 3px; background: #17804a; }
+
+/* La leyenda: siempre la muestra y su nombre. */
+.mto-ov-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 0.875rem; margin: 0; padding: 0; list-style: none; color: #40504a; font-size: 0.78rem; }
+.mto-ov-legend > li { display: inline-flex; align-items: center; gap: 0.375rem; }
+.mto-ov-swatch { display: inline-block; flex: none; width: 11px; height: 11px; border-radius: 3px; }
+.mto-ov-swatch[data-round='true'] { border-radius: 50%; box-sizing: border-box; }
+
+/* Barras horizontales: el nombre, la barra y su cifra. */
+.mto-ov-bars { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+.mto-ov-bar {
+    display: grid;
+    grid-template-columns: var(--mto-ov-label, 8rem) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 1.9rem;
+    padding: 0.125rem 0.375rem;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    box-sizing: border-box;
+}
+button.mto-ov-bar { cursor: pointer; }
+button.mto-ov-bar:hover, button.mto-ov-bar:focus-visible { background: #eef7f1; }
+button.mto-ov-bar:focus-visible { outline: 2px solid #17804a; outline-offset: -2px; }
+/* Un nombre largo parte la línea: cortado, dos vías de «EP RUBI Casa da Musica - Santo Ovidio» se leerían igual. */
+.mto-ov-bar-label { color: #263238; font-size: 0.82rem; line-height: 1.25; overflow-wrap: anywhere; }
+.mto-ov-bar-value { min-width: var(--mto-ov-value, 2.75rem); color: #263238; font-size: 0.82rem; font-weight: 700; text-align: right; white-space: nowrap; }
+.mto-ov-bar-track { display: flex; gap: 2px; height: 16px; }
+.mto-ov-bar-piece { height: 100%; min-width: 2px; }
+.mto-ov-bar-piece:first-child { border-radius: 4px 0 0 4px; }
+.mto-ov-bar-piece:last-child { border-radius: 0 4px 4px 0; }
+.mto-ov-bar-piece:only-child { border-radius: 4px; }
+.mto-ov-bar-piece:hover, .mto-ov-column-bar:hover { filter: brightness(0.92); }
+
+/* Un anillo con su lista al lado, o debajo si no cabe. */
+.mto-ov-donut { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1rem 1.5rem; }
+.mto-ov-donut svg { display: block; flex: none; width: 10.5rem; height: 10.5rem; }
+.mto-ov-donut-list { display: grid; flex: 1 1 11rem; gap: 0.375rem; max-width: 18rem; margin: 0; padding: 0; list-style: none; }
+.mto-ov-donut-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0.5rem; font-size: 0.82rem; }
+.mto-ov-strong { color: #263238; font-weight: 700; text-align: right; }
+.mto-ov-donut-list span:last-child { min-width: 2.75rem; color: #5f6f67; text-align: right; }
+
+/* Columnas por mes, con su eje. */
+.mto-ov-columns { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 0.5rem; padding-top: 1rem; }
+.mto-ov-axis { position: relative; width: var(--mto-ov-axis, 2ch); height: 11rem; color: #5f6f67; font-size: 0.7rem; }
+.mto-ov-axis > span { position: absolute; right: 0; transform: translateY(50%); }
+.mto-ov-plot { position: relative; display: flex; height: 11rem; border-bottom: 1px solid #c3cfc7; }
+.mto-ov-gridline { position: absolute; right: 0; left: 0; border-top: 1px solid #edf2ef; }
+.mto-ov-column { position: relative; display: flex; flex: 1; align-items: flex-end; justify-content: center; gap: 2px; min-width: 0; padding: 0 2px; }
+.mto-ov-column-bar { position: relative; flex: 0 1 var(--mto-ov-column, 18px); min-width: 3px; border-radius: 4px 4px 0 0; }
+.mto-ov-column-bar > span { position: absolute; right: -6px; bottom: 100%; left: -6px; color: #263238; font-size: 0.68rem; font-weight: 700; text-align: center; }
+.mto-ov-months { display: flex; grid-column: 2; margin-top: 0.25rem; color: #5f6f67; font-size: 0.7rem; }
+.mto-ov-months > span { flex: 1; min-width: 0; overflow: hidden; text-align: center; white-space: nowrap; }
+.mto-ov-scroll { overflow-x: auto; }
+.mto-ov-scroll > .mto-ov-columns { min-width: var(--mto-ov-min, 0); }
+
+/* El avance, de 0 a 100 %, con la marca de lo que debería llevar; su borde blanco la deja ver también encima de lo hecho. */
+.mto-ov-scale { position: relative; display: block; height: 16px; border-radius: 4px; background: #e3eae6; }
+.mto-ov-scale-piece { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+.mto-ov-scale-piece:first-child { border-radius: 4px 0 0 4px; }
+.mto-ov-scale-piece:last-child { border-radius: 0 4px 4px 0; }
+.mto-ov-scale-piece:only-child { border-radius: 4px; }
+.mto-ov-scale-tick { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #263238; box-shadow: 0 0 0 1.5px #fff; }
+
+/* Las muestras de la leyenda que no son un cuadro: una línea, continua o a trazos, y la marca de lo previsto. */
+.mto-ov-swatch-line { display: inline-block; flex: none; width: 16px; height: 0; border-top: 2.5px solid; }
+.mto-ov-swatch-line[data-dashed='true'] { border-top-style: dashed; }
+.mto-ov-swatch-tick { display: inline-block; flex: none; width: 3px; height: 14px; border-radius: 2px; }
+
+/* La curva: su dibujo llena la tarjeta y, en una pantalla estrecha, se desplaza en vez de encogerse. */
+.mto-ov-curve { display: block; width: 100%; min-width: 34rem; }
+.mto-ov-curve text { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+
+@media (max-width: 48em) {
+    /* Un nombre largo no cabe al lado de su barra: va encima, entero. */
+    .mto-ov-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.5rem; padding-block: 0.25rem; }
+    .mto-ov-bar-label { grid-column: 1 / -1; }
+}

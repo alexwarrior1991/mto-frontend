@@ -634,6 +634,35 @@ test('una vía de metro: un tramo de catenaria rígida, sus soportes y sus barra
     await expect(tramDrawing.locator('[data-kind="span"] path')).toHaveCount(0)
 })
 
+test('el panel de la obra dice cómo va el paquete, por su nombre, y lleva al mapa de su vía', async ({page, playwright}) => {
+    test.setTimeout(90_000)
+    const production = await apiAs(playwright, 'produccion.lector')
+    try {
+        const query = `executionPackageId=${created.package.id}`
+        const dashboard = await production.get(`/api/production/progress/dashboard?${query}`).catch(() => null)
+        // Un servicio anterior no tiene esta ruta: nada que recorrer.
+        test.skip(dashboard === null, 'mto-production no tiene todavía el panel')
+        // La misma cuenta que el avance de siempre.
+        const summary = await production.get(`/api/production/progress?${query}`)
+        expect([Number(dashboard.progress.ratio), dashboard.executionPackageName]).toEqual([Number(summary.ratio), PACKAGE_NAME])
+
+        await page.goto(`/produccion/panel?${query}`)
+        await signIn(page, 'produccion.lector')
+        await expect(page.getByLabel('Resumen del panel')).toContainText(PACKAGE_NAME)
+        await expect(page.getByRole('group', {name: 'Avance', exact: true})).toContainText(`${Math.round(Number(summary.ratio) * 100)} %`)
+        await expect(page.getByRole('img', {name: /^Avance acumulado\./})).toBeVisible()
+        const pdf = page.waitForEvent('download')
+        await page.getByRole('button', {name: 'Descargar el panel en PDF'}).click()
+        expect((await pdf).suggestedFilename()).toMatch(/^production-dashboard.*\.pdf$/)
+
+        await page.getByRole('button', {name: new RegExp(`^Ver en el mapa ${TRACK_NAME}:`)}).click()
+        await expect(page).toHaveURL(new RegExp(`/produccion/mapa\\?${query}&trackId=${created.track.id}$`))
+        await expect(page.getByRole('heading', {name: 'Mapa de la obra', level: 2})).toBeVisible()
+    } finally {
+        await production.dispose()
+    }
+})
+
 test('marcar avance a mano: un poste en su casilla, el resto al 100 %, y las dos marcas se deshacen', async ({page, playwright}) => {
     test.setTimeout(120_000)
     const production = await apiAs(playwright, 'produccion.responsable')

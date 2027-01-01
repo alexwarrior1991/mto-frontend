@@ -4,7 +4,7 @@ import {useState} from 'react'
 import {ASSET_TYPE, CHECK_STATE, DEFECT_SEVERITY, DEFECT_SITUATION} from '../../../api/maintenance/enums.js'
 import {formatKp} from '../../../api/production/values.js'
 import {ReferenceSelect, ReferencesMultiSelect} from '../../infrastructure/ReferencePickers.jsx'
-import {PeriodPicker} from './OverviewControls.jsx'
+import {PeriodPicker} from '../../../ui/dashboard/controls.jsx'
 import {ALL_PACKAGES, CHECKED_TYPES, hasFilters, kpOf, NO_FILTERS} from './overviewSelection.js'
 
 const PLURALS = {PROFILE: 'Perfiles', DISCONNECTOR: 'Seccionadores', SECTION_INSULATOR: 'Aisladores de sección'}

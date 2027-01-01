@@ -1,3 +1,5 @@
+import {pathWith} from '../ui/urlParams.js'
+
 /**
  * Las fichas que un módulo enlaza desde otro, fuera de los dos: recursos enlaza el turno que dejó una
  * ubicación, y mantenimiento las usa como suyas (maintenanceRoutes.js las reexporta); infraestructura enlaza
@@ -32,27 +34,12 @@ export const MARK_PROGRESS_PATH = '/produccion/marcar'
 
 /** Marcar a mano el avance de una vía: el paquete, la vía y el apartado viajan en la query. */
 export function markProgressPath(executionPackageId = null, trackId = null, view = null) {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries({executionPackageId, trackId, view})) {
-        if (value !== null && value !== undefined && value !== '') {
-            query.set(key, String(value))
-        }
-    }
-    const search = query.toString()
-    return search ? `${MARK_PROGRESS_PATH}?${search}` : MARK_PROGRESS_PATH
+    return pathWith(MARK_PROGRESS_PATH, {executionPackageId, trackId, view})
 }
 
 export const PRODUCTION_MAP_PATH = '/produccion/mapa'
 
 /** El mapa de producción de una vía: la vía viaja en la query, como el paquete por el que se mira. */
 export function trackMapPath(trackId, executionPackageId = null) {
-    const query = new URLSearchParams()
-    if (executionPackageId !== null && executionPackageId !== undefined && executionPackageId !== '') {
-        query.set('executionPackageId', String(executionPackageId))
-    }
-    if (trackId !== null && trackId !== undefined && trackId !== '') {
-        query.set('trackId', String(trackId))
-    }
-    const search = query.toString()
-    return search ? `${PRODUCTION_MAP_PATH}?${search}` : PRODUCTION_MAP_PATH
+    return pathWith(PRODUCTION_MAP_PATH, {executionPackageId, trackId})
 }

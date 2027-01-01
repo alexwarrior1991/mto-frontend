@@ -7,9 +7,9 @@ import SchematicSvg from '../../infrastructure/SchematicSvg.jsx'
 import {ZOOMS} from '../../infrastructure/schematicLayout.js'
 import {countText} from '../maintenanceTexts.js'
 import AssetDetails from './AssetDetails.jsx'
-import {Card, Legend} from './charts.jsx'
+import {Card, Legend} from '../../../ui/dashboard/charts.jsx'
 import {severityColor, STATE_COLORS} from './overviewColors.js'
-import {trackOfPackage} from './overviewTexts.js'
+import {trackOfPackage} from '../../infrastructure/placeNames.js'
 import {assetOf, INSULATOR_ROOM, pinsOf, STRETCH_POLES, stretchOverlay, stretchSchematic, unplacedOf} from './trackStretch.js'
 
 const LEGEND = [

@@ -1,7 +1,7 @@
 import {CHECK_STATE} from '../../../api/maintenance/enums.js'
-import {percentText} from './overviewCharts.js'
+import {percentText} from '../../../ui/dashboard/chartMath.js'
 import {stateColor} from './overviewColors.js'
-import {trackOfPackage} from './overviewTexts.js'
+import {trackOfPackage} from '../../infrastructure/placeNames.js'
 import {pinsOf, poleAt, ribbonPercent, ribbonRuns} from './trackStretch.js'
 
 const BAR_TOP = 18
